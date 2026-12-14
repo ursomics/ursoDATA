@@ -1,0 +1,39 @@
+# FULL environment (Linux / AWS EC2 recommended; slow to solve, some tools have no Apple Silicon build).
+# On a Mac or Windows use environment.yml instead (lighter; missing tools can be installed from the app).
+# conda/mamba environment with every open-source backend + R/Seurat v5 (Cell Ranger / Space Ranger are not used by this package: 10x licence; only their output is read)
+name: ursodata
+channels: [conda-forge, bioconda]
+channel_priority: strict
+dependencies:
+  - python>=3.10
+  - tk
+  - numpy
+  - scipy
+  - pandas
+  - anndata
+  - h5py
+  - pyarrow
+  - flask
+  - pyyaml
+  - openpyxl
+  - pillow
+  - star
+  - hisat2
+  - samtools
+  - subread
+  - salmon
+  - kallisto
+  - kb-python
+  - simpleaf
+  - alevin-fry
+  - fastqc
+  - multiqc
+  - gffread
+  - r-base>=4.3
+  - r-seurat>=5
+  - r-hdf5r
+  - r-jsonlite
+  - r-matrix
+  - pip
+  - pip:
+      - -e .

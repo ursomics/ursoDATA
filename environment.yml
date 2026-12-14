@@ -1,0 +1,22 @@
+# LITE environment: fast to install on Mac / Windows / Linux. Gives the web UI, desktop app, all
+# "existing pipeline output" readers and the .h5ad output. Add R + Seurat v5 for .rds (see README).
+name: ursodata
+channels: [conda-forge]
+channel_priority: strict
+dependencies:
+  - python=3.12
+  - tk
+  - numpy
+  - scipy
+  - pandas
+  - anndata
+  - h5py
+  - pyarrow
+  - flask
+  - pyyaml
+  - openpyxl
+  - pillow
+  - pyside6
+  - pip
+  - pip:
+      - -e .

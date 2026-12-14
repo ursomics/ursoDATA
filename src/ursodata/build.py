@@ -1,0 +1,242 @@
+"""Orchestration: Job -> per-sample quantification -> AnnData -> annotation -> .h5ad + .rds"""
+from __future__ import annotations
+import json, re, shutil
+from pathlib import Path
+import numpy as np, pandas as pd, anndata as ad
+from .config import Job
+from . import annotate as A, metadata as M, references as R
+from .io import read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
+from .io.bulk import read_bulk as _rb
+from .tools import detect_tools, r_has_seurat
+
+
+def _log_default(m): print(m, flush=True)
+
+
+def layer_names(a):
+    """anndata>=0.13 exposes X as layers[None]; ignore it."""
+    return [k for k in a.layers.keys() if k is not None]
+
+
+def _read_one(kind: str, path: str, job: Job, row: dict):
+    kind = kind.lower()
+    if kind in ("cellranger", "spaceranger_matrix"):
+        return read_cellranger(path, job.matrix)
+    if kind == "spaceranger":
+        hb = row.get("hd_bin_um") or job.hd_bin
+        return read_spatial(path, int(hb) if str(hb).strip() not in ("", "0", "nan", "None") else None, row.get("sample_id"))
+    if kind == "starsolo":
+        return read_starsolo(path, which=job.matrix, velocyto=job.include_unspliced)
+    if kind in ("kallisto", "kb"):
+        return read_kb(path, job.matrix)
+    if kind == "alevin":
+        return read_alevin_fry(path)
+    if kind == "xenium":
+        return read_xenium(path)
+    if kind == "cosmx":
+        return read_cosmx(path)
+    if kind == "h5ad":
+        return ad.read_h5ad(path)
+    raise ValueError(f"Unknown input type '{kind}'")
+
+
+def _combine(adatas: dict) -> ad.AnnData:
+    if len(adatas) == 1:
+        sid, a = next(iter(adatas.items()))
+        a.obs["barcode"] = a.obs_names.astype(str)
+        return a
+    parts = []
+    spatial = {}
+    src0 = next((a.uns.get("source") for a in adatas.values() if a.uns.get("source")), None)
+    for sid, a in adatas.items():
+        a = a.copy()
+        a.obs["barcode"] = a.obs_names.astype(str)
+        a.obs_names = [f"{sid}_{b}" for b in a.obs_names]
+        spatial.update(a.uns.get("spatial", {}))
+        a.uns = {}
+        parts.append(a)
+    layers = set.intersection(*[set(layer_names(p)) for p in parts]) if parts else set()
+    for p in parts:
+        for k in layer_names(p):
+            if k not in layers:
+                del p.layers[k]
+    obsm_keys = set.intersection(*[set(p.obsm.keys()) for p in parts])
+    for p in parts:
+        for k in list(p.obsm.keys()):
+            if k not in obsm_keys:
+                del p.obsm[k]
+    comb = ad.concat(parts, join="outer", fill_value=0, merge="first", uns_merge=None)
+    # restore gene ids
+    for col in ("gene_ids",):
+        if col in parts[0].var:
+            ids = {}
+            for p in parts:
+                ids.update(dict(zip(p.var_names, p.var[col])))
+            comb.var[col] = [ids.get(g, g) for g in comb.var_names]
+    if spatial:
+        comb.uns["spatial"] = spatial
+    if src0:
+        comb.uns["source"] = dict(src0)
+    return comb
+
+
+def build_objects(job: Job | dict, log=_log_default) -> dict:
+    """Run the full job. Returns {'h5ad': path, 'rds': path, 'adata': AnnData, 'warnings': [...] , 'qc': dir}."""
+    if isinstance(job, dict):
+        job = Job.from_dict(job)
+    out = Path(job.outdir); out.mkdir(parents=True, exist_ok=True)
+    warnings = []
+    sheet = pd.DataFrame(job.samples)
+    if sheet.empty or "sample_id" not in sheet:
+        raise ValueError("No samples. Add rows with a sample_id column in the metadata sheet.")
+    sheet.to_csv(out / "sample_metadata.csv", index=False)
+    job.save(out / "job.json")
+    # --- custom reference upload
+    if job.fasta and job.gtf and job.reference not in [r["name"] for r in R.list_refs() if r["ready"]]:
+        log(f"Registering custom reference '{job.reference}'")
+        R.add_custom(job.reference, job.fasta, job.gtf, log=log)
+    gtf = job.gtf or None
+    if not gtf:
+        try:
+            gtf = R.get_ref(job.reference)["gtf"]
+        except FileNotFoundError:
+            gtf = None
+            if job.annotate_genes:
+                warnings.append(f"Reference '{job.reference}' not installed locally: gene annotation (symbols/biotype/MT flags) skipped.")
+    # progress markers ("▶ Step i/N: ...") are read by the desktop / web progress bars
+    _steps = (["Quantifying FASTQ"] if job.source == "fastq" else []) + ["Reading samples", "Annotating"] \
+        + (["Writing .h5ad"] if "h5ad" in job.formats else []) + (["Writing .rds (Seurat)"] if "rds" in job.formats else [])
+    _n = len(_steps)
+
+    def step(name):
+        log(f"▶ Step {_steps.index(name) + 1}/{_n}: {name}")
+    # --- quantify (if FASTQ) or locate processed input
+    adatas, spatial_samples = {}, []
+    if job.assay == "bulk":
+        if job.source == "fastq" and job.dry_run:
+            from .pipelines import run_bulk
+            run_bulk(job, log)
+            log("Dry run finished - commands above were not executed.")
+            return {"dry_run": True, "warnings": warnings}
+        if job.source == "fastq": step("Quantifying FASTQ")
+        else: step("Reading samples")
+        a = _build_bulk(job, sheet, gtf, log)
+        adatas = {"bulk": a}
+    else:
+        if job.source == "fastq":
+            from .pipelines import run_singlecell
+            if not job.dry_run: step("Quantifying FASTQ")
+            qout = run_singlecell(job, log)
+            if job.dry_run:
+                log("Dry run finished - commands above were not executed.")
+                return {"dry_run": True, "warnings": warnings}
+            todo = {sid: (k, str(p)) for sid, (k, p) in qout.items()}
+        else:
+            if "path" not in sheet:
+                raise ValueError("Metadata sheet needs a 'path' column pointing to each sample's output folder")
+            todo = {r["sample_id"]: (job.source, r["path"]) for r in job.samples}
+        step("Reading samples")
+        for i, r in enumerate(job.samples):
+            sid = r["sample_id"]
+            kind, path = todo[sid]
+            log(f"Reading {sid} ({kind}) [{i + 1}/{len(job.samples)}]: {path}")
+            a = _read_one(kind, path, job, r)
+            if a.uns.get("source", {}).get("type") in ("visium", "visium_hd"):
+                spatial_samples.append(dict(sample_id=sid, outs=str(Path(a.uns["source"]["spatial_dir"]).parent if a.uns["source"].get("hd_bin") == 0 else Path(path)),
+                                            hd_bin=int(a.uns["source"].get("hd_bin", 0))))
+                # HD: data.dir must contain binned_outputs -> use the Space Ranger outs folder
+                if a.uns["source"].get("hd_bin"):
+                    base = Path(path)
+                    spatial_samples[-1]["outs"] = str(base / "outs" if (base / "outs").exists() else base)
+            M.add_to_adata(a, sheet, sid)
+            for chain in ("bcr", "tcr"):
+                vp = str(r.get(f"vdj_{chain}") or "").strip()
+                if vp and vp.lower() != "nan":
+                    from .io.vdj import attach_vdj
+                    attach_vdj(a, vp, chain, log=log)
+            adatas[sid] = a
+    adata = _combine(adatas)
+    # --- annotation
+    step("Annotating")
+    if job.annotate_genes and gtf:
+        log("Annotating genes from GTF ...")
+        A.annotate_genes(adata, gtf, species=None)
+    elif "gene_name" not in adata.var:
+        adata.var["gene_name"] = adata.var_names.astype(str)
+        A._flags(adata)
+    A.set_feature_names(adata, job.gene_names, gtf, log=log)
+    if job.assay != "bulk":
+        # mixed-species libraries (combined reference or Cell Ranger multi-genome output): call each cell's species
+        known = {}
+        try:
+            known = {x["prefix"]: x.get("species") or x["name"] for x in R.get_ref(job.reference).get("parts", [])}
+        except Exception:
+            pass
+        genomes = A.detect_genomes(adata, known or None)
+        if genomes:
+            log(f"Mixed-species data: genomes {', '.join(f'{k} ({v})' for k, v in genomes.items())}")
+            A.call_species(adata, genomes, log=log)
+            A._flags(adata)
+        A.add_qc_metrics(adata)
+    if job.cell_metadata:
+        log("Merging per-cell metadata ...")
+        M.merge_cell_metadata(adata, job.cell_metadata)
+    if job.celltype_reference or job.celltype_markers:
+        log("Annotating cell types ...")
+        try:
+            A.annotate_cell_types(adata, job.celltype_reference or None, job.celltype_label_key, job.celltype_markers or None)
+        except Exception as e:
+            warnings.append(f"Cell-type annotation failed: {e}")
+    result = {"adata": adata, "warnings": warnings, "qc": str(out / "qc")}
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", job.name)                       # Seurat project name
+    fname = re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip()) or name   # output file names
+    fname = re.sub(r"\.(rds|h5ad)$", "", fname, flags=re.I)
+    if "h5ad" in job.formats:
+        step("Writing .h5ad")
+        from .export import write_h5ad
+        p = write_h5ad(adata, out / f"{fname}.h5ad"); result["h5ad"] = str(p)
+        log(f"Wrote {p}")
+    if "rds" in job.formats:
+        step("Writing .rds (Seurat)")
+        from .export import write_seurat
+        if not shutil.which(job.rscript):
+            warnings.append("Rscript not found: .rds not written. Install R + Seurat (see README) or use the Docker image. "
+                            "The staged files are in <outdir>/seurat_stage so you can run: Rscript to_seurat.R seurat_stage out.rds")
+            from .export.seurat import stage_for_seurat
+            stage_for_seurat(adata, out / "seurat_stage", dict(split_by="sample_id" if len(adatas) > 1 else "", normalize=job.normalize, project=name,
+                                                                spatial={"samples": spatial_samples} if spatial_samples else {}, assay="Spatial" if spatial_samples else "RNA"))
+        else:
+            p = write_seurat(adata, out / f"{fname}.rds", split_by="sample_id" if (job.split_layers and job.assay != "bulk") else None, normalize=job.normalize,
+                             project=name, rscript=job.rscript, spatial={"samples": spatial_samples} if spatial_samples else None, log=log)
+            result["rds"] = str(p)
+    (out / "run_summary.json").write_text(json.dumps({
+        "name": job.name, "n_cells": int(adata.n_obs), "n_genes": int(adata.n_vars), "samples": list(adatas),
+        "layers": layer_names(adata), "outputs": {k: v for k, v in result.items() if k in ("h5ad", "rds")},
+        "warnings": warnings}, indent=2))
+    return result
+
+
+def _build_bulk(job: Job, sheet, gtf, log) -> ad.AnnData:
+    files = {}
+    kind = job.backend
+    tx = None
+    if job.source == "fastq":
+        from .pipelines import run_bulk
+        res = run_bulk(job, log)
+        kind, files = res["kind"], res["files"]
+    else:
+        kind = {"star": "star", "salmon": "salmon", "kallisto": "kallisto", "hisat2": "featurecounts", "featurecounts": "featurecounts", "counts": "table"}.get(job.backend, job.backend)
+        if "path" in sheet:
+            files = {r["sample_id"]: r["path"] for r in job.samples}
+        else:
+            raise ValueError("Bulk from existing output needs a 'path' column (ReadsPerGene.out.tab / quant.sf / abundance.tsv / counts table)")
+    if kind in ("salmon", "kallisto") and gtf:
+        tx = A.tx2gene_from_gtf(gtf)
+    a = _rb(kind, files, strand=job.bulk_strand, tx2gene=tx)
+    for r in job.samples:
+        if r["sample_id"] in a.obs_names:
+            for k, v in r.items():
+                if k not in ("fastq_1", "fastq_2", "path") and str(v).strip():
+                    a.obs.loc[r["sample_id"], k] = str(v)
+    a.obs["sample_id"] = a.obs_names.astype(str)
+    return a

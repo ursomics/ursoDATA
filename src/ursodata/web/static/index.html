@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ursoDATA</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>document.documentElement.dataset.theme=localStorage.getItem('uo-theme')||'dark'</script>
+<style>
+:root{--bg:#f6f4f0;--panel:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e2ddd5;--accent:#8a5a2b;--accent-ink:#fff;--ok:#1a7f4b;--warn:#b7791f;--err:#c53030;--chip:#efe9df;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--logbg:#1e1e1e;--logink:#d4d4d4}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.chip{background:var(--chip);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--mute)}
+.chip.ok{color:var(--ok)}.chip.bad{color:var(--err)}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.card h2{margin:0 0 4px;font-size:16px}.card p.d{margin:0 0 12px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+label.f{display:block;font-weight:600;font-size:13px}
+label.f small{display:block;font-weight:400;color:var(--mute);margin-top:2px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;margin-top:4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.opt{display:flex;gap:8px;align-items:flex-start;padding:6px 0}
+.opt input{margin-top:3px}.opt b{display:block}.opt span{color:var(--mute);font-size:13px}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg label{border:1px solid var(--line);border-radius:8px;padding:10px 14px;cursor:pointer;background:var(--bg);min-width:170px}
+.seg label.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.seg input{display:none}.seg b{display:block}.seg span{color:var(--mute);font-size:12px}
+button.btn,.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;border-radius:7px;cursor:pointer;font:inherit;display:inline-block}
+button.btn:hover,.btn:hover{border-color:var(--accent)}
+button.pri,.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.sm,.btn.sm{padding:3px 8px;font-size:12px}
+button:disabled{opacity:.5;cursor:not-allowed}
+div.refuse{font-size:14px;margin-top:4px}table.ref td.use{width:28px}table.ref tr.on{background:var(--chip)}table.ref{width:100%;border-collapse:collapse}table.ref td,table.ref th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+.badge{padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip)}.badge.ok{color:var(--ok)}.badge.no{color:var(--warn)}
+/* spreadsheet */
+.sheetbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
+.sheetwrap{overflow:auto;border:1px solid var(--line);border-radius:8px;max-height:60vh;background:var(--panel)}
+table.sheet{border-collapse:separate;border-spacing:0;font-size:13px}
+table.sheet th{position:sticky;top:0;background:var(--chip);z-index:2;text-align:left;padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:130px}
+table.sheet th .h{display:flex;align-items:center;gap:4px;padding:5px 6px;font-weight:600}
+table.sheet th .h .rq{color:var(--err)}
+table.sheet th .h button{margin-left:auto;border:0;background:none;color:var(--mute);cursor:pointer}
+table.sheet td{padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);position:relative}
+table.sheet td.rn{position:sticky;left:0;background:var(--chip);min-width:44px;text-align:center;color:var(--mute);z-index:1}
+table.sheet td.rn button{border:0;background:none;color:var(--mute);cursor:pointer;font-size:11px}
+table.sheet td input,table.sheet td select{width:100%;border:0;border-radius:0;margin:0;background:transparent;padding:6px 8px;outline:none;min-width:130px}
+table.sheet td input:focus,table.sheet td select:focus{box-shadow:inset 0 0 0 2px var(--accent);background:var(--bg)}
+table.sheet td.err{background:rgba(197,48,48,.13)}table.sheet td.warn{background:rgba(183,121,31,.15)}
+table.sheet td .pick{position:absolute;right:2px;top:3px;font-size:11px;border:1px solid var(--line);background:var(--panel);border-radius:4px;cursor:pointer;color:var(--mute);padding:0 5px}
+.issues{margin-top:10px;font-size:13px}.issues li.error{color:var(--err)}.issues li.warning{color:var(--warn)}
+.hint{color:var(--mute);font-size:12px;margin-top:6px}
+.xh{display:block;color:var(--mute);font-size:14.5px;font-weight:400;margin-top:4px;line-height:1.4}
+.xhelp{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:transparent;font-size:16.5px;line-height:1.5}
+.xhelp table{border-collapse:collapse}.xhelp td{padding:3px 0;vertical-align:top}.xhelp td:first-child{color:var(--accent);font-weight:600;padding-right:14px;white-space:nowrap}
+pre.log{background:var(--logbg);color:var(--logink);padding:12px;border-radius:8px;height:340px;overflow:auto;font:12px/1.4 var(--mono);white-space:pre-wrap;margin:0}
+.out a{display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;border-radius:7px;background:var(--accent);color:var(--accent-ink);text-decoration:none;font-weight:600}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);width:min(620px,92vw);padding:16px}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+.fb{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px;margin:8px 0}
+.fb div{padding:5px 10px;cursor:pointer;border-bottom:1px solid var(--line)}.fb div:hover{background:var(--chip)}
+.hide{display:none!important}
+.menu{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:50;min-width:180px}
+.menu div{padding:7px 12px;cursor:pointer}.menu div:hover{background:var(--chip)}
+
+/* ===== layout v2: sidebar stepper ===== */
+:root{--shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.05);--r:12px}
+:root[data-theme=dark]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#d19a66;--accent-ink:#1e1e1e;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}
+@media (prefers-color-scheme:dark){:root[data-theme=system]{--bg:#1e1e1e;--panel:#252526;--ink:#e6e6e6;--mute:#9d9d9d;--line:#3c3c3c;--accent:#d19a66;--accent-ink:#1e1e1e;--chip:#2d2d30;--ok:#89d185;--warn:#e2c08d;--err:#f48771;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);color-scheme:dark}}
+.theme{display:flex;background:var(--chip);border-radius:8px;padding:2px;gap:2px;margin-bottom:10px}.theme button{flex:1;border:0;background:none;color:var(--mute);font:inherit;font-size:12px;padding:4px 6px;border-radius:6px;cursor:pointer}.theme button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+body{font-feature-settings:"cv11","ss01"}
+.app{display:grid;grid-template-columns:262px minmax(0,1fr);min-height:100vh}
+aside.side{background:var(--panel);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:0 6px}
+.brand .logo{width:38px;height:38px;border-radius:9px;display:block;flex:none;object-fit:contain}
+.brand b{font-size:19px;letter-spacing:-.3px}.brand b span{color:var(--accent)}
+.brand small{display:block;color:var(--mute);font-size:11px;margin-top:-2px}
+#nav{display:flex;flex-direction:column;gap:2px}
+#nav button{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:10px 10px;border-radius:10px;cursor:pointer;color:var(--mute);font:inherit}
+#nav button:hover{background:var(--chip)}
+#nav button .n{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;background:var(--bg);color:var(--mute)}
+#nav button .t{display:block;font-weight:600;color:var(--ink);font-size:13.5px;line-height:1.2}
+#nav button .s{display:block;font-size:11.5px;margin-top:2px}
+#nav button.on{background:var(--chip)}
+#nav button.on .n{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+#nav button.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+#nav button.bad .n{background:var(--err);border-color:var(--err);color:#fff}
+.sys{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+.sys h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+.sys .it{display:flex;align-items:center;gap:8px;font-size:12px;padding:2px 6px;color:var(--mute)}
+.sys .dot{width:8px;height:8px;border-radius:50%;background:var(--err);flex:none}.sys .it.ok .dot{background:var(--ok)}
+.sys .it.ok{color:var(--ink)}
+.sys .it .nm{flex:1}.sys .inst{padding:1px 7px;font-size:11px}.sys .inst-all{margin:6px 6px 0;font-size:11px}
+.sys .inst-msg,.sys .inst-why{font-size:11px;padding:4px 6px 0;overflow-wrap:anywhere;max-height:4.5em;overflow:hidden}
+input[type=file].under{display:block;margin-top:6px;font-size:12px;max-width:100%}
+#sourceNote{display:block;margin-top:8px;font-weight:400;font-size:12.5px;line-height:1.5;color:var(--mute)}#sourceNote code{font-size:11.5px;background:var(--chip);padding:0 4px;border-radius:4px}
+#inCard .inlist{margin-top:8px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;max-height:340px;overflow:auto}
+#inCard .inlist label,#inCard .inlist div{padding:5px 10px;font-size:12.5px;display:flex;gap:10px;align-items:center;cursor:pointer;min-width:0;border-bottom:1px solid var(--line)}#inCard .inlist label:last-child{border-bottom:0}#inCard .inlist label:hover{background:var(--chip)}
+#inCard .inlist label.off{opacity:.45}#inCard .inlist input{margin:0;flex:none}
+#inCard .inlist .t{display:flex;gap:12px;align-items:baseline;min-width:0;flex:1}#inCard .inlist .t b{flex:none;white-space:nowrap}#inCard .inlist .t span{color:var(--mute);font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#inSum a{color:var(--accent)}
+#inCard .fchips{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:10px}#inCard .fchip{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 10px;font-size:15px;font-family:var(--mono);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#inCard .fchip .x{border:0;background:none;color:var(--mute);cursor:pointer;font-size:14px;padding:0 6px}#inCard .fchip .x:hover{color:var(--err)}#inCard .fchip.off{opacity:.55}#inCard .fchip .fck{width:26px;height:26px;margin:0;accent-color:var(--accent);cursor:pointer;flex:none}#inCard .fchip .fcnt{color:var(--mute);font-size:12px}
+#inCard .ftype{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px;min-width:44px;text-align:center}#inCard .ftype.fq{color:#16a34a}#inCard .ftype.h5{color:#ea580c}#inCard .ftype.mtx{color:#2563eb}#inCard .ftype.sp{color:#0d9488}
+#inCard .vdjbox h3{font-size:13px;margin:16px 0 0}#inCard .vdjbox .chip{flex:none;font-size:10.5px;font-weight:700;padding:1px 7px}#inCard .vdjbox .chip.bcr{color:#2563eb}#inCard .vdjbox .chip.tcr{color:#9333ea}
+#inCard .vdjbox .to{flex:none;color:var(--mute);font-size:12px}#inCard .vdjbox select{width:auto;margin:0;padding:2px 6px;font-size:12px}
+.sys .copy{font-size:11px;color:var(--mute);margin-top:12px;padding:0 6px}
+.content{min-width:0}
+.topbar{padding:26px 36px 4px}.topbar h2{margin:0;font-size:24px;letter-spacing:-.4px}.topbar p{margin:4px 0 0;color:var(--mute)}
+main{max-width:1080px;padding:18px 36px 70px}
+.card{border-radius:var(--r);box-shadow:var(--shadow);padding:20px 22px}
+.card h2{font-size:15px}
+.seg label{position:relative;border-radius:var(--r);padding:14px 16px 14px 52px;min-width:210px;transition:.12s}
+.seg label:hover{border-color:var(--accent)}
+.seg label::before{content:"";position:absolute;left:16px;top:50%;transform:translateY(-50%);width:24px;height:24px;background:var(--accent);opacity:.9;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.seg label.on{background:var(--chip)}
+.seg label.on::after{content:"✓";position:absolute;right:12px;top:10px;color:var(--accent);font-weight:800}
+.seg.sm label{min-width:190px}
+/* pipeline ribbon */
+.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:2px 0 14px}
+.flow .nd{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);min-width:96px}
+.flow .nd small{display:block;color:var(--mute);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.flow .nd b{font-size:13px}
+.flow .nd.io{background:var(--chip)}.flow .nd.out{border-color:var(--accent)}
+.flow .ar{align-self:center;color:var(--mute);padding:0 6px;font-size:18px}
+.flow .outs{display:flex;flex-direction:column;gap:6px}
+.btn{border-radius:9px}
+.btn.pri{box-shadow:0 1px 0 rgba(0,0,0,.08)}
+.sheetwrap{border-radius:var(--r);box-shadow:var(--shadow)}
+.stat{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.stat span{background:var(--chip);border-radius:8px;padding:6px 10px;font-size:12.5px}.stat b{font-size:15px}
+.foot{display:flex;gap:8px;margin-top:6px}
+@media (max-width:860px){.app{grid-template-columns:1fr}aside.side{position:static;height:auto;flex-direction:column}#nav{flex-direction:row;overflow:auto}#nav button .s{display:none}.sys{display:none}.topbar,main{padding-left:18px;padding-right:18px}}
+input[type=checkbox],input[type=radio]{width:26px!important;height:26px!important;min-width:26px;accent-color:var(--accent);cursor:pointer;vertical-align:middle;flex:none}
+label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:center}
+#runProg .pbar{height:18px;border:1px solid var(--line);border-radius:9px;background:var(--bg);overflow:hidden}#runFill{height:100%;width:2%;background:var(--accent);border-radius:9px;transition:width .4s;background-image:linear-gradient(45deg,rgba(255,255,255,.18) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.18) 50%,rgba(255,255,255,.18) 75%,transparent 75%);background-size:28px 28px;animation:pbm 1s linear infinite}#runFill.ok{background-color:var(--ok);animation:none;background-image:none}#runFill.bad{background-color:var(--err);animation:none;background-image:none}@keyframes pbm{to{background-position:28px 0}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="brand"><img class="logo" src="/logo.png" alt="ursoDATA logo"><div><b>urso<span>DATA</span></b><small>FASTQ &rarr; .rds + .h5ad</small></div></div>
+  <div id="nav">
+    <button data-s="s1" class="on"><span class="n">1</span><span><span class="t">Data &amp; outputs</span><span class="s" id="ns1">Experiment, start point</span></span></button>
+    <button data-s="s2"><span class="n">2</span><span><span class="t">Reference genome</span><span class="s" id="ns2">Genome &amp; annotation</span></span></button>
+    <button data-s="s3"><span class="n">3</span><span><span class="t">Sample info</span><span class="s" id="ns3">Metadata spreadsheet</span></span></button>
+    <button data-s="s4"><span class="n">4</span><span><span class="t">Options</span><span class="s" id="ns4">Layers, annotation, compute</span></span></button>
+    <button data-s="s5"><span class="n">5</span><span><span class="t">Run</span><span class="s" id="ns5">Preview &amp; build</span></span></button>
+  </div>
+  <div class="sys"><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>This machine</h4><div id="sysList"></div><div class="copy">© 2026 Ursus (@ursomics)</div></div>
+</aside>
+<div class="content">
+<div class="topbar"><h2 id="stepTitle">Data &amp; outputs</h2><p id="stepSub"></p></div>
+<main>
+
+<!-- STEP 1 -->
+<section id="s1" class="on">
+  <div class="flow" id="flow1"></div>
+  <div class="card"><h2>What kind of data?</h2><p class="d">Pick the experiment type.</p>
+    <div class="seg" id="assaySeg">
+      <label style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="bulk"><b>Bulk RNA-seq</b><span>Samples &times; genes object</span></label>
+      <label class="on" style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%273.2%27/%3E%3Ccircle cx=%2716.5%27 cy=%279%27 r=%272.4%27/%3E%3Ccircle cx=%2712%27 cy=%2716.5%27 r=%273.6%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="singlecell" checked><b>Single-cell RNA-seq</b><span>10x Chromium and similar</span></label>
+      <label style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="spatial"><b>Spatial transcriptomics</b><span>Visium, Visium HD, Xenium, CosMx</span></label>
+    </div>
+  </div>
+  <div class="card"><h2>Where do you start?</h2><p class="d">Raw FASTQ files, or the output you received from a core / company / another pipeline.</p>
+    <div class="seg" id="startSeg">
+      <label class="on" style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M5 3h9l5 5v13H5zM13 3v6h6%27/%3E%3C/svg%3E')"><input type="radio" name="start" value="fastq" checked><b>FASTQ files</b><span>Align / quantify here, with FastQC</span></label>
+      <label style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M3 6h7l2 2h9v11H3z%27/%3E%3C/svg%3E')"><input type="radio" name="start" value="processed"><b>Existing pipeline output</b><span>e.g. Cell Ranger outs folder</span></label>
+    </div>
+    <div class="grid" style="margin-top:14px">
+      <label class="f" id="backendWrap">Quantification tool<select id="backend"></select><small id="backendNote"></small></label>
+      <label class="f hide" id="sourceWrap">Output type<select id="source"></select><small id="sourceNote"></small></label>
+    </div>
+    <div class="xhelp" id="expHelp"></div>
+  </div>
+  <div class="card" id="inCard"><h2>Your data</h2><p class="d" id="inDesc"></p>
+    <div class="row"><button class="btn pri" id="inChoose" title="Pick one or more folders. Click again any time to add more folders.">Choose data folder…</button><button class="btn hide" id="inPick" title="Remove all folders and their samples">Clear all</button></div>
+    <div class="fchips" id="inFolders"></div><div class="hint" id="inSum" style="margin-top:8px">No data chosen yet.</div><div class="hint" id="inNote" style="color:var(--warn)"></div>
+    <div class="row hide" id="inSelRow" style="margin-top:8px"><button class="btn sm" id="inSelAll">Select all</button><button class="btn sm" id="inSelNone">Unselect all</button></div>
+    <div class="inlist" id="inList"></div>
+    <div id="inVdj" class="vdjbox"></div>
+  </div>
+  <div class="card"><h2>Project &amp; outputs</h2>
+    <div class="grid">
+      <label class="f">Project name<input type="text" id="name" value="project"></label>
+      <label class="f">File name<input type="text" id="file_name" placeholder="same as project name"><small id="fnPrev" style="font-family:var(--mono)"></small></label>
+      <label class="f">Output folder<span class="row"><input type="text" id="outdir" style="flex:1" value="ursodata_out"><button class="btn sm" data-pick="outdir" data-dir="1">Browse</button></span></label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="opt"><input type="checkbox" id="f_rds" checked><div><b>Seurat v5 (.rds)</b><span>Layer-based assay, one counts layer per sample</span></div></label>
+      <label class="opt"><input type="checkbox" id="f_h5ad" checked><div><b>AnnData (.h5ad)</b><span>For Python (scverse tools)</span></div></label>
+    </div>
+  </div>
+  <div class="row"><button class="btn pri" data-go="s2">Next: reference &rarr;</button></div>
+</section>
+
+<!-- STEP 2 -->
+<section id="s2">
+  <div class="card"><h2>Reference genome &amp; annotation</h2>
+    <p class="d">Built-in genomes download on demand (FASTA + GTF) into the local reference store. The GTF also supplies gene symbols, biotypes and mitochondrial / ribosomal flags for the objects.</p>
+    <select id="reference" class="hide"></select>
+    <div class="refuse">Using <b id="refUsing">–</b> <span class="hint">· tick one species, or two or more if one sample has cells from several species (xenograft / barnyard)</span></div>
+    <div class="hint" id="refHint"></div>
+    <table class="ref" id="refTable" style="margin-top:12px"></table>
+  </div>
+  <div class="card"><h2>Add your own genome</h2>
+    <p class="d">Upload a genome FASTA and a gene-level GTF (.gz accepted). Chromosome names must match between the two files. For big genomes on a server, give the server path instead of uploading.</p>
+    <div class="grid">
+      <label class="f">Name<input type="text" id="cr_name" placeholder="e.g. pig_custom"></label>
+      <label class="f">Species label<input type="text" id="cr_species" value="other"></label>
+      <label class="f">Genome FASTA<input type="text" id="cr_fasta_path" placeholder="server path /data/genome.fa.gz"><input type="file" id="cr_fasta" class="under"></label>
+      <label class="f">Annotation GTF<input type="text" id="cr_gtf_path" placeholder="server path /data/genes.gtf.gz"><input type="file" id="cr_gtf" class="under"></label>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="cr_add">Register reference</button><span id="cr_msg" class="hint"></span></div>
+  </div>
+  <div class="row"><button class="btn" data-go="s1">&larr; Back</button><button class="btn pri" data-go="s3">Next: sample sheet &rarr;</button></div>
+</section>
+
+<!-- STEP 3 -->
+<section id="s3">
+  <div class="card"><h2>Sample sheet (metadata)</h2>
+    <p class="d">Fill it in like Excel. Paste from Excel / Google Sheets (Ctrl/Cmd+V), <b>Ctrl+D</b> fills down, dropdown columns are validated. Everything here is added to every cell's metadata (<code>obs</code> / <code>meta.data</code>) and can be exported as CSV, TSV or Excel.</p>
+    <div class="sheetbar">
+      <button class="btn sm" id="addRow">+ Row</button><button class="btn sm" id="add5">+ 5 rows</button>
+      <button class="btn sm" id="addCol">+ Column</button>
+      <button class="btn sm" id="scan">Fill from folder…</button>
+      <button class="btn sm" id="reset">Reset to template</button>
+      <span style="flex:1"></span>
+      <label class="btn sm" style="cursor:pointer">Import…<input type="file" id="imp" accept=".csv,.tsv,.txt,.xlsx" class="hide"></label>
+      <button class="btn sm" data-exp="csv">Export CSV</button><button class="btn sm" data-exp="tsv">Export TSV</button><button class="btn sm" data-exp="xlsx">Export Excel</button>
+    </div>
+    <div class="sheetwrap"><table class="sheet" id="sheet"></table></div>
+    <ul class="issues" id="issues"></ul>
+    <div class="hint" id="sheetHint"></div>
+  </div>
+  <div class="row"><button class="btn" data-go="s2">&larr; Back</button><button class="btn pri" data-go="s4">Next: options &rarr;</button></div>
+</section>
+
+<!-- STEP 4 -->
+<section id="s4">
+  <div class="card" id="o_unspl"><h2>Spliced / unspliced counts (RNA velocity)</h2>
+    <div class="xhelp hide" id="unsplNote" style="border-left:3px solid var(--warn)">⚠ Velocity layers (spliced / unspliced) are not available when you start from existing pipeline output such as Cell Ranger: those files only hold total counts. To get them, choose <b>Start from: FASTQ files</b> and quantify with STARsolo, Kallisto | bustools (nac or lamanno) or Alevin-fry. If your output already contains them (STARsolo with a Velocyto folder, kb nac / lamanno output), they are kept automatically.</div>
+    <label class="opt" id="unsplOpt"><input type="checkbox" id="include_unspliced" checked><div><b>Include spliced, unspliced and ambiguous layers</b><span>Adds layers <code>spliced</code>, <code>unspliced</code>, <code>ambiguous</code> to .h5ad and as extra Seurat v5 layers. STARsolo: Velocyto feature. Kallisto|bustools: nac or lamanno workflow. Alevin-fry: USA mode.</span></div></label>
+    <div class="grid" id="o_kb">
+      <label class="f">Kallisto|bustools workflow<select id="kb_workflow"><option value="nac">nac (mature / nascent / ambiguous)</option><option value="lamanno">lamanno (spliced / unspliced)</option><option value="standard">standard (total counts only)</option></select></label>
+      <label class="opt" style="align-self:end"><input type="checkbox" id="kb_filter" checked><div><b>bustools cell filtering</b><span>Remove empty droplets</span></div></label>
+    </div>
+    <div class="grid" id="o_af">
+      <label class="f">Alevin-fry resolution<select id="alevin_resolution"><option>cr-like</option><option>cr-like-em</option><option>parsimony</option><option>trivial</option></select></label>
+      <label class="f">Cell calling<select id="alevin_cells"><option value="unfiltered-pl">Unfiltered permit list (whitelist)</option><option value="knee">Knee</option><option value="expect-cells">Expected cells</option><option value="forced-cells">Forced cells</option></select></label>
+    </div>
+    <div class="grid" id="o_star">
+      <label class="opt"><input type="checkbox" id="star_bam"><div><b>Write sorted BAM (STARsolo)</b><span>Slower and larger; off by default</span></div></label>
+      <label class="f">Barcode whitelist folder<small>Folder containing e.g. 3M-february-2018.txt.gz (download the barcode whitelist for your chemistry from 10x or the STAR docs)</small><input type="text" id="whitelist_dir"></label>
+    </div>
+    <div class="grid" id="o_cr">
+      <label class="f">Expected cells<small>Alevin-fry only (0 = automatic)</small><input type="number" id="expect_cells" value="0"></label>
+    </div>
+
+  </div>
+  <div class="card" id="o_proc"><h2>Input &amp; matrix</h2>
+    <div class="grid">
+      <label class="f">Matrix to load<select id="matrix"><option value="filtered">filtered (cells called by the pipeline)</option><option value="raw">raw (all barcodes)</option></select></label>
+      <label class="f" id="o_hd">Visium HD bin size (µm)<select id="hd_bin"><option value="0">not Visium HD</option><option>2</option><option>8</option><option>16</option></select></label>
+      <label class="f" id="o_strand">Bulk strandedness<select id="bulk_strand"><option>unstranded</option><option>forward</option><option>reverse</option></select></label>
+    </div>
+  </div>
+  <div class="card"><h2>Object options</h2>
+    <label class="opt"><input type="checkbox" id="split_layers" checked><div><b>Seurat v5 split layers per sample</b><span>counts.&lt;sample&gt;, data.&lt;sample&gt;, … (ready for IntegrateLayers / JoinLayers)</span></div></label>
+    <label class="opt"><input type="checkbox" id="normalize" checked><div><b>Add normalized data layers (NormalizeData)</b></div></label>
+    <label class="opt"><input type="checkbox" id="annotate_genes" checked><div><b>Annotate genes from the GTF</b><span>Symbols, Ensembl IDs, biotype, MT/ribo/hemoglobin flags, percent.mt</span></div></label>
+    <div class="f" style="margin:8px 0" id="geneBox"><b>Gene IDs</b> <span class="hint">(tick all you want stored; pick one for the row names)</span>
+      <div class="row" style="margin-top:6px;align-items:center;gap:14px"><label><input type="checkbox" id="gn_sym" checked> Gene symbol</label><label><input type="checkbox" id="gn_ens" checked> Ensembl ID</label><label><input type="checkbox" id="gn_oth"> Other GTF IDs:</label><input type="text" id="gene_attr" disabled placeholder="e.g. entrez_id, gene_type" style="width:260px;margin:0"></div>
+      <div class="row" style="margin-top:8px;align-items:center;gap:10px">Row names <select id="gene_rows" style="width:auto;margin:0"></select></div><input type="hidden" id="gene_names"></div>
+    <div class="grid" style="margin-top:8px">
+      <label class="f">Cell-type reference (.h5ad, optional)<small>Labelled reference for correlation-based annotation</small><input type="text" id="celltype_reference"></label>
+      <label class="f">Label column in reference<input type="text" id="celltype_label_key" value="cell_type"></label>
+      <label class="f">Marker genes (.json, optional)<small>{"T cell": ["CD3E","CD2"], …}</small><input type="text" id="celltype_markers"></label>
+      <label class="f">Per-cell metadata (.csv/.tsv, optional)<small>First column = barcode</small><input type="text" id="cell_metadata"></label>
+    </div>
+  </div>
+  <div class="card"><h2>Compute</h2>
+    <div class="grid">
+      <label class="f">Threads<input type="number" id="threads" value="8" min="1"></label>
+      <label class="f">Memory (GB)<input type="number" id="mem_gb" value="32" min="4"></label>
+      <label class="opt" style="align-self:end"><input type="checkbox" id="fastqc" checked><div><b>FastQC + MultiQC reports</b></div></label>
+    </div>
+  </div>
+  <div class="row"><button class="btn" data-go="s3">&larr; Back</button><button class="btn pri" data-go="s5">Next: run &rarr;</button></div>
+</section>
+
+<!-- STEP 5 -->
+<section id="s5">
+  <div class="flow" id="flow5"></div>
+  <div class="card"><h2>Review &amp; run</h2>
+    <div id="summary" class="hint" style="font-size:13px"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="dry">Preview commands (dry run)</button>
+      <button class="btn pri" id="run">Run</button>
+      <button class="btn" id="saveJob">Download job file</button>
+    </div>
+    <div id="runProg" class="hide" style="margin-top:16px"><div id="runStep" style="font-weight:600;font-size:16px;margin-bottom:8px"></div><div class="pbar"><div id="runFill"></div></div></div>
+  </div>
+  <div class="card"><h2>Log</h2><pre class="log" id="log">Waiting…</pre>
+    <div class="out" id="outputs" style="margin-top:10px"></div><div id="qc" class="hint"></div><ul class="issues" id="warns"></ul>
+  </div>
+  <div class="row"><button class="btn" data-go="s4">&larr; Back</button></div>
+</section>
+</main>
+</div></div>
+
+<dialog id="upDlg"><b id="upTitle">Install from your files</b>
+<p class="hint" style="margin:6px 0 10px">Use genome files you already have instead of downloading. They are installed as this built-in reference (same folder, shown as installed), not as a custom genome. .gz is fine. Picking a file on this computer with <b>Browse</b> is fastest; <b>Upload</b> sends it through the browser.</p>
+<label class="f">Genome FASTA<div class="row"><input type="text" id="up_fasta_path" placeholder="/path/to/genome.fa.gz" style="flex:1"><button class="btn sm" data-upbrowse="up_fasta_path">Browse…</button></div><input type="file" id="up_fasta"></label>
+<label class="f" style="margin-top:8px">Annotation GTF<div class="row"><input type="text" id="up_gtf_path" placeholder="/path/to/genes.gtf.gz" style="flex:1"><button class="btn sm" data-upbrowse="up_gtf_path">Browse…</button></div><input type="file" id="up_gtf"></label>
+<div class="row" style="margin-top:12px"><button class="btn pri" id="upGo">Install</button><button class="btn" id="upCancel">Close</button><span class="hint" id="upMsg"></span></div></dialog>
+<dialog id="dlg"><b id="dlgTitle">Choose</b><div class="row" style="margin-top:8px"><input type="text" id="dlgPath" style="flex:1"><button class="btn sm" id="dlgGo">Go</button><button class="btn sm" id="dlgUp">Up</button></div><div class="fb" id="dlgList"></div><div class="row"><button class="btn pri" id="dlgOk">Select this</button><button class="btn" id="dlgCancel">Cancel</button><span class="hint" id="dlgSel"></span></div></dialog>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+let ST={}, cols=[], rows=[], kind='singlecell_fastq', issues=[], undo=[], activeJob=null;
+const BACKENDS={
+ singlecell:[['starsolo','STARsolo','STAR with built-in single-cell quantification; spliced/unspliced via Velocyto'],['kallisto','Kallisto | bustools','kb-python: standard, nac or lamanno workflows'],['alevin','Alevin-fry (simpleaf)','Selective alignment; USA mode for spliced/unspliced']],
+ spatial:[],   // spatial from FASTQ is not offered (Cell Ranger / Space Ranger cannot be used here)
+ bulk:[['star','STAR (GeneCounts)','Gene counts per sample'],['hisat2','HISAT2 + featureCounts','Counts table'],['salmon','Salmon','Transcript quantification summed to genes (TPM layer)'],['kallisto','Kallisto','Transcript quantification summed to genes (TPM layer)']]};
+const SOURCES={
+ singlecell:[['cellranger','Cell Ranger output (filtered/raw matrix folder or .h5)'],['starsolo','STARsolo (Solo.out)'],['kallisto','Kallisto | bustools (kb count output)'],['alevin','Alevin-fry / simpleaf (af_quant)']],
+ spatial:[['spaceranger','Space Ranger output (outs folder; Visium / Visium HD)'],['xenium','10x Xenium output bundle'],['cosmx','CosMx flat files (exprMat + metadata)']],
+ bulk:[['counts','Counts table (genes × samples CSV/TSV)'],['star','STAR ReadsPerGene.out.tab'],['salmon','Salmon quant.sf'],['kallisto','Kallisto abundance.tsv']]};
+const val=id=>{const e=$('#'+id);return e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value};
+const radio=n=>$(`input[name=${n}]:checked`).value;
+function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('uo-theme',t);$$('#theme button').forEach(b=>b.classList.toggle('on',b.dataset.th===t))}
+$$('#theme button').forEach(b=>b.onclick=()=>setTheme(b.dataset.th));setTheme(document.documentElement.dataset.theme);
+/* desktop app (native window): Open / Save panels and outside links go through the app */
+const DESK=()=>window.pywebview&&window.pywebview.api;
+if(new URLSearchParams(location.search).has('app'))document.documentElement.classList.add('desk');
+function saveBlob(bl,name){if(DESK()){const fr=new FileReader();fr.onload=()=>DESK().save_file(name,String(fr.result).split(',')[1]);fr.readAsDataURL(bl);return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=name;a.click()}
+document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a||!DESK())return;const h=a.getAttribute('href');if(h.startsWith('#'))return;
+  if(/\/download\//.test(h)){e.preventDefault();DESK().save_url(h,a.dataset.name||h.split('/').pop())}else if(a.target==='_blank'||/^https?:/.test(h)){e.preventDefault();DESK().open_external(h)}},true);
+async function api(u,o){const r=await fetch(u,o);if(!r.ok){let m=r.statusText;try{m=(await r.json()).error||m}catch(e){}throw new Error(m)}return r}
+async function jget(u){return (await api(u)).json()}
+async function jpost(u,b){return (await api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json()}
+
+const TITLES={s1:['Data & outputs','What are you starting from, and what do you want out?'],s2:['Reference genome','Pick or upload the genome used for alignment and gene annotation.'],s3:['Sample info','One row per sample (from the data you chose in step 1). Add condition, batch and other details here. Everything here is attached to every cell.'],s4:['Options','Spliced/unspliced layers, annotation and compute.'],s5:['Review & run','Preview the exact commands, then build your objects.']};
+function go(s){$$('section').forEach(x=>x.classList.toggle('on',x.id===s));$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));$('#stepTitle').textContent=TITLES[s][0];$('#stepSub').textContent=TITLES[s][1];if(s==='s3')seen3=true;if(s==='s5')summary();flow();stepState();window.scrollTo(0,0)}
+let seen3=false;
+function stepState(){const errs=seen3?issues.filter(x=>x.level==='error').length:0,b=n=>$(`#nav button[data-s=${n}]`);
+  const r=ST.refs?.find(x=>x.name===$('#reference').value);
+  b('s2').classList.toggle('done',!!r&&r.ready);
+  b('s3').classList.toggle('bad',errs>0);b('s3').classList.toggle('done',seen3&&errs===0&&rows.length>0);$('#ns3').textContent=rows.length?`${rows.length} sample${rows.length>1?'s':''}${errs?` · ${errs} error${errs>1?'s':''}`:''}`:'Metadata spreadsheet';
+  $('#ns1').textContent=`${({singlecell:'Single-cell',spatial:'Spatial',bulk:'Bulk'})[radio('assay')]} · ${radio('start')==='fastq'?'FASTQ':'pipeline output'}`}
+function expHelp(){const H=ST&&ST.help;const e=$('#expHelp');if(!H||!e)return;
+  const a=radio('assay'),fq=radio('start')==='fastq',k=fq?$('#backend').value:$('#source').value;
+  let tool=fq?H.tools[a+'/'+k]:(a==='bulk'&&k==='kallisto'?'Kallisto abundance.tsv files, one per sample; transcripts are summed per gene.':H.tools['out/'+k]);
+  const start=H.start[a==='spatial'?'spatial':(fq?'fastq':'processed')];
+  e.innerHTML='<table>'+[['Experiment',H.assay[a]],['Start',start],[fq?'Tool':'Output',tool]].filter(r=>r[1]).map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join('')+'</table>'}
+const HELP_IDS={file_name:'file_name',gene_names:'gene_names',project_name:'name',outdir:'outdir',formats:'f_h5ad',include_unspliced:'include_unspliced',kb_workflow:'kb_workflow',kb_filter:'kb_filter',alevin_resolution:'alevin_resolution',alevin_cells:'alevin_cells',star_bam:'star_bam',whitelist_dir:'whitelist_dir',expect_cells:'expect_cells',matrix:'matrix',hd_bin:'hd_bin',bulk_strand:'bulk_strand',fastqc:'fastqc',split_layers:'split_layers',normalize:'normalize',annotate_genes:'annotate_genes',celltype_reference:'celltype_reference',celltype_label_key:'celltype_label_key',celltype_markers:'celltype_markers',cell_metadata:'cell_metadata',threads:'threads',mem:'mem_gb'};
+const CARD_KEYS={'Project & outputs':'project','Add your own genome':'own_genome','Sample sheet (metadata)':'sheet','Spliced / unspliced counts (RNA velocity)':'quant','Object options':'objects','Compute':'compute','Review & run':'summary'};
+function addHints(){const H=ST&&ST.help;if(!H||document.body.dataset.hints)return;document.body.dataset.hints=1;
+  for(const [k,id] of Object.entries(HELP_IDS)){const el=$('#'+id),t=H.options[k];if(!el||!t)continue;
+    const host=el.closest('label.opt')?.querySelector('div')||el.closest('label.f')||el.closest('label')||el.parentElement;
+    if(!host||host.querySelector('.xh'))continue;
+    const ex=host.querySelector(':scope>span, :scope>small');if(ex&&ex.textContent.trim().length>40)continue;
+    const s=document.createElement('small');s.className='xh';s.textContent=t;host.appendChild(s)}
+  $$('.card>h2').forEach(h=>{const k=CARD_KEYS[h.textContent.trim()];if(!k||!H.cards[k])return;const n=h.nextElementSibling;
+    if(n&&n.classList.contains('d')){if(k==='sheet'||k==='summary')return;n.textContent=n.textContent.trim()?n.textContent:H.cards[k];return}
+    const p=document.createElement('p');p.className='d';p.textContent=H.cards[k];h.after(p)})}
+function flow(){expHelp();
+  const a=radio('assay'),fq=radio('start')==='fastq',b=$('#backend').value,s=$('#source').value;
+  const nm={starsolo:'STARsolo',cellranger:'Cell Ranger',kallisto:'Kallisto | bustools',alevin:'Alevin-fry',spaceranger:'Space Ranger',star:'STAR',hisat2:'HISAT2 + featureCounts',salmon:'Salmon',xenium:'Xenium bundle',cosmx:'CosMx flat files',counts:'Counts table'};
+  const nodes=[];
+  if(fq){nodes.push(['Input','FASTQ files',1]);if($('#fastqc').checked)nodes.push(['QC','FastQC + MultiQC']);nodes.push(['Quantify',nm[b]||b])}
+  else nodes.push(['Input',(nm[s]||s)+' output',1]);
+  nodes.push(['Metadata','Sample sheet']);nodes.push(['Annotate',$('#annotate_genes').checked?'GTF genes + QC':'QC metrics']);
+  const outs=[];if($('#f_rds').checked)outs.push('Seurat v5 .rds');if($('#f_h5ad').checked)outs.push('AnnData .h5ad');
+  const html=nodes.map((n,i)=>`<div class="nd ${n[2]?'io':''}"><small>${n[0]}</small><b>${esc(n[1])}</b></div><div class="ar">→</div>`).join('')+`<div class="outs">${outs.map(o=>`<div class="nd out"><small>Output</small><b>${o}</b></div>`).join('')||'<div class="nd"><small>Output</small><b>none selected</b></div>'}</div>`;
+  ['flow1','flow5'].forEach(id=>{const e=$('#'+id);if(e)e.innerHTML=html})}
+$$('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.s));$$('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+$$('.seg').forEach(seg=>seg.addEventListener('change',()=>{$$('label',seg).forEach(l=>l.classList.toggle('on',l.querySelector('input').checked));refreshMode()}));
+
+function templateKind(){const a=radio('assay'),f=radio('start')==='fastq';return a==='singlecell'?(f?'singlecell_fastq':'singlecell_processed'):a==='spatial'?'spatial':(f?'bulk':'singlecell_processed')}
+function fill(sel,items){sel.innerHTML=items.map(i=>`<option value="${i[0]}">${i[1]}</option>`).join('')}
+function refreshMode(){
+  const sp=radio('assay')==='spatial';
+  const fqR=$('input[name=start][value=fastq]');
+  if(sp){$('input[name=start][value=processed]').checked=true;$$('label',$('#startSeg')).forEach(l=>l.classList.toggle('on',l.querySelector('input').checked))}
+  fqR.disabled=sp;fqR.closest('label').style.opacity=sp?.45:'';fqR.closest('label').title=sp?'Spatial data must come from existing pipeline output (Space Ranger, Xenium, CosMx)':'';
+  const a=radio('assay'),fq=radio('start')==='fastq';
+  $('#backendWrap').classList.toggle('hide',!fq);$('#sourceWrap').classList.toggle('hide',fq);
+  fill($('#backend'),BACKENDS[a]);fill($('#source'),SOURCES[a]);
+  noteUpd();srcNote();
+  const nk=templateKind(); if(nk!==kind){kind=nk;loadTemplate()}
+  optVis();
+}
+document.addEventListener('change',()=>{flow();stepState()});
+function noteUpd(){const b=BACKENDS[radio('assay')].find(x=>x[0]===$('#backend').value);$('#backendNote').textContent=b?b[2]:''}
+const SRC_HINT={cellranger:'the Cell Ranger run folder, its <code>outs/</code> folder, the <code>filtered_feature_bc_matrix/</code> folder, or <code>filtered_feature_bc_matrix.h5</code>. Any of these works; the filtered matrix is used.',
+ starsolo:'the STARsolo output folder that contains <code>Solo.out/</code>.',kallisto:'the <code>kb count</code> output folder (with <code>counts_filtered/</code>).',alevin:'the simpleaf / alevin-fry output folder (with <code>af_quant/</code>).',
+ spaceranger:'the Space Ranger run folder or its <code>outs/</code> folder.',xenium:'the Xenium output bundle folder.',cosmx:'the CosMx flat-file folder (exprMat + metadata files).'};
+function srcNote(){const s=$('#source').value,h=SRC_HINT[s],n=$('#sourceNote');if(!n)return;
+  n.textContent='';inputDesc()}
+$('#backend').onchange=()=>{noteUpd();optVis();flow()};$('#source').onchange=()=>{optVis();srcNote();flow()};
+function optVis(){
+  const a=radio('assay'),fq=radio('start')==='fastq',b=$('#backend').value,s=$('#source').value;
+  const eff=fq?b:s;
+  $('#o_kb').classList.toggle('hide',!(a==='singlecell'&&fq&&b==='kallisto'));
+  $('#o_af').classList.toggle('hide',!(a==='singlecell'&&fq&&b==='alevin'));
+  $('#o_star').classList.toggle('hide',!(a==='singlecell'&&fq&&b==='starsolo'));
+  $('#o_cr').classList.toggle('hide',!(fq&&b==='alevin'));
+  $('#o_unspl').classList.toggle('hide',a!=='singlecell');$('#unsplOpt').classList.toggle('hide',!fq);$('#unsplNote').classList.toggle('hide',fq);
+  $('#o_proc').classList.toggle('hide',fq&&a!=='bulk'&&false);
+  $('#o_hd').classList.toggle('hide',!(a==='spatial'&&s==='spaceranger'));$('#o_strand').classList.toggle('hide',a!=='bulk');
+  $('#fastqc').closest('label').classList.toggle('hide',!fq);
+  $('#sheetHint').textContent=fq?'Tip: "Fill from folder…" scans a FASTQ folder and creates one row per sample.':'Tip: "Fill from folder…" lists output sub-folders (one per sample) and fills the path column.';
+}
+
+/* ---------- reference ---------- */
+function refresh_refs(){
+  const sel=$('#reference'),cur=sel.value;
+  sel.innerHTML=ST.refs.map(r=>`<option value="${r.name}">${r.label} ${r.ready?'':'(not downloaded)'}</option>`).join('');
+  if(cur&&ST.refs.find(r=>r.name===cur))sel.value=cur;
+  const singles=ST.refs.filter(r=>!r.combined),cr=ST.refs.find(r=>r.name===sel.value);
+  if(!pick.length)pick=cr?(cr.combined?(cr.parts||[]).slice():[cr.name]):[];
+  $('#refTable').innerHTML='<tr><th>Use</th><th>Name</th><th>Species</th><th>Release</th><th>Status</th><th></th></tr>'+singles.map(r=>`<tr class="${pick.includes(r.name)?'on':''}"><td class="use"><input type="checkbox" data-use="${esc(r.name)}" ${pick.includes(r.name)?'checked':''}></td><td><b>${r.name}</b><br><span class="hint">${r.label}</span></td><td>${r.species}</td><td>${r.release}</td><td><span class="badge ${r.ready?'ok':'no'}">${r.ready?'installed':'not downloaded'}</span></td><td>${r.builtin&&!r.ready?`<button class="btn sm" data-fetch="${r.name}">Download</button> <button class="btn sm" data-upload="${r.name}">Upload files</button>`:''}</td></tr>`).join('');
+  $$('[data-use]').forEach(c=>c.onchange=()=>{const n=c.dataset.use;pick=c.checked?singles.map(r=>r.name).filter(x=>x===n||pick.includes(x)):pick.filter(x=>x!==n);if(!pick.length){c.checked=true;pick=[n];return}applyPick();refresh_refs()});
+  $$('[data-fetch]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Downloading…';const j=await jpost('/api/refs/fetch',{name:b.dataset.fetch});
+    let since=0;const tick=async()=>{const r=await jget(`/api/jobs/${j.job}?since=${since}`);since=r.n;
+      const last=r.log.filter(x=>x.trim()).pop();if(last){const m=last.match(/:\s*([\d,]+(?: \/ [\d,]+)? MB(?: \(\d+%\))?)/);b.textContent=m?'Downloading… '+m[1]:last.startsWith('Decompressing')?'Decompressing…':b.textContent;b.title=last}
+      if(r.status==='done')reloadState();else if(r.status==='failed'){b.disabled=false;b.textContent='Failed, retry';b.title=r.error}else setTimeout(tick,1000)};tick()});
+  $$('[data-upload]').forEach(b=>b.onclick=()=>openUpload(b.dataset.upload));
+  applyPick();
+}
+let pick=[],mixBusy=false,mixMsg='';
+const comboOf=p=>ST.refs.find(r=>r.combined&&(r.parts||[]).length===p.length&&p.every(x=>r.parts.includes(x)));
+function applyPick(){const sel=$('#reference');if(pick.length===1)sel.value=pick[0];else{const c=comboOf(pick);sel.value=c?c.name:''}
+  $('#refUsing').textContent=pick.length?pick.join(' + '):'–';refHint();stepState()}
+function refHint(){const h=$('#refHint');h.innerHTML='';if(!pick.length)return;
+  const miss=pick.filter(n=>!ST.refs.find(r=>r.name===n)?.ready);
+  if(pick.length===1){if(miss.length)h.textContent='This reference is not installed yet. Download it, or install it from your own files with Upload files, before running a FASTQ job.';return}
+  const c=comboOf(pick);
+  if(c){h.innerHTML=`Combined reference <b>${esc(c.name)}</b> is ready. Chromosomes and genes carry a species prefix, and each cell gets a <code>species</code> label (or <i>mixed</i> for doublets) plus <code>frac_&lt;genome&gt;</code> columns.`;return}
+  if(miss.length){h.textContent=`Install ${miss.join(', ')} first (Download or Upload files), then build the combined reference.`;return}
+  h.innerHTML=`These ${pick.length} genomes need to be combined into one reference once (a few minutes; aligning to it needs more memory, about 64 GB for human + mouse with Cell Ranger). <button class="btn sm pri" id="mixBuild" ${mixBusy?'disabled':''}>${mixBusy?'Building…':'Build '+esc(pick.join(' + '))}</button> <span id="mixMsg">${esc(mixMsg)}</span>`;
+  $('#mixBuild').onclick=buildMix}
+async function buildMix(){const parts=pick.slice();mixBusy=true;mixMsg='Starting…';refHint();
+  try{const j=await jpost('/api/refs/combine',{parts});
+    let since=0;const tick=async()=>{const r=await jget(`/api/jobs/${j.job}?since=${since}`);since=r.n;const last=r.log.filter(x=>x.trim()).pop();if(last){mixMsg=last;const m=$('#mixMsg');if(m)m.textContent=last}
+      if(r.status==='done'){mixBusy=false;mixMsg='';await reloadState()}
+      else if(r.status==='failed'){mixBusy=false;mixMsg='Failed: '+(r.error||'see log');refHint()}else setTimeout(tick,1500)};tick()}
+  catch(e){mixBusy=false;mixMsg=e.message;refHint()}}
+function setRef(n){const r=ST.refs.find(x=>x.name===n);pick=r?(r.combined?(r.parts||[]).slice():[n]):[];refresh_refs()}
+async function reloadState(){ST=await jget('/api/state');refresh_refs();chips()}
+$('#cr_add').onclick=async()=>{
+  const fd=new FormData();fd.append('name',$('#cr_name').value);fd.append('species',$('#cr_species').value);
+  ['fasta','gtf'].forEach(k=>{const f=$('#cr_'+k).files[0];if(f)fd.append(k,f);fd.append(k+'_path',$('#cr_'+k+'_path').value)});
+  $('#cr_msg').textContent='Working… (large files can take a while)';
+  try{const r=await api('/api/refs/add',{method:'POST',body:fd});await r.json();$('#cr_msg').textContent='Registered.';await reloadState();setRef($('#cr_name').value)}catch(e){$('#cr_msg').textContent='Error: '+e.message}
+};
+let instBusy={};
+function chips(){const w=['STAR','kb','salmon','simpleaf','fastqc','Rscript'];const I=ST.installer||{};
+  const have=k=>k==='Seurat'?ST.seurat:ST.tools[k];
+  const btn=k=>have(k)?'':(I.available?`<button class="btn sm inst" data-inst="${k}" ${instBusy[k]?'disabled':''}>${instBusy[k]||'Install'}</button>`:'');
+  const row=(k,lab,tip)=>`<div class="it ${have(k)?'ok':''}" title="${esc(tip||'')}"><span class="dot"></span><span class="nm">${lab}</span>${btn(k)}</div>`;
+  const miss=[...w,'Seurat'].filter(k=>!have(k));
+  $('#sysList').innerHTML=w.map(k=>row(k,k,ST.tool_desc[k])).join('')+row('Seurat','Seurat v5 (R)','Seurat >= 5 for R (needed for .rds)')
+    +(I.available&&miss.length>1?`<button class="btn sm inst-all" data-inst="${miss.join(',')}" ${Object.keys(instBusy).length?'disabled':''}>Install all missing</button>`:'')
+    +(!I.available&&miss.length?`<div class="hint inst-why">${esc(I.reason||'')}</div>`:'')+`<div class="hint inst-msg" id="instMsg"></div>`;
+  $$('[data-inst]').forEach(b=>b.onclick=()=>installTools(b.dataset.inst.split(',')))}
+async function installTools(names){names.forEach(n=>instBusy[n]='Installing…');chips();const m=()=>$('#instMsg');
+  const finish=async(msg)=>{names.forEach(n=>delete instBusy[n]);await reloadState();if(m())m().textContent=msg};
+  try{const j=await jpost('/api/tools/install',{names});let since=0;
+    const tick=async()=>{const r=await jget(`/api/jobs/${j.job}?since=${since}`);since=r.n;const last=r.log.filter(x=>x.trim()).pop();if(last&&m()){m().textContent=last;m().title=last}
+      if(r.status==='done')finish('Installed: '+names.join(', '));else if(r.status==='failed')finish('Install failed: '+r.error+' (details in the terminal running ursoDATA)');else setTimeout(tick,1500)};tick()}
+  catch(e){finish('Install failed: '+e.message)}}
+
+/* ---------- spreadsheet ---------- */
+const spec=()=>Object.fromEntries((ST.templates[kind]?.columns||[]).map(c=>[c.name,c]));
+async function loadTemplate(){const t=await jget(`/api/template/${kind}?n=4`);cols=t.columns.concat([]);rows=t.rows;undo=[];dataFolders=[];srcOf=new Map();typeOf=new Map();vdjFound=[];scanned=[];renderSheet();validate()}
+function snap(){undo.push(JSON.stringify({cols,rows}));if(undo.length>50)undo.shift()}
+function renderSheet(){
+  const sp=spec(),t=$('#sheet');const hid=c=>/^vdj_/.test(c)&&rows.every(r=>!String(r[c]??'').trim());  // BCR/TCR columns only when used
+  let h='<thead><tr><th style="min-width:44px"></th>'+cols.map((c,j)=>hid(c)?'':`<th><div class="h"><span>${esc(c)}</span>${sp[c]?.required?'<span class="rq" title="required">*</span>':''}<button data-cm="${j}" title="Column menu">▾</button></div></th>`).join('')+'</tr></thead><tbody>';
+  rows.forEach((r,i)=>{h+=`<tr><td class="rn">${i+1}<br><button data-rd="${i}" title="Delete row">✕</button></td>`+cols.map((c,j)=>{if(hid(c))return '';
+    const ch=sp[c]?.choices;let cell;
+    if(ch){cell=`<select data-i="${i}" data-c="${esc(c)}">${ch.map(o=>`<option value="${esc(o)}" ${(r[c]||'')===o?'selected':''}>${esc(o)||'—'}</option>`).join('')}${r[c]&&!ch.includes(r[c])?`<option selected>${esc(r[c])}</option>`:''}</select>`}
+    else cell=`<input data-i="${i}" data-c="${esc(c)}" value="${esc(r[c]??'')}" title="${esc(sp[c]?.desc||'')}">`;
+    const pk=/path|fastq|image|probe/.test(c)&&!ch?`<span class="pick" data-pk="${i}|${esc(c)}">…</span>`:'';
+    return `<td data-cell="${i}|${esc(c)}">${cell}${pk}</td>`}).join('')+'</tr>'});
+  t.innerHTML=h+'</tbody>';paintIssues()
+}
+const esc=s=>String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+let vt;function validate(){clearTimeout(vt);vt=setTimeout(async()=>{try{const r=await jpost('/api/metadata/validate',{kind,rows,check_paths:false});issues=r.issues;paintIssues()}catch(e){}},350)}
+function paintIssues(){stepState();
+  $$('#sheet td.err,#sheet td.warn').forEach(td=>{td.classList.remove('err','warn');td.title=''});
+  issues.forEach(x=>{if(x.row==null)return;const td=$(`#sheet td[data-cell="${x.row}|${x.column}"]`);if(td){td.classList.add(x.level==='error'?'err':'warn');td.title=x.message}});
+  $('#issues').innerHTML=issues.slice(0,12).map(x=>`<li class="${x.level}">${x.row!=null?'Row '+(x.row+1)+' · ':''}${esc(x.column)}: ${esc(x.message)}</li>`).join('')+(issues.length>12?`<li>… and ${issues.length-12} more</li>`:'');
+}
+$('#sheet').addEventListener('input',e=>{const t=e.target;if(t.dataset.i==null)return;rows[+t.dataset.i][t.dataset.c]=t.value;validate()});
+$('#sheet').addEventListener('change',e=>{const t=e.target;if(t.tagName==='SELECT'){rows[+t.dataset.i][t.dataset.c]=t.value;validate()}});
+$('#sheet').addEventListener('keydown',e=>{
+  const t=e.target;if(t.dataset.i==null)return;const i=+t.dataset.i,c=t.dataset.c;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'){e.preventDefault();if(i>0){snap();rows[i][c]=rows[i-1][c]??'';renderSheet();focusCell(i,c);validate()}}
+  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&undo.length){e.preventDefault();const s=JSON.parse(undo.pop());cols=s.cols;rows=s.rows;renderSheet();validate()}
+  else if(e.key==='Enter'&&t.tagName==='INPUT'){e.preventDefault();if(i+1>=rows.length){snap();rows.push(blankRow());renderSheet()}focusCell(i+1,c)}
+  else if(e.key==='Tab'){e.preventDefault();const cs=cols,ci=cs.indexOf(c);let ni=i+(e.shiftKey?-1:1),nc=c;
+    if(ni>=rows.length){ni=0;nc=cs[(ci+1)%cs.length]}else if(ni<0){ni=rows.length-1;nc=cs[(ci-1+cs.length)%cs.length]}focusCell(ni,nc)}
+  else if(t.tagName==='INPUT'&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();focusCell(i+(e.key==='ArrowDown'?1:-1),c)}
+});
+function focusCell(i,c){const el=$(`#sheet [data-i="${i}"][data-c="${c}"]`);if(el)el.focus()}
+$('#sheet').addEventListener('paste',e=>{
+  const t=e.target;if(t.dataset.i==null)return;const txt=(e.clipboardData||window.clipboardData).getData('text');
+  if(!/[\t\n]/.test(txt.trim()))return; e.preventDefault();snap();
+  const data=txt.replace(/\r/g,'').replace(/\n$/,'').split('\n').map(l=>l.split('\t'));
+  let i0=+t.dataset.i,j0=cols.indexOf(t.dataset.c);
+  data.forEach((line,di)=>{while(i0+di>=rows.length)rows.push(blankRow());line.forEach((v,dj)=>{const cj=j0+dj;if(cj<cols.length)rows[i0+di][cols[cj]]=v.trim()})});
+  renderSheet();validate();
+});
+function blankRow(){const sp=spec(),r={};cols.forEach(c=>r[c]=sp[c]?.default??'');const n=rows.length+1;if('sample_id' in r)r.sample_id='sample'+n;return r}
+$('#sheet').addEventListener('click',async e=>{
+  const t=e.target;
+  if(t.dataset.rd!=null){snap();rows.splice(+t.dataset.rd,1);renderSheet();validate()}
+  if(t.dataset.pk){const [i,c]=t.dataset.pk.split('|');const p=await chooser(rows[i][c]||ST.home,false);if(p!=null){snap();rows[i][c]=p;renderSheet();validate()}}
+  if(t.dataset.cm!=null){colMenu(+t.dataset.cm,e)}
+});
+function colMenu(j,e){
+  $$('.menu').forEach(m=>m.remove());const m=document.createElement('div');m.className='menu';
+  const c=cols[j];const items=[['Fill down from first row',()=>{snap();rows.forEach(r=>r[c]=rows[0][c]);renderSheet();validate()}],['Rename…',()=>{const n=prompt('Column name',c);if(n&&!cols.includes(n)){snap();rows.forEach(r=>{r[n]=r[c];delete r[c]});cols[j]=n;renderSheet();validate()}}],['Delete column',()=>{if(spec()[c]?.required&&!confirm('This is a required column. Delete anyway?'))return;snap();cols.splice(j,1);rows.forEach(r=>delete r[c]);renderSheet();validate()}]];
+  items.forEach(([l,f])=>{const d=document.createElement('div');d.textContent=l;d.onclick=()=>{m.remove();f()};m.appendChild(d)});
+  m.style.left=Math.min(e.clientX,innerWidth-200)+'px';m.style.top=e.clientY+'px';document.body.appendChild(m);setTimeout(()=>document.addEventListener('click',()=>m.remove(),{once:true}),0)
+}
+$('#addRow').onclick=()=>{snap();rows.push(blankRow());renderSheet();validate()};
+$('#add5').onclick=()=>{snap();for(let k=0;k<5;k++)rows.push(blankRow());renderSheet();validate()};
+$('#addCol').onclick=()=>{const n=prompt('New column name (e.g. donor, age, treatment)');if(n&&!cols.includes(n)){snap();cols.push(n);rows.forEach(r=>r[n]='');renderSheet()}};
+$('#reset').onclick=()=>{if(confirm('Discard the sheet and start from the template?'))loadTemplate()};
+$('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;const fd=new FormData();fd.append('file',f);try{const r=await (await api('/api/metadata/import',{method:'POST',body:fd})).json();snap();cols=r.columns;rows=r.rows;renderSheet();validate()}catch(er){alert('Import failed: '+er.message)}e.target.value=''};
+let dataFolders=[],scanned=[],srcOf=new Map(),vdjFound=[],typeOf=new Map();
+const ftCls=t=>t==='FASTQ'?'fq':/^H5/.test(t)?'h5':t==='MTX'?'mtx':/Visium|Xenium|CosMx/.test(t)?'sp':'';
+const vbase=n=>String(n).replace(/[_\-. ]*(5'?)?(GEX|VDJ|BCR|TCR|IG|TR)([_\-. ]*(B|T|BCR|TCR))?(?=$|[_\-. ])/gi,'').replace(/[_\-. ]+$/,'').toLowerCase();
+const bname=p=>String(p).replace(/\/+$/,'').split('/').pop();
+function vdjApply(){const vp=new Set(vdjFound.map(v=>v.path));
+  rows.forEach(r=>['vdj_bcr','vdj_tcr'].forEach(c=>{if(c in r&&vp.has(r[c]))r[c]=''}));
+  vdjFound.filter(v=>v.on&&v.target).forEach(v=>{const r=rows.find(x=>x.path===v.target);if(r)r['vdj_'+v.chain.toLowerCase()]=v.path});
+  renderSheet();validate()}
+function vdjMatch(v){if(v.target&&scanned.some(r=>r.path===v.target))return v.target;const b=vbase(v.name);const m=scanned.find(r=>r.path&&vbase(bname(r.path))===b);return m?m.path:''}
+function renderVdj(){const el=$('#inVdj');if(!el)return;if(!vdjFound.length){el.innerHTML='';return}
+  const on=vdjFound.filter(v=>v.on).length,samp=scanned.filter(r=>r.path);
+  el.innerHTML=`<h3>VDJ folders (BCR / TCR) <span class="hint">· ${vdjFound.length} found, ${on} attached</span></h3>
+   <p class="hint" style="margin:2px 0 6px">These are immune-receptor results, not samples, so they're kept out of the list above. Tick one to add its clonotypes (bcr_* / tcr_* columns) to the cells of the sample it belongs to.</p>
+   <div class="row" style="margin-bottom:6px"><button class="btn sm" id="vdjAll">Select all</button><button class="btn sm" id="vdjNone">Unselect all</button></div>
+   <div class="inlist">${vdjFound.map((v,i)=>`<label class="${v.on?'':'off'}"><input type="checkbox" data-vdj="${i}" ${v.on?'checked':''}><span class="chip ${v.chain==='BCR'?'bcr':'tcr'}">${v.chain}</span><span class="t"><b>${esc(v.name)}</b></span>
+     <span class="to">→ <select data-vdjt="${i}"><option value="">(choose sample)</option>${samp.map(r=>`<option value="${esc(r.path)}" ${r.path===v.target?'selected':''}>${esc(r.sample_id)}</option>`).join('')}</select></span></label>`).join('')}</div>`;
+  $$('[data-vdj]').forEach(c=>c.onchange=()=>{const v=vdjFound[+c.dataset.vdj];v.on=c.checked;if(v.on&&!v.target)$('#inNote').textContent=`Pick which sample ${v.name} belongs to.`;vdjApply()});
+  $$('[data-vdjt]').forEach(sel=>{sel.onclick=e=>e.stopPropagation();sel.onchange=()=>{const v=vdjFound[+sel.dataset.vdjt];v.target=sel.value;if(v.target)v.on=true;vdjApply()}});
+  $('#vdjAll').onclick=()=>{vdjFound.forEach(v=>v.on=!!v.target);vdjApply()};$('#vdjNone').onclick=()=>{vdjFound.forEach(v=>v.on=false);vdjApply()}}
+const lastFolder=()=>dataFolders[dataFolders.length-1];
+async function scanInto(p,add){
+  if(add&&dataFolders.includes(p))throw new Error('That folder is already added.');
+  const r=await jpost('/api/metadata/scan',{kind,folder:p});if(!r.rows.length&&!(r.vdj||[]).length)throw new Error('Nothing recognised in '+p+'. '+(radio('start')==='fastq'?'Pick a folder that contains FASTQ files.':'Pick a folder that contains one sub-folder per sample.'));
+  snap();if(!add||!dataFolders.length){cols=r.columns;rows=[];scanned=[];srcOf=new Map();typeOf=new Map();dataFolders=[];vdjFound=[]}
+  const have=new Set(scanned.map(skey)),ids=new Set(rows.map(x=>x.sample_id).concat(scanned.map(x=>x.sample_id)));let dup=0,ren=0;
+  const fresh=[];for(const [xi,x] of r.rows.entries()){const row=Object.assign({},blankRowFrom(x),x);if(have.has(skey(row))){dup++;continue}
+    if(ids.has(row.sample_id)){let k=2;while(ids.has(`${row.sample_id}_${k}`))k++;row.sample_id=`${row.sample_id}_${k}`;if(row.fastq_prefix===undefined||row.fastq_prefix==='')row.fastq_prefix=x.sample_id;ren++}
+    ids.add(row.sample_id);have.add(skey(row));srcOf.set(skey(row),p);if(r.types&&r.types[xi])typeOf.set(skey(row),r.types[xi]);fresh.push(row)}
+  scanned=scanned.concat(fresh);rows=rows.concat(fresh);dataFolders.push(p);
+  const vp=new Set(vdjFound.map(v=>v.path));(r.vdj||[]).forEach(v=>{if(!vp.has(v.path))vdjFound.push({name:v.name,path:v.path,chain:v.chain,target:v.match_path||'',on:false,src:p})});
+  vdjFound.forEach(v=>v.target=vdjMatch(v));renderSheet();validate();stepState();
+  const note=[ren?`${ren} sample name${ren>1?'s were':' was'} already used, so _2, _3… was added (rename them on step 3)`:'',dup?`${dup} already listed`:''].filter(Boolean).join('; ');
+  if(note)$('#inNote').textContent='Note: '+note+'.'}
+function removeFolder(p){const gone=new Set(scanned.filter(r=>srcOf.get(skey(r))===p).map(skey));snap();vdjFound=vdjFound.filter(v=>v.src!==p);
+  scanned=scanned.filter(r=>!gone.has(skey(r)));rows=rows.filter(r=>!gone.has(skey(r)));dataFolders=dataFolders.filter(x=>x!==p);gone.forEach(k=>{srcOf.delete(k);typeOf.delete(k)});
+  vdjFound.forEach(v=>{if(!scanned.some(r=>r.path===v.target)){v.target=vdjMatch({name:v.name});if(!v.target)v.on=false}});
+  $('#inNote').textContent='';vdjApply();stepState()}
+const shortPath=f=>{const p=f.split('/').filter(Boolean);return p.length<=3?f:'…/'+p.slice(-2).join('/')};
+function inputSummary(){const sum=$('#inSum'),list=$('#inList'),fl=$('#inFolders');if(!sum)return;
+  const pathCol=['path','fastq_dir','fastq_1'].find(c=>cols.includes(c));
+  $('#inPick').classList.toggle('hide',!dataFolders.length);$('#inSelRow').classList.toggle('hide',!scanned.length);
+  {const lv=new Set(rows.map(skey)),st=f=>{const ss=scanned.filter(r=>srcOf.get(skey(r))===f),k=ss.filter(r=>lv.has(skey(r))).length;return [k,ss.length]};
+  fl.innerHTML=dataFolders.map((f,i)=>{const [k,n]=st(f);return `<span class="fchip${n&&!k?' off':''}" title="${esc(f)}"><input type="checkbox" class="fck" data-ckf="${i}" ${k?'checked':''} ${n?'':'disabled'} title="Tick to use this folder's samples, untick to leave them out"> 📁 ${esc(shortPath(f))} <span class="fcnt">${n?k+'/'+n:'VDJ'}</span> <button class="x" data-rmf="${i}" title="Remove this folder and its samples">×</button></span>`}).join('');
+  $$('[data-ckf]').forEach(c=>{const f=dataFolders[+c.dataset.ckf],[k,n]=st(f);c.indeterminate=k>0&&k<n;
+    c.onchange=()=>{const live=new Set(rows.map(skey));rebuildRows(x=>srcOf.get(skey(x))===f?c.checked:live.has(skey(x)))}})}
+  $$('[data-rmf]').forEach(b=>b.onclick=()=>removeFolder(dataFolders[+b.dataset.rmf]));
+  if(!dataFolders.length||!scanned.length){sum.textContent=dataFolders.length&&vdjFound.length?'Only VDJ folders here. Add the gene-expression (GEX) folder too.':'No data chosen yet.';list.innerHTML='';renderVdj();return}
+  const live=new Set(rows.map(skey)),inc=r=>live.has(skey(r)),on=scanned.filter(inc).length,n=scanned.length,nf=dataFolders.length;
+  sum.innerHTML=`<b>${on} of ${n} sample${n>1?'s':''}</b> selected from ${nf} folder${nf>1?'s':''}. Untick any you don't want; add details (condition, batch, …) in step 3.`;
+  const short=r=>{const v=String(pathCol?r[pathCol]:''),f=srcOf.get(skey(r));return f&&v.startsWith(f)?(nf>1?f.split('/').pop()+'/…':'…')+v.slice(f.length):v};
+  list.innerHTML=scanned.slice(0,300).map((r,i)=>`<label class="${inc(r)?'':'off'}"><input type="checkbox" data-ini="${i}" ${inc(r)?'checked':''}>${typeOf.get(skey(r))?`<span class="chip ftype ${ftCls(typeOf.get(skey(r)))}" title="Will be read as ${esc(typeOf.get(skey(r)))}">${esc(typeOf.get(skey(r)))}</span>`:''}<span class="t"><b>${esc(r.sample_id||'(no id)')}</b><span>${esc(short(r))}</span></span></label>`).join('')+(n>300?`<div>… and ${n-300} more (edit those on the sheet)</div>`:'');
+  $$('[data-ini]').forEach(c=>c.onchange=()=>toggleSample(scanned[+c.dataset.ini],c.checked));
+  renderVdj()}
+const skey=r=>[r.path||r.fastq_dir||r.fastq_1||'',r.fastq_prefix||''].join('|');
+function rebuildRows(keep){snap();const sk=new Set(scanned.map(skey)),cur=new Map(rows.map(r=>[skey(r),r]));
+  const extra=rows.filter(r=>!sk.has(skey(r)));rows=scanned.filter(keep).map(r=>cur.get(skey(r))||r).concat(extra);renderSheet();validate();stepState()}
+function toggleSample(r,on){const live=new Set(rows.map(skey));rebuildRows(x=>skey(x)===skey(r)?on:live.has(skey(x)))}
+function setSamples(on){rebuildRows(()=>on)}
+function inputDesc(){const fq=radio('start')==='fastq',a=radio('assay'),h=SRC_HINT[$('#source').value],d=$('#inDesc');if(!d)return;
+  d.innerHTML=fq?`Pick the folder with your FASTQ files. Files are grouped by sample name, one row per sample. Samples spread over several folders? Pick several at once (Cmd-click), or click <b>Choose data folder…</b> again to add more.`
+   :`Pick the folder that holds your results, one sub-folder per sample. Samples spread over several folders? Pick several at once (Cmd-click), or click <b>Choose data folder…</b> again to add more. Each sample's folder can be ${h||'the pipeline output folder.'}`}
+{const _rs=renderSheet;renderSheet=function(){const r=_rs.apply(this,arguments);inputSummary();return r}}
+async function chooseFolders(start){
+  if(!DESK()&&ST.native_pick&&!nativeOff){try{const r=await jget(`/api/native_pick?kind=folder&multi=1&start=${encodeURIComponent(start||'')}`);
+    if(r.paths)return r.paths;if(r.cancelled)return [];nativeOff=true}catch(e){nativeOff=true}}
+  const p=await chooser(start,true);return p==null?[]:[p]}
+async function pickData(){const bt=$('#inChoose'),lbl=bt.textContent;bt.disabled=true;$('#inNote').textContent=ST.native_pick?'Opening Finder…':'';
+  let ps;try{ps=await chooseFolders(lastFolder()||ST.home)}finally{bt.disabled=false;bt.textContent=lbl}if(!ps.length){$('#inNote').textContent='';return}
+  const errs=[];for(const p of ps){if(dataFolders.includes(p)){errs.push(shortPath(p)+' is already added.');continue}$('#inNote').textContent='Scanning '+p+' …';
+    try{await scanInto(p,dataFolders.length>0)}catch(e){errs.push(e.message)}}
+  $('#inNote').textContent=errs.join(' ')}
+$('#inPick').onclick=()=>{[...dataFolders].forEach(removeFolder);$('#inNote').textContent=''};$('#inChoose').onclick=()=>pickData();$('#inSelAll').onclick=()=>setSamples(true);$('#inSelNone').onclick=()=>setSamples(false);
+$('#scan').onclick=async()=>{const p=await chooser(lastFolder()||ST.home,true);if(p==null)return;try{await scanInto(p,false)}catch(e){alert(e.message)}};
+function blankRowFrom(x){const sp=spec(),r={};cols.forEach(c=>r[c]=sp[c]?.default??'');return r}
+$$('[data-exp]').forEach(b=>b.onclick=async()=>{const r=await api('/api/metadata/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows,columns:cols,format:b.dataset.exp})});saveBlob(await r.blob(),'sample_metadata.'+b.dataset.exp)});
+
+/* ---------- file chooser (server side) ---------- */
+let dlgRes=null;
+let nativeOff=false;
+async function chooser(start,dirOnly){
+  if(DESK()){try{const p=await DESK().pick(dirOnly?'folder':'file',start||'');return p||null}catch(e){}}
+  if(ST.native_pick&&!nativeOff){try{const r=await jget(`/api/native_pick?kind=${dirOnly?'folder':'file'}&start=${encodeURIComponent(start||'')}`);
+    if(r.path)return r.path;if(r.cancelled)return null;nativeOff=true}catch(e){nativeOff=true}}
+  return webChooser(start,dirOnly)}
+function webChooser(start,dirOnly){return new Promise(res=>{
+  const d=$('#dlg');let cur=start;$('#dlgTitle').textContent=dirOnly?'Choose a folder':'Choose a file or folder';
+  async function load(p){try{const r=await jget('/api/browse?path='+encodeURIComponent(p));cur=r.path;$('#dlgPath').value=r.path;$('#dlgList').innerHTML=r.items.map(i=>`<div data-p="${esc(i.path)}" data-d="${i.dir?1:0}">${i.dir?'📁':'📄'} ${esc(i.name)}</div>`).join('')||'<div>(empty)</div>'}catch(e){$('#dlgList').innerHTML=`<div>${esc(e.message)}</div>`}$('#dlgSel').textContent=''}
+  let sel=null;
+  $('#dlgList').onclick=e=>{const t=e.target.closest('div[data-p]');if(!t)return;if(t.dataset.d==='1'){sel=t.dataset.p;$('#dlgSel').textContent=sel}else{sel=t.dataset.p;$('#dlgSel').textContent=sel}};
+  $('#dlgList').ondblclick=e=>{const t=e.target.closest('div[data-p]');if(t&&t.dataset.d==='1')load(t.dataset.p)};
+  $('#dlgGo').onclick=()=>load($('#dlgPath').value);$('#dlgUp').onclick=()=>load(cur.replace(/\/[^\/]*\/?$/,'')||'/');
+  $('#dlgOk').onclick=()=>{d.close();res(sel||cur)};$('#dlgCancel').onclick=()=>{d.close();res(null)};
+  load(start);d.showModal()})}
+$$('[data-pick]').forEach(b=>b.onclick=async()=>{const l=b.textContent;b.disabled=true;if(ST.native_pick)b.textContent='Opening…';let p;try{p=await chooser($('#'+b.dataset.pick).value||ST.home,true)}finally{b.disabled=false;b.textContent=l}if(p)$('#'+b.dataset.pick).value=p});
+
+/* ---------- install built-in reference from local files ---------- */
+let upName=null,upBusy=false;
+function openUpload(name){const r=ST.refs.find(x=>x.name===name);upName=name;$('#upTitle').textContent='Install '+(r?r.label:name)+' from your files';
+  ['fasta','gtf'].forEach(k=>{$('#up_'+k).value='';$('#up_'+k+'_path').value=''});$('#upMsg').textContent='';$('#upGo').disabled=false;$('#upDlg').showModal()}
+$$('[data-upbrowse]').forEach(b=>b.onclick=async e=>{e.preventDefault();const p=await chooser(ST.home,false);if(p)$('#'+b.dataset.upbrowse).value=p});
+$('#upCancel').onclick=()=>$('#upDlg').close();
+$('#upGo').onclick=async()=>{if(upBusy)return;const fd=new FormData();fd.append('name',upName);
+  for(const k of ['fasta','gtf']){const f=$('#up_'+k).files[0],pth=$('#up_'+k+'_path').value.trim();if(f)fd.append(k,f);else if(pth)fd.append(k+'_path',pth);else{$('#upMsg').textContent='Choose both a FASTA and a GTF.';return}}
+  upBusy=true;$('#upGo').disabled=true;const sending=$('#up_fasta').files[0]||$('#up_gtf').files[0];$('#upMsg').textContent=sending?'Uploading… (large files take a while)':'Starting…';
+  try{const j=await (await api('/api/refs/install',{method:'POST',body:fd})).json();
+    let since=0;const tick=async()=>{const r=await jget(`/api/jobs/${j.job}?since=${since}`);since=r.n;const last=r.log.filter(x=>x.trim()).pop();if(last)$('#upMsg').textContent=last;
+      if(r.status==='done'){upBusy=false;$('#upMsg').textContent='Installed.';await reloadState();setRef(upName);setTimeout(()=>$('#upDlg').close(),900)}
+      else if(r.status==='failed'){upBusy=false;$('#upGo').disabled=false;$('#upMsg').textContent='Error: '+r.error}else setTimeout(tick,1000)};tick()}
+  catch(e){upBusy=false;$('#upGo').disabled=false;$('#upMsg').textContent='Error: '+e.message}};
+
+/* ---------- job ---------- */
+function buildJob(dry){
+  const fq=radio('start')==='fastq',a=radio('assay');
+  const j={name:val('name'),file_name:val('file_name').trim(),outdir:val('outdir'),assay:a,source:fq?'fastq':val('source'),backend:fq?val('backend'):(a==='bulk'?val('source'):'cellranger'),
+    samples:rows,reference:val('reference'),threads:val('threads'),mem_gb:val('mem_gb'),dry_run:!!dry,fastqc:val('fastqc'),matrix:val('matrix'),hd_bin:+val('hd_bin'),
+    include_unspliced:radio('start')==='fastq'?val('include_unspliced'):true,kb_workflow:val('kb_workflow'),kb_filter:val('kb_filter'),alevin_resolution:val('alevin_resolution'),alevin_cells:val('alevin_cells'),
+    expect_cells:val('expect_cells'),whitelist_dir:val('whitelist_dir'),star_bam:val('star_bam'),bulk_strand:val('bulk_strand'),
+    formats:[val('f_rds')?'rds':null,val('f_h5ad')?'h5ad':null].filter(Boolean),split_layers:val('split_layers'),normalize:val('normalize'),
+    annotate_genes:val('annotate_genes'),gene_names:geneNames(),celltype_reference:val('celltype_reference'),celltype_label_key:val('celltype_label_key'),celltype_markers:val('celltype_markers'),cell_metadata:val('cell_metadata')};
+  if(!fq&&a==='singlecell')j.source=val('source');
+  return j}
+function summary(){const j=buildJob();const errs=issues.filter(x=>x.level==='error').length;
+  $('#summary').innerHTML=`<b>${j.assay}</b> from <b>${j.source==='fastq'?'FASTQ via '+j.backend:j.source+' output'}</b>, reference <b>${j.reference}</b>, ${rows.length} sample(s), outputs: <b>${j.formats.join(' + ')||'none selected'}</b> in <code>${esc(j.outdir)}</code>.`+(errs?` <span style="color:var(--err)">The sample sheet has ${errs} error(s).</span>`:'')+(j.formats.includes('rds')&&!ST.seurat?' <span style="color:var(--warn)">Seurat v5 is not detected on this machine: the .rds step will be skipped and staged files kept (see README).</span>':'')}
+function geneIds(){const o=[];if($('#gn_sym').checked)o.push('symbol');if($('#gn_ens').checked)o.push('ensembl');
+  if($('#gn_oth').checked)$('#gene_attr').value.split(/[,;]/).map(x=>x.trim()).filter(Boolean).forEach(x=>o.push(x));return [...new Set(o)].length?[...new Set(o)]:['symbol']}
+function geneOpts(){$('#gene_attr').disabled=!$('#gn_oth').checked;const cur=$('#gene_rows').value,ids=geneIds();
+  $('#gene_rows').innerHTML=ids.map(k=>`<option value="${esc(k)}">${({symbol:'Gene symbol',ensembl:'Ensembl ID'})[k]||esc(k)}</option>`).join('');if(ids.includes(cur))$('#gene_rows').value=cur}
+function geneNames(){const ids=geneIds(),r=$('#gene_rows').value||ids[0];return [r,...ids.filter(k=>k!==r)].join(',')}
+['gn_sym','gn_ens','gn_oth'].forEach(id=>$('#'+id).addEventListener('change',geneOpts));$('#gene_attr').addEventListener('input',geneOpts);geneOpts();
+function seuratOpts(){const on=$('#f_rds').checked;['split_layers','normalize'].forEach(id=>{const e=$('#'+id);e.disabled=!on;const l=e.closest('label');if(l){l.style.opacity=on?1:.45;l.title=on?'':'Only for the Seurat .rds output: tick Seurat v5 (.rds) under Project & outputs to use it.'}})}
+$('#f_rds').addEventListener('change',seuratOpts);seuratOpts();
+function fnPrev(){const cl=x=>x.replace(/[^A-Za-z0-9_.-]/g,'_');let b=cl($('#file_name').value.trim())||cl($('#name').value||'project');b=b.replace(/\.(rds|h5ad)$/i,'');
+  const ex=[$('#f_rds').checked?b+'.rds':null,$('#f_h5ad').checked?b+'.h5ad':null].filter(Boolean);$('#fnPrev').textContent=ex.length?'→ '+ex.join(', '):'no output selected'}
+['name','file_name','f_rds','f_h5ad'].forEach(id=>{$('#'+id).addEventListener('input',fnPrev);$('#'+id).addEventListener('change',fnPrev)});fnPrev();
+let runProgress=null;
+async function start(dry){
+  const j=buildJob(dry);if(!j.formats.length){alert('Select at least one output format');return}
+  $('#log').textContent='';$('#outputs').innerHTML='';$('#warns').innerHTML='';$('#qc').innerHTML='';
+  const t0=Date.now(),mm=()=>{const e=Math.floor((Date.now()-t0)/1000);return Math.floor(e/60)+':'+String(e%60).padStart(2,'0')};let pg=[0,1,'Starting',0];
+  $('#runProg').classList.remove('hide');$('#runFill').className='';$('#runFill').style.width='2%';
+  const prog=(lines,fin)=>{for(const l of lines||[]){let m=/^▶ Step (\d+)\/(\d+): (.*)/.exec(l);if(m)pg=[+m[1],+m[2],m[3],0];m=/\[(\d+)\/(\d+)\]/.exec(l);if(m&&pg[0])pg[3]=(m[1]-1)/m[2]}
+    if(fin){$('#runFill').style.width=fin==='done'?'100%':$('#runFill').style.width;$('#runFill').className=fin==='done'?'ok':'bad';$('#runStep').textContent=(fin==='done'?'✓ Finished':'✗ Failed')+' in '+mm();clearInterval(tk);return}
+    $('#runFill').style.width=(pg[0]?Math.max(2,100*(pg[0]-1+pg[3])/pg[1]):2)+'%';$('#runStep').textContent=(pg[0]?`Step ${pg[0]} of ${pg[1]}:  ${pg[2]}`:'Starting…')+'   ·   '+mm()};
+  const tk=setInterval(()=>prog([]),1000);runProgress=prog;prog([]);
+  try{const r=await jpost('/api/jobs',j);activeJob=r.id;poll(r.id,rec=>{prog([],rec.status);done(rec,r.id)},true)}catch(e){$('#log').textContent='Error: '+e.message}}
+async function poll(id,cb,show){let since=0;const tick=async()=>{const r=await jget(`/api/jobs/${id}?since=${since}`);since=r.n;if(show&&runProgress)runProgress(r.log);if(show&&r.log.length){const l=$('#log');l.textContent+=r.log.join('\n')+'\n';l.scrollTop=l.scrollHeight}
+  if(r.status==='done'||r.status==='failed'){cb&&cb(r,id)}else setTimeout(tick,1000)};tick()}
+async function done(r,id){
+  if(r.status==='failed'){$('#log').textContent+='\nFAILED: '+r.error;return}
+  $('#outputs').innerHTML=Object.keys(r.outputs).map(k=>`<a href="/api/jobs/${id}/download/${k}" data-name="${esc(String(r.outputs[k]).split('/').pop())}">Download .${k}</a>`).join('')+(Object.keys(r.outputs).length?`<div class="hint">Files are also in the output folder on the machine running ursoDATA.</div>`:'');
+  $('#warns').innerHTML=r.warnings.map(w=>`<li class="warning">${esc(w)}</li>`).join('');
+  try{const q=await jget(`/api/jobs/${id}/qc`);if(q.files.length)$('#qc').innerHTML='QC reports: '+q.files.map(f=>`<a href="/api/jobs/${id}/qc/${f}" target="_blank">${esc(f)}</a>`).join(' · ')}catch(e){}}
+$('#dry').onclick=()=>start(true);$('#run').onclick=()=>start(false);
+$('#saveJob').onclick=()=>{const b=new Blob([JSON.stringify(buildJob(),null,2)],{type:'application/json'});saveBlob(b,'job.json')};
+
+(async()=>{await reloadState();addHints();refreshMode();go('s1');await loadTemplate();setRef(ST.refs.find(r=>r.ready&&!r.combined)?.name||'human')})();
+</script>
+</body>
+</html>

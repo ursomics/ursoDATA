@@ -1,0 +1,143 @@
+# ursoDATA
+
+**Turn FASTQ files, or the output you got from a core facility or company, into a Seurat v5 `.rds` and a Scanpy/AnnData `.h5ad`.**
+Bulk RNA-seq, single-cell and spatial (Visium, Visium HD, Xenium, CosMx). A desktop app for Mac, Windows and Linux, a web UI, and a command line. MIT licence.
+
+```
+FASTQ ─► FastQC/MultiQC ─► STARsolo | Kallisto|bustools | Alevin-fry | STAR | HISAT2 | Salmon | Kallisto ─┐
+Cell Ranger / Space Ranger / STARsolo / kb / alevin-fry / Xenium / CosMx output ─────────────────────────┤
+Sample sheet (Excel-like metadata) ──────────────────────────────────────────────────────────────────────┤
+Reference genome (human, macaque, pig, mouse, rat, mixed species, or your own FASTA + GTF) ───────────────┤
+                                                                                                         ▼
+                                     Seurat v5 .rds (layer-based)  +  AnnData .h5ad (spliced / unspliced layers)
+```
+
+<p align="center">
+<img src="docs/images/desktop-1-data.png" alt="ursoDATA desktop app" width="49%"> <img src="docs/images/web-2-reference.png" alt="ursoDATA web UI" width="49%">
+</p>
+
+The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILDING.md](docs/BUILDING.md) explains how to build the Mac `.dmg`, Windows `.exe` and Linux AppImage.
+
+## Download
+
+Ready-made apps are on the [Releases](../../releases) page:
+
+| System | File | Notes |
+|---|---|---|
+| macOS (Apple Silicon / Intel) | `ursoDATA-<version>-arm64.dmg` / `-x86_64.dmg` | Signed and notarized. Open the dmg and drag ursoDATA to Applications. |
+| Windows 10/11 | `ursoDATA-Setup-<version>.exe` | Installer. |
+| Linux | `ursoDATA-<version>-x86_64.AppImage` | `chmod +x` it and double-click. |
+
+The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool (it needs conda/Miniforge).
+
+## What it does
+
+| Step | Details |
+|---|---|
+| **Your data** | Pick one or more folders. ursoDATA finds the samples in them (FASTQ files grouped by sample, or one folder per sample of pipeline output), shows a file-type badge for each (FASTQ, H5, MTX, Solo.out…), and lets you untick any you don't want. VDJ/BCR/TCR folders are skipped and can be attached separately. |
+| **Start from FASTQ** | Single-cell: **STARsolo**, **Kallisto\|bustools** (`kb`), **Alevin-fry** (`simpleaf`). Bulk: **STAR**, **HISAT2 + featureCounts**, **Salmon**, **Kallisto**. FastQC + MultiQC reports for every run. Spatial data starts from existing output. |
+| **Start from pipeline output** | Cell Ranger `count`/`multi` (folder or `.h5`, filtered or raw, Antibody Capture), STARsolo `Solo.out`, `kb count`, Alevin-fry/simpleaf, Space Ranger (Visium and Visium HD bins), **Xenium** bundles, **CosMx** flat files, bulk tables (STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, plain counts). |
+| **Reference genomes** | Human (GRCh38), rhesus macaque (Mmul_10), pig (Sscrofa11.1), mouse (GRCm39) and rat (mRatBN7.2). **Download** them (with progress; skipped if already installed) or **Upload files** you already have. Tick two or more species for xenograft / barnyard samples and ursoDATA builds a combined reference. Or add your own **FASTA + GTF**. Aligner indexes are built once and reused. |
+| **Spliced / unspliced** | One switch. STARsolo Velocyto, Kallisto\|bustools `nac` or `lamanno`, Alevin-fry USA mode. Stored as `spliced`, `unspliced`, `ambiguous` layers. |
+| **Annotation** | Gene symbols, Ensembl IDs, biotype, chromosome, MT / ribosomal / hemoglobin flags, `percent.mt`. Optional cell-type labels from a labelled `.h5ad` or a marker-gene JSON. |
+| **Sample sheet** | Excel-like editor: paste from Excel, fill down, dropdown columns, validation, add or rename columns. Import/export CSV, TSV, Excel. Every column is added to each cell's metadata. |
+| **Outputs** | `project.rds` (Seurat v5 Assay5, one `counts.<sample>` layer per sample, ready for `IntegrateLayers()`), `project.h5ad`, `sample_metadata.csv`, `job.json` (re-runnable), `qc/` reports. |
+
+## Install from source
+
+You need [Miniforge](https://github.com/conda-forge/miniforge) (conda/mamba).
+
+```bash
+git clone https://github.com/ursomics/ursoDATA.git
+cd ursoDATA
+conda env create -f environment.yml      # Mac / Windows / Linux: app, web UI, all readers, .h5ad
+conda activate ursodata
+ud tools                                 # shows which aligners / R / Seurat were found
+```
+
+| Environment file | What you get | Best for |
+|---|---|---|
+| `environment.yml` | Python 3.12, desktop app (PySide6), web UI, every pipeline-output reader, `.h5ad` output. Missing tools can be installed later from the app. | Laptops (Mac, Windows, Linux) |
+| `environment-full.yml` | All of the above plus STAR, HISAT2, Salmon, Kallisto, kb, simpleaf, FastQC, MultiQC, R and Seurat 5. | Linux workstations and servers (AWS EC2) |
+
+Extras with pip, inside the environment: `pip install -e ".[dev]"` (tests).
+
+**Docker** (Linux, full toolset): `docker build -t ursodata . && docker run -p 8765:8765 -v $PWD:/data -v urso_refs:/refs ursodata`, then open the URL with `?token=…` from the log.
+
+**Cell Ranger and Space Ranger are never run by ursoDATA** (10x licence). Their **output** (`outs/` folders or `.h5`) is read directly.
+The `.rds` step needs R with **Seurat ≥ 5**. Without it, ursoDATA still writes the `.h5ad` and keeps the staged files in `<output>/seurat_stage`, so you can run `Rscript src/ursodata/R/to_seurat.R seurat_stage out.rds` later.
+
+## Use it
+
+```bash
+ud desktop    # desktop app (Qt; native look on Mac, Windows and Linux, dark or light)
+ud web        # web UI at http://127.0.0.1:8765 (dark / light / auto switch in the sidebar)
+ud demo       # builds both objects from tiny synthetic data
+```
+
+Both follow the same five steps: **Data & outputs → Reference genome → Sample info → Options → Run**. *Preview commands (dry run)* shows every command before anything runs.
+
+`ud` is the short command. `ursodata` works too, and so do the old names `uo` and `ursoobject`.
+
+**Command line:**
+
+```bash
+ud metadata template singlecell_processed -o samples.csv
+ud metadata validate singlecell_processed samples.csv
+ud build --samples samples.csv --source cellranger --reference human -o results --name study1
+ud build --samples samples.csv --source cellranger --reference human -o results
+ud build --job examples/job_fastq_kallisto.yaml --dry-run
+ud ref list | fetch human | add my_genome --fasta g.fa.gz --gtf g.gtf.gz | index human star
+ud ref combine human mouse          # mixed-species reference
+ud tools
+```
+
+**Python:**
+
+```python
+from ursodata import build_objects
+from ursodata.config import Job
+res = build_objects(Job(name="study1", outdir="results", source="cellranger", samples=[
+    {"sample_id": "ctrl", "path": "/data/ctrl/outs", "condition": "control"},
+    {"sample_id": "trt",  "path": "/data/trt/outs",  "condition": "treated"}]))
+res["adata"]   # AnnData;  res["rds"], res["h5ad"] = file paths
+```
+
+### On a server (AWS EC2 / S3)
+
+Run `ud web` on the instance and tunnel: `ssh -L 8765:localhost:8765 user@ec2-host`, then browse `http://localhost:8765`. With `--host 0.0.0.0` an access token is required and printed at start. Folder pickers browse the server's files; mount S3 (`mountpoint-s3`, `s3fs`) or sync it first.
+
+## Build the desktop apps
+
+```bash
+bash packaging/macos/build_app.sh                                  # Mac: signed + notarized .dmg
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1   # Windows: Setup .exe
+bash packaging/linux/build_appimage.sh                             # Linux: .AppImage
+```
+
+Or push a version tag (`git tag v0.1.0 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+
+## Notes on the Seurat object
+
+* The RNA assay is a v5 `Assay5`. With several samples the layers are split per sample (`counts.ctrl`, `counts.trt`, …); turn off *split layers* for one joined layer.
+* Seurat turns underscores in gene names into dashes. Original symbols and Ensembl IDs are kept in the feature metadata (`gene_name`, `gene_ids`).
+* Xenium / CosMx cells get centroids as a Seurat v5 `FOV` and in `obsm["spatial"]`. Control probes become extra assays. Visium / Visium HD use Seurat's `Load10X_Spatial()`.
+* `.h5ad`: `X` = raw counts, or log-normalized when processing is on (raw counts then in `layers["counts"]`).
+
+## Status and limits (v0.1)
+
+* Tested with synthetic data (pytest, Seurat 5 and anndata round trips), the web UI in a headless browser, and the desktop app on a virtual display. The Linux AppImage was built and launched.
+* Aligner command lines are tested as commands (`--dry-run`), not yet against real FASTQ. Preview them first and compare with your installed versions (`ud tools`).
+* Built-in genomes: GENCODE (human 49, mouse M38) and Ensembl 115 (macaque, pig, rat). `ud ref check` tests the links.
+* Not supported yet: Slide-seq, MERFISH, multiome (ATAC).
+
+## Development
+
+```bash
+conda activate ursodata
+pip install -e ".[dev]" && pytest -q
+```
+
+Project layout: `src/ursodata/` (engine, `qt/` desktop app, `web/` web UI, `R/` Seurat script), `packaging/` (app builds), `docs/`, `examples/`, `tests/`.
+
+© 2026 Ursus (@ursomics) · MIT licence

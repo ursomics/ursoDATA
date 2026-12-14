@@ -1,0 +1,393 @@
+# ursoDATA User Manual
+
+Version 0.1 · © 2026 Ursus (@ursomics) · MIT licence
+
+This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI.
+
+---
+
+## 1. What ursoDATA does
+
+You give it either **FASTQ files** or the **output folders** you received from a core facility or company. It gives you back two files that analysis tools understand:
+
+* **`project.rds`**: a Seurat v5 object for R (layer-based, one set of layers per sample).
+* **`project.h5ad`**: an AnnData object for Python (Scanpy, scverse, Squidpy).
+
+Along the way it can run quality control (FastQC and MultiQC), align and count reads, add gene annotation from a reference genome, and attach your sample metadata to every cell.
+
+| Experiment | Start from FASTQ with | Start from existing output |
+|---|---|---|
+| Bulk RNA-seq | STAR, HISAT2 + featureCounts, Salmon, Kallisto | STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, a counts table |
+| Single-cell RNA-seq | STARsolo, Kallisto\|bustools, Alevin-fry | Cell Ranger, STARsolo, `kb count`, Alevin-fry / simpleaf |
+| Spatial: Visium, Visium HD, Xenium, CosMx | not available (run the vendor software first) | Space Ranger `outs` folder, Xenium bundle, CosMx flat files |
+
+---
+
+## 2. Installing
+
+### 2.1 The app (easiest)
+
+Download the file for your computer from the project's GitHub **Releases** page:
+
+* **Mac**: `ursoDATA-<version>-arm64.dmg` (Apple Silicon: M1 and later) or `-x86_64.dmg` (Intel). Open it and drag **ursoDATA** to **Applications**.
+* **Windows**: `ursoDATA-Setup-<version>.exe`. Run it and follow the installer.
+* **Linux**: `ursoDATA-<version>-x86_64.AppImage`. Make it executable (`chmod +x ursoDATA-*.AppImage`) and open it.
+
+The app can read pipeline output and write `.h5ad` files straight away. For FASTQ processing and `.rds` files you also need the aligners and R/Seurat. The app lists them under **This machine** with an **Install** button next to each missing one. Installing needs [Miniforge](https://github.com/conda-forge/miniforge); the tools go into `~/.ursodata/tools`.
+
+### 2.2 From source with conda (Mac, Windows, Linux)
+
+1. Install **Miniforge** from https://github.com/conda-forge/miniforge and open a new Terminal (on Windows, the *Miniforge Prompt*).
+2. Get the code (download the zip from GitHub and unzip it, or `git clone`), then go into the folder:
+   ```
+   cd path/to/ursoDATA
+   ```
+3. Create the environment. It takes a few minutes the first time:
+   ```
+   conda env create -f environment.yml
+   conda activate ursodata
+   ```
+   On a Linux workstation or server, `environment-full.yml` also installs every aligner, FastQC, MultiQC, R and Seurat 5 (slower to install).
+4. Check what was found:
+   ```
+   ud tools
+   ```
+   Every tool you plan to use should say `OK`. Missing ones can be installed from the app.
+
+To update later: get the new code, then `conda activate ursodata` and `pip install -e .` in the folder.
+
+### 2.3 Python only (pip)
+
+```
+pip install -e ".[desktop]"
+```
+
+This gives you the app and all the "start from existing output" features, plus `.h5ad` files. Add `.[desktop]` for the desktop app. For `.rds` files you also need R with the **Seurat ≥ 5** package. For FASTQ processing you need the aligners on your PATH.
+
+### 2.4 Cell Ranger and Space Ranger
+
+These 10x Genomics programs are not run inside ursoDATA because of their licence. What does work is their **output**: a Cell Ranger `outs` folder (or `.h5`) and a Space Ranger `outs` folder are loaded like any other pipeline output (Step 1, *Existing pipeline output*).
+
+### 2.5 Docker
+
+```
+docker build -t ursodata .
+docker run -p 8765:8765 -v $PWD:/data -v urso_refs:/refs ursodata
+```
+
+Open the address printed in the log (it ends with `?token=...`). The image contains the full toolset (aligners, R, Seurat).
+
+### 2.6 Checking that it works
+
+```
+ud demo
+```
+
+This makes tiny synthetic data and builds both files from it. Look in the `ursodata_demo/out` folder for `demo.h5ad` and `demo.rds`.
+
+---
+
+## 3. Starting the program
+
+| Interface | Command | Best for |
+|---|---|---|
+| Desktop app | Open **ursoDATA** from Applications / Start menu, or `ud desktop` | Your own computer; native windows and file dialogs |
+| Web UI | `ud web` (opens http://127.0.0.1:8765) | A browser, or a server through an SSH tunnel |
+| Command line | `ud build ...` | Scripts and repeat runs |
+
+`ud` is the short command; `ursodata`, and the old names `uo` and `ursoobject`, do the same thing.
+
+The desktop app and the web UI follow the same five steps. Both have a dark and a light look: in the desktop app use **View → Appearance** (Dark, Light, or System); in the web UI use the **Light / Auto / Dark** switch at the bottom of the sidebar.
+
+![Desktop app, dark](images/desktop-1-data.png)
+
+![Desktop app, light](images/desktop-light.png)
+
+---
+
+## 4. The five steps
+
+The sidebar shows the five steps with a short status under each (for example "4 of 4 samples" or "human"). A warning sign means that step still needs something.
+
+### Step 1. Data and outputs
+
+**Experiment type**: bulk, single-cell or spatial.
+
+**Where do you start?**
+* *FASTQ files*: ursoDATA aligns and counts. Choose the **quantification tool**.
+* *Existing pipeline output*: choose the **output type** (for example Cell Ranger).
+
+**Your data**
+1. Press **Choose data folder…** and pick the folder with your FASTQ files (or the folder that holds one output folder per sample). A native folder window opens.
+2. ursoDATA lists every sample it found, with a badge for the file type: **FASTQ**, **H5**, **MTX**, **Solo.out**, **kb**, **alevin** and so on. FASTQ files are grouped by sample name, across lanes (`_L001`, `_L002`…).
+3. Samples in more than one place? In the folder window, Cmd-click (Ctrl-click on Windows/Linux) to pick several folders at once, or press **Choose data folder…** again: each click adds more folders, it never replaces the ones you have. Every folder gets a tick box: untick it to leave its samples out, tick it to bring them back. Remove a folder with its ✕ (web) or **Remove selected folder** (desktop). **Clear all** starts over.
+4. Untick any sample you don't want. **Select all** and **Unselect all** help with long lists.
+5. VDJ / BCR / TCR folders (Cell Ranger `vdj_b`, `vdj_t`) are skipped automatically, because they aren't gene-expression data. They are shown separately, and you can attach them to the matching sample.
+
+The ticked samples become the rows of the sample sheet in step 3, where you add condition, batch and other details.
+
+**Project & outputs**: project name, output folder, and which files to write (Seurat v5 `.rds`, AnnData `.h5ad`, or both).
+
+Which quantification tool?
+
+| Tool | Notes |
+|---|---|
+| STARsolo | Free, fast, closest to Cell Ranger results. Spliced and unspliced counts through its Velocyto feature. Needs the barcode whitelist file for your chemistry: put it in a folder and set **Barcode whitelist folder** in step 4. |
+| Kallisto\|bustools | Very fast, low memory. Workflows: **nac** (mature / nascent / ambiguous), **lamanno** (spliced / unspliced), **standard** (total only). |
+| Alevin-fry (simpleaf) | Selective alignment, USA mode for spliced / unspliced / ambiguous. |
+
+![Web UI, step 1: data folder scanned, four FASTQ samples found](images/web-1-data.png)
+
+### Step 2. Reference genome
+
+The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque (Mmul_10), pig (Sscrofa11.1), mouse (GRCm39), rat (mRatBN7.2)**, plus any you added.
+
+* **Use**: tick the species of your samples. Tick **two or more** if one sample has cells from several species (xenograft, barnyard / species-mixing). ursoDATA then needs a **combined reference**: install each species first, then press **Build** (web: the button in the hint above the table). Combined references appear in the table as, for example, `human+mouse`.
+* **Download** fetches the FASTA and GTF from GENCODE / Ensembl with a progress bar. A genome that is already installed is not downloaded again.
+* **Upload files** uses a FASTA and GTF you already have for that species (for example from your institute's shared drive), so nothing is downloaded.
+* **Add your own genome** (below the table): give a name, a species label, a genome **FASTA** and a gene-level **GTF** (`.gz` is fine). ursoDATA checks that the chromosome names in the two files match.
+* Aligner **indexes** (STAR, HISAT2, Salmon, Kallisto, kb, simpleaf) are built automatically the first time a run needs them and then reused. To build one ahead of time, select the row, choose the aligner next to **Build index** and press **Build**, or run `ud ref index human star`.
+
+Genomes are stored in `~/.ursodata/references` (change it with the `URSO_REF_DIR` environment variable). The GTF is also used for **gene annotation**: gene symbols, Ensembl IDs, biotype, chromosome, and flags for mitochondrial, ribosomal and hemoglobin genes.
+
+![Web UI, step 2: human and mouse ticked for a mixed-species sample](images/web-2-reference.png)
+
+![Desktop app, step 2](images/desktop-2-reference.png)
+
+### Step 3. Sample info (the metadata sheet)
+
+An Excel-like table with one row per sample, filled in from step 1. Everything you enter is added to every cell's metadata, so you can later colour or split by `condition`, `batch`, `donor` and so on. You can rename a `sample_id` here; the link to its files is kept.
+
+**Using the table**
+
+| Action | How |
+|---|---|
+| Edit a cell | Click it and type (desktop: double-click or F2 to edit existing text) |
+| Paste from Excel / Google Sheets | Click the top-left target cell and press Ctrl/Cmd+V |
+| Fill down | Ctrl/Cmd+D copies the cell above; right-click for *Fill whole column* (desktop) |
+| Move | Arrow keys, Tab, Enter |
+| Dropdown columns | Species, chemistry, strandedness, sex, capture area and others offer a list |
+| Add / delete rows | **+ Row**, the ✕ next to a row number (web), or right-click (desktop) |
+| Add / rename / delete columns | **+ Column**, or the ▾ menu on a column heading (web), or right-click (desktop). Add anything you like: donor, age, treatment… |
+| Import | CSV, TSV or Excel file |
+| Export | CSV, TSV or Excel |
+| Undo | Ctrl/Cmd+Z in the web table |
+
+Red cells mean an error and amber a warning. The reason shows on hover (web) or in the **Problems** panel (desktop).
+
+**Rules checked for you**
+
+* `sample_id` must be unique and contain only letters, numbers, `_`, `.` and `-` (no spaces).
+* Required columns (marked `*`) must be filled.
+* Dropdown columns should hold one of the listed values.
+
+**Templates (columns)**
+
+| Template | Used when | Required columns |
+|---|---|---|
+| `singlecell_fastq` | Single-cell, starting from FASTQ | `sample_id`, `fastq_dir`, `species` |
+| `singlecell_processed` | Single-cell, starting from pipeline output | `sample_id`, `path` |
+| `spatial` | Spatial from Space Ranger, Xenium or CosMx output | `sample_id`, `path` (and `hd_bin_um` for Visium HD) |
+| `bulk` | Bulk from FASTQ | `sample_id`, `fastq_1`, `species` (`fastq_2` for paired-end) |
+
+Useful optional columns: `fastq_prefix` (the sample name in the FASTQ file names, if different from `sample_id`), `chemistry` (SC3Pv2, SC3Pv3, SC3Pv4, SC5P-PE…; blank or `auto` means SC3Pv3), `condition`, `batch`, `tissue`, `sex`, `replicate`, `notes`.
+
+What goes in `path`?
+
+| Output type | Point `path` to |
+|---|---|
+| Cell Ranger | the `outs` folder, the `filtered_feature_bc_matrix` folder, or the `.h5` file |
+| STARsolo | the folder containing `Solo.out` (or `Solo.out` itself) |
+| Kallisto\|bustools | the `kb count` output folder |
+| Alevin-fry / simpleaf | the quantification folder (the one containing `af_quant/alevin`) |
+| Space Ranger | the Space Ranger run folder (or its `outs`) |
+| Xenium | the Xenium output bundle (contains `cell_feature_matrix.h5` and `cells.parquet` or `cells.csv.gz`) |
+| CosMx | the folder with `*_exprMat_file.csv(.gz)` and `*_metadata_file.csv(.gz)` |
+| Bulk | the per-sample file (`ReadsPerGene.out.tab`, `quant.sf`, `abundance.tsv`) or one counts table |
+
+You can also merge a **per-cell table** (CSV/TSV whose first column is the cell barcode) in step 4.
+
+![Web UI, step 3: sample sheet](images/web-3-samples.png)
+
+![Desktop app, step 3](images/desktop-3-samples.png)
+
+### Step 4. Options
+
+| Option | What it does |
+|---|---|
+| Spliced / unspliced layers | Adds `spliced`, `unspliced`, `ambiguous` layers (for RNA velocity). STARsolo, Kallisto (nac / lamanno) and Alevin-fry. |
+| Kallisto workflow, bustools filtering | nac, lamanno or standard; remove empty droplets |
+| Alevin-fry resolution and cell calling | cr-like, cr-like-em, parsimony, trivial; permit list, knee, expected or forced cells |
+| STARsolo BAM, barcode whitelist folder | Write a BAM (slower); where the 10x whitelist file lives |
+| Matrix to load | `filtered` (cells called by the pipeline) or `raw` (all barcodes) |
+| Visium HD bin | 2, 8 or 16 µm (0 for standard Visium) |
+| Bulk strandedness | unstranded, forward, reverse |
+| Seurat split layers per sample | One `counts.<sample>` layer per sample, ready for integration |
+| Seurat normalized layers | Runs `NormalizeData` so `data.<sample>` layers exist |
+| Annotate genes from GTF | Symbols, IDs, biotype, flags, `percent.mt` |
+| Gene IDs, Row names | Tick every gene ID to store in the gene metadata: *Gene symbol*, *Ensembl ID*, and *Other GTF IDs* (type attributes such as `entrez_id, gene_type`). Then pick one of them as the **Row names** in the .rds / .h5ad. Genes without that ID keep their symbol. Command line: `--gene-names ensembl,symbol,entrez_id` (the first one is the row names). |
+| Cell-type reference (.h5ad) | A labelled reference for correlation-based labels, written to `urso_celltype` |
+| Marker genes (.json) | For example `{"T cell": ["CD3E", "CD2"]}`; scores written to `urso_celltype_marker` |
+| FastQC + MultiQC | Quality reports for FASTQ runs (in the `qc` folder) |
+| Threads, memory | Computer resources for the aligners |
+
+![Web UI, step 4: options](images/web-4-options.png)
+
+![Desktop app, step 4](images/desktop-4-options.png)
+
+### Step 5. Run
+
+1. Read the summary. It warns you if the sample sheet has errors, a reference is missing, or Seurat 5 isn't installed.
+2. Press **Preview commands (dry run)** first. Nothing is executed; every command that would run is printed in the log so you can check it.
+3. Press **Run** (desktop: also Ctrl/Cmd+Enter). The log shows progress (desktop: the **Output** panel at the bottom). When it finishes, download the `.rds` and `.h5ad` (web) or press **Open output folder** (desktop).
+
+![Web UI, step 5: dry run showing the commands](images/web-5-run.png)
+
+![Desktop app, step 5](images/desktop-5-run.png)
+
+---
+
+## 5. What you get
+
+In the output folder:
+
+```
+project.rds              Seurat v5 object
+project.h5ad             AnnData object
+sample_metadata.csv      the sample sheet you used
+job.json                 every setting (re-run with: ud build --job job.json)
+run_summary.json         cells, genes, layers, warnings
+quant/                   per-sample aligner output (FASTQ runs)
+qc/                      FastQC and MultiQC HTML reports (FASTQ runs)
+```
+
+### 5.1 Opening the Seurat object (R)
+
+```r
+library(Seurat)
+obj <- readRDS("project.rds")
+Layers(obj[["RNA"]])          # counts.ctrl, counts.trt, spliced.ctrl, ... data.ctrl, ...
+obj$condition                 # your metadata columns
+# Seurat v5 integration, for example:
+obj <- FindVariableFeatures(obj); obj <- ScaleData(obj); obj <- RunPCA(obj)
+obj <- IntegrateLayers(obj, method = HarmonyIntegration, orig.reduction = "pca", new.reduction = "harmony")
+obj <- JoinLayers(obj)        # merge the per-sample layers when needed
+```
+
+Visium and Visium HD objects are loaded with Seurat's own `Load10X_Spatial()`, so images and coordinates are native Seurat objects. For Xenium and CosMx each sample gets a centroid `FOV` (`Images(obj)`, `GetTissueCoordinates(obj[["sampleA"]])`); control probes and codewords are kept as extra assays (`NegProbes`, `SystemControl`) or `ctrl_*` metadata columns. Seurat turns underscores in gene names into dashes; original symbols and Ensembl IDs are in the feature metadata (`gene_name`, `gene_ids`).
+
+### 5.2 Opening the AnnData object (Python)
+
+```python
+import scanpy as sc
+adata = sc.read_h5ad("project.h5ad")
+adata.obs.head()                      # per-cell metadata (sample_id, condition, percent.mt, ...)
+adata.layers.keys()                   # spliced, unspliced, ambiguous (if requested)
+adata.obsm["spatial"]                 # spatial coordinates (spatial data)
+```
+
+`adata.X` holds the **raw counts**.
+
+Cell names: with one sample they are the barcodes. With several samples they are `<sample_id>_<barcode>`, and the plain barcode is kept in `obs["barcode"]`.
+
+---
+
+## 6. Command line reference
+
+```
+ud tools                                    which tools were found
+ud demo                                     synthetic example
+ud desktop [--web | --classic]              desktop app (Qt); --web = web UI in a window, --classic = older Tkinter app
+ud web [--host H --port P]                  web UI
+
+ud ref list
+ud ref fetch human [--release 49] [--force]
+ud ref add my_genome --fasta g.fa.gz --gtf g.gtf.gz --species pig
+ud ref combine human mouse [--name human+mouse]   mixed-species reference
+ud ref index human star [--variant nac] [--threads 16] [--dry-run]
+ud ref check                                test the built-in download links
+
+ud metadata template singlecell_processed -o samples.csv
+ud metadata validate singlecell_processed samples.csv [--check-paths]
+
+ud build --job job.yaml [--dry-run]
+ud build --samples samples.csv --source cellranger --reference human -o results --name study1
+ud build --samples fq.csv --source fastq --backend kallisto --kb-workflow nac --reference mouse -o results
+```
+
+Common `build` options: `--assay singlecell|spatial|bulk`, `--source`, `--backend`, `--reference`, `--fasta` / `--gtf` (custom genome), `--threads`, `--mem-gb`, `--formats rds,h5ad`, `--no-unspliced`, `--no-fastqc`, `--celltype-reference`, `--celltype-markers`, `--dry-run`.
+
+Example job files are in the `examples` folder. Any option in the app can also be set in a job file (see `src/ursodata/config.py` for the full list). The desktop app can save and open job files (**File → Save job file / Open job file**); the web UI has **Download job file** in step 5.
+
+---
+
+## 7. Using it on a server (AWS EC2)
+
+1. Install ursoDATA on the instance (section 2.2, with `environment-full.yml`).
+2. Start it there: `ud web`.
+3. On your own computer open a tunnel: `ssh -L 8765:localhost:8765 user@ec2-address`.
+4. Browse to http://localhost:8765.
+
+Folder pickers in the web UI show the **server's** folders. If your data is in S3, mount it (for example with `mountpoint-s3` or `s3fs`) or copy it to the instance first. If you start the server with `--host 0.0.0.0`, an access token is required; keep the port closed to the public and prefer the SSH tunnel.
+
+---
+
+## 8. The desktop app
+
+The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same flowchart at the top of *Data & outputs* and *Run* (Input → QC → Quantify → Metadata → Annotate → Process → Outputs, updated as you change options), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, and **This machine** (which tools are installed, with Install buttons). At the bottom: the **Output** panel (the run log) and **Problems** (sample sheet errors; double-click one to jump to the cell).
+
+| Shortcut | Action |
+|---|---|
+| Ctrl/Cmd+O | Choose data folder |
+| Ctrl/Cmd+S | Save job file |
+| Ctrl/Cmd+1 … 5 | Go to a step |
+| Ctrl/Cmd+Enter | Run |
+| Ctrl/Cmd+J | Show or hide the Output panel |
+| Ctrl/Cmd and + / − (or Ctrl/Cmd + scroll) | Zoom in / out: all text, boxes and buttons scale |
+| Ctrl/Cmd+0 | Back to the default text size |
+
+**View → Appearance** switches between Dark, Light and System. The app remembers the window size, appearance and text size. **Help → Open web UI in browser** starts the web version.
+
+---
+
+## 9. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `Rscript not found` or `.rds` not written | Install R and Seurat ≥ 5 (Install button, or `environment-full.yml`). The `.h5ad` is still written. The staged files stay in `<output>/seurat_stage`; run `Rscript src/ursodata/R/to_seurat.R seurat_stage out.rds` later. |
+| `'STAR' not found on PATH` (or another tool) | Run `ud tools`, or look at **This machine** in the app, and press Install. |
+| `Reference 'human' is not installed` | Step 2: press Download or Upload files, or run `ud ref fetch human`. |
+| Two species ticked but Run complains | Install every ticked species, then build the combined reference (step 2). |
+| Download fails or stops | Run `ud ref check`. The release may have changed; use `--release`, or use **Upload files** with your own FASTA + GTF. |
+| `Barcode whitelist ... not found` | Set **Barcode whitelist folder** to a folder with the 10x whitelist file (for example `3M-february-2018.txt.gz`). |
+| No samples found in a folder | For FASTQ, file names should look like `name_S1_L001_R1_001.fastq.gz` or `name_1.fastq.gz`. For pipeline output, pick the folder that holds one sub-folder per sample. |
+| `No cell_feature_matrix.h5` (Xenium) or `CosMx flat files not found` | Point `path` at the folder that directly contains those files. |
+| FASTA and GTF share no chromosome names | They come from different sources (for example `chr1` vs `1`). Use a matching pair. |
+| Spliced / unspliced layers are missing | Turn the option on and use a backend that supports it. Multi-sample runs keep only layers present in all samples. |
+| A command is rejected by a tool | Tool options change between versions. Use **Preview commands**, compare with the tool's `--help`, and report it. |
+| `conda env create` fails on one package | Remove that line from `environment.yml`, create the environment, and install the package later with pip. |
+| `EnvironmentNameNotFound: ursodata` | The environment wasn't created yet (or creation failed). Run `conda env create -f environment.yml` again and check its last lines. |
+
+---
+
+## 10. Limits of version 0.1
+
+* Aligner command lines are tested as commands (dry run), not against real FASTQ data. Always preview them first.
+* The rat genome is mRatBN7.2; for the newer GRCr8 assembly add it yourself in step 2.
+* Built-in genome links use GENCODE (human 49, mouse M38) and Ensembl 115 (macaque, pig, rat).
+* Cell-type annotation is lightweight (reference correlation and marker scores).
+* Xenium and CosMx: the cell-by-gene matrix, centroids and per-cell metadata are imported; transcript tables, cell boundaries and images are not. CosMx coordinates stay in pixels (0.12028 µm per pixel). Both readers were tested with synthetic files that follow the documented layouts.
+* Slide-seq, MERFISH and multiome (ATAC) are not supported yet.
+
+---
+
+## 11. Quick glossary
+
+* **FASTQ**: raw sequencing reads.
+* **FASTA / GTF**: the genome sequence and its gene annotation.
+* **Combined reference**: two or more genomes joined, with chromosome and gene names prefixed by species, for samples with cells from several species.
+* **Layer** (Seurat v5): a matrix inside an assay, for example `counts` or `data`; with several samples each sample gets its own copy (`counts.ctrl`).
+* **AnnData / `.h5ad`**: the Python single-cell data format (cells in rows, genes in columns).
+* **Spliced / unspliced**: reads from mature mRNA versus nascent transcripts; used for RNA velocity.
+* **Whitelist**: the list of valid 10x cell barcodes.
+* **Dry run**: show the commands without running them.

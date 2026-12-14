@@ -1,0 +1,16 @@
+# ursodata build --job examples/job_fastq_kallisto.yaml --dry-run     (prints the commands first)
+name: kb_nac_demo
+outdir: results_kb
+assay: singlecell
+source: fastq
+backend: kallisto           # starsolo | kallisto | alevin
+reference: mouse
+include_unspliced: true     # spliced + unspliced + ambiguous layers
+kb_workflow: nac            # nac | lamanno | standard
+fastqc: true
+threads: 16
+mem_gb: 64
+formats: [rds, h5ad]
+samples:
+  - {sample_id: m1, fastq_dir: /data/fastq/m1, fastq_prefix: m1, chemistry: SC3Pv3, species: mouse, condition: WT}
+  - {sample_id: m2, fastq_dir: /data/fastq/m2, fastq_prefix: m2, chemistry: SC3Pv3, species: mouse, condition: KO}

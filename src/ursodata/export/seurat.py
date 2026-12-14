@@ -1,0 +1,77 @@
+"""AnnData -> Seurat v5 .rds. Python stages MTX/CSV files, then Rscript (bundled to_seurat.R) builds the object.
+Seurat v5 layered structure: RNA assay with layers counts[.sample], data[.sample], spliced[.sample], unspliced[.sample] ..."""
+from __future__ import annotations
+import json, shutil
+from importlib import resources
+from pathlib import Path
+import numpy as np, pandas as pd, scipy.sparse as sp, scipy.io as sio
+import anndata as ad
+from ..tools import run
+
+
+def _mtx(path: Path, M):
+    sio.mmwrite(str(path), sp.coo_matrix(M), field="integer" if np.allclose(M.data[:1000] if sp.issparse(M) else 0, np.round(M.data[:1000] if sp.issparse(M) else 0)) else "real")
+
+
+def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
+    stage.mkdir(parents=True, exist_ok=True)
+    counts = adata.layers["counts"] if "counts" in adata.layers else adata.X
+    counts = sp.csr_matrix(counts)
+    # genes x cells for Seurat
+    sio.mmwrite(str(stage / "counts.mtx"), sp.coo_matrix(counts.T), field="real")
+    layers = []
+    for k in ("spliced", "unspliced", "ambiguous"):
+        if k in adata.layers:
+            sio.mmwrite(str(stage / f"layer_{k}.mtx"), sp.coo_matrix(sp.csr_matrix(adata.layers[k]).T), field="real")
+            layers.append(k)
+    pd.Series(adata.obs_names).to_csv(stage / "barcodes.tsv", index=False, header=False)
+    feats = pd.DataFrame({"id": adata.var["gene_ids"].astype(str).values if "gene_ids" in adata.var else adata.var_names,
+                          "name": adata.var_names.astype(str)})
+    feats.to_csv(stage / "features.tsv", sep="\t", index=False, header=False)
+    obs = adata.obs.copy()
+    for c in list(obs.columns):  # keep Seurat-friendly columns
+        if obs[c].dtype.name == "category":
+            obs[c] = obs[c].astype(str)
+    obs.to_csv(stage / "meta.csv")
+    var = adata.var.copy()
+    var.to_csv(stage / "var_meta.csv")
+    emb = []
+    for key in list(adata.obsm.keys()):
+        if key.startswith("X_") and isinstance(adata.obsm[key], np.ndarray):
+            name = key[2:]
+            pd.DataFrame(adata.obsm[key], index=adata.obs_names).to_csv(stage / f"emb_{name}.csv")
+            emb.append(name)
+        elif key.startswith("assay_"):
+            pd.DataFrame(adata.obsm[key]).to_csv(stage / f"{key}.csv")
+    extra = [k[len("assay_"):] for k in list(adata.obsm.keys()) if k.startswith("assay_")]
+    src = adata.uns.get("source", {}) if isinstance(adata.uns.get("source", {}), dict) else {}
+    coords = False
+    if "spatial" in adata.obsm and str(src_t := (adata.uns.get("source", {}) or {}).get("type", "")) in ("xenium", "cosmx"):
+        xy = np.asarray(adata.obsm["spatial"])
+        sid = adata.obs["sample_id"].astype(str).values if "sample_id" in adata.obs else np.array(["sample"] * adata.n_obs)
+        pd.DataFrame({"cell": adata.obs_names, "x": xy[:, 0], "y": xy[:, 1], "sample": sid}).to_csv(stage / "coords.csv", index=False)
+        coords = True
+    manifest = dict(opts, coords=coords, layers=layers, embeddings=emb, extra_assays=extra, n_cells=int(adata.n_obs), n_genes=int(adata.n_vars),
+                    source_type=str(src.get("type", "")))
+    json.dump(manifest, open(stage / "manifest.json", "w"), indent=2)
+    return stage
+
+
+def r_script_path() -> Path:
+    return Path(str(resources.files("ursodata").joinpath("R/to_seurat.R")))
+
+
+def write_seurat(adata: ad.AnnData, out_rds, split_by: str | None = "sample_id", normalize: bool = True,
+                 project: str = "ursoDATA", rscript: str = "Rscript", spatial: dict | None = None,
+                 log=print, dry_run: bool = False, keep_stage: bool = False, stage_dir=None) -> Path:
+    """spatial: {'samples': [{'sample_id':..., 'outs': path, 'hd_bin': int}], } -> uses Seurat Load10X_Spatial for images."""
+    out = Path(out_rds); out.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(stage_dir) if stage_dir else out.parent / f".stage_{out.stem}"
+    n_samples = adata.obs[split_by].nunique() if split_by and split_by in adata.obs else 1
+    opts = dict(split_by=split_by if (split_by and n_samples > 1) else "", normalize=bool(normalize), project=project,
+                spatial=spatial or {}, assay="Spatial" if spatial else "RNA")
+    stage_for_seurat(adata, stage, opts)
+    run([rscript, str(r_script_path()), str(stage), str(out)], log=log, dry_run=dry_run)
+    if not keep_stage and not dry_run:
+        shutil.rmtree(stage, ignore_errors=True)
+    return out

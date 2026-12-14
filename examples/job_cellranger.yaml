@@ -1,0 +1,12 @@
+# ursodata build --job examples/job_cellranger.yaml
+name: pbmc_study
+outdir: results
+assay: singlecell
+source: cellranger          # output of Cell Ranger count (outs/ folder or filtered_feature_bc_matrix[.h5])
+reference: human            # used for gene symbols / biotype / MT flags
+matrix: filtered
+formats: [rds, h5ad]
+split_layers: true          # Seurat v5: counts.<sample>, data.<sample>
+samples:
+  - {sample_id: ctrl_1,    path: /data/cellranger/ctrl_1/outs,    condition: control, batch: A, species: human}
+  - {sample_id: treated_1, path: /data/cellranger/treated_1/outs, condition: treated, batch: A, species: human}

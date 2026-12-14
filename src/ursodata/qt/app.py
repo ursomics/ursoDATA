@@ -1,0 +1,1543 @@
+"""ursoDATA desktop app (PySide6 / Qt) for macOS, Windows and Linux.
+
+Run:  ud desktop      (needs:  pip install PySide6  — bundled in the packaged apps)
+Uses the ursoDATA engine directly (no web server). Native file dialogs, system / light / dark appearance.
+"""
+from __future__ import annotations
+import json, os, subprocess, sys, threading, time
+from pathlib import Path
+
+from PySide6.QtCore import (Qt, QEvent, QPoint, QRect, QAbstractTableModel, QModelIndex, QObject, QSettings, QSize, QTimer, Signal, QUrl)
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetrics, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication)
+from PySide6.QtWidgets import (
+    QAbstractItemDelegate, QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog,
+    QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSizePolicy,
+    QSpinBox, QSplitter, QStackedWidget, QStyledItemDelegate, QTableView, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget, QStatusBar, QStyleFactory, QLayout)
+
+import pandas as pd
+
+from .. import metadata as M, references as R, jobs as J
+from ..config import Job
+from ..tools import detect_tools, TOOLS, r_has_seurat, install_info, install_tools
+
+MAC, WIN = sys.platform == "darwin", sys.platform.startswith("win")
+STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
+ACCENT = "#d19a66"
+
+BACKENDS = {
+    "singlecell": [("starsolo", "STARsolo"), ("kallisto", "Kallisto | bustools"), ("alevin", "Alevin-fry (simpleaf)")],
+    "spatial": [],
+    "bulk": [("star", "STAR (GeneCounts)"), ("hisat2", "HISAT2 + featureCounts"), ("salmon", "Salmon"), ("kallisto", "Kallisto")],
+}
+SOURCES = {
+    "singlecell": [("cellranger", "Cell Ranger output (filtered/raw folder or .h5)"), ("starsolo", "STARsolo (Solo.out)"),
+                   ("kallisto", "Kallisto | bustools (kb count output)"), ("alevin", "Alevin-fry / simpleaf (af_quant)")],
+    "spatial": [("spaceranger", "Space Ranger output (Visium / Visium HD)"), ("xenium", "10x Xenium output bundle"), ("cosmx", "CosMx flat files")],
+    "bulk": [("counts", "Counts table (genes × samples)"), ("star", "STAR ReadsPerGene.out.tab"), ("salmon", "Salmon quant.sf"), ("kallisto", "Kallisto abundance.tsv")],
+}
+from .. import help as H
+
+
+def short_path(f, keep=2):
+    """'…/parent/folder' for long paths (full path goes in the tooltip)."""
+    parts = Path(f).parts
+    return f if len(parts) <= keep + 1 else "…/" + "/".join(parts[-keep:])
+
+SRC_HINT = {
+    "cellranger": "the Cell Ranger run folder, its outs/ folder, the filtered_feature_bc_matrix/ folder, or filtered_feature_bc_matrix.h5. Any of these works; the filtered matrix is used.",
+    "starsolo": "the STARsolo output folder that contains Solo.out/.", "kallisto": "the kb count output folder (with counts_filtered/).",
+    "alevin": "the simpleaf / alevin-fry output folder (with af_quant/).", "spaceranger": "the Space Ranger run folder or its outs/ folder.",
+    "xenium": "the Xenium output bundle folder.", "cosmx": "the CosMx flat-file folder (exprMat + metadata files).",
+    "counts": "the folder with the counts table.", "star": "the folder with ReadsPerGene.out.tab files.", "salmon": "the folder with one quant.sf per sample.",
+}
+STEPS = [("data", "Data & outputs", "What are you starting from, and what do you want out?", "folder"),
+         ("refs", "Reference genome", "Pick the genome used for alignment and gene annotation.", "dna"),
+         ("samples", "Sample info", "One row per sample. Add condition, batch and other details; everything here is attached to every cell.", "table"),
+         ("options", "Options", "Spliced/unspliced layers, annotation and resources.", "sliders"),
+         ("run", "Run", "Check the summary, preview the commands, then run.", "play")]
+BADGE = {"FASTQ": "#3fb950", "H5": "#e3893f", "H5AD": "#e3893f", "MTX": "#4fa3f7", "Visium": "#2fbfa5", "Xenium": "#2fbfa5", "CosMx": "#2fbfa5",
+         "BCR": "#4fa3f7", "TCR": "#c58af0"}
+
+
+def _clean(v):
+    return "" if v is None or (isinstance(v, float) and v != v) else v
+
+
+def skey(r):
+    return (str(r.get("path") or r.get("fastq_dir") or r.get("fastq_1") or ""), str(r.get("fastq_prefix") or ""))
+
+
+def template_kind(assay, fastq):
+    return {"singlecell": ("singlecell_fastq", "singlecell_processed"), "spatial": ("spatial", "spatial"), "bulk": ("bulk", "singlecell_processed")}[assay][0 if fastq else 1]
+
+
+# --------------------------------------------------------------------------------------------- appearance
+def dark_palette():
+    p = QPalette()
+    c = lambda h: QColor(h)
+    for role, col in ((QPalette.Window, "#1c1c1c"), (QPalette.WindowText, "#e6e6e6"), (QPalette.Base, "#262626"), (QPalette.AlternateBase, "#2c2c2c"),
+                      (QPalette.ToolTipBase, "#2b2b2b"), (QPalette.ToolTipText, "#e6e6e6"), (QPalette.Text, "#e6e6e6"), (QPalette.Button, "#2d2d2d"),
+                      (QPalette.ButtonText, "#e6e6e6"), (QPalette.BrightText, "#ffffff"), (QPalette.Highlight, "#2f5f8f"), (QPalette.HighlightedText, "#ffffff"),
+                      (QPalette.Link, "#4fa3f7"), (QPalette.PlaceholderText, "#7d7d7d"), (QPalette.Mid, "#3a3a3a"), (QPalette.Dark, "#141414"), (QPalette.Light, "#3a3a3a")):
+        p.setColor(role, c(col))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, c("#6b6b6b"))
+    return p
+
+
+def apply_appearance(app: QApplication, mode: str):
+    """mode: system | light | dark. macOS/Windows: native style following the colour scheme; Linux: Fusion + palette."""
+    hints = app.styleHints()
+    if hasattr(hints, "setColorScheme"):
+        hints.setColorScheme({"dark": Qt.ColorScheme.Dark, "light": Qt.ColorScheme.Light}.get(mode, Qt.ColorScheme.Unknown))
+    native_ok = MAC or WIN
+    if not native_ok:
+        app.setStyle(QStyleFactory.create("Fusion"))
+        dark = mode == "dark" or (mode == "system" and hasattr(hints, "colorScheme") and hints.colorScheme() == Qt.ColorScheme.Dark)
+        app.setPalette(dark_palette() if dark else app.style().standardPalette())
+
+
+def is_dark(w: QWidget) -> bool:
+    return w.palette().color(QPalette.Window).lightness() < 128
+
+
+# --------------------------------------------------------------------------------------------- background work
+class Bridge(QObject):
+    line = Signal(str)
+    done = Signal(str, bool, str)      # title, ok, error
+
+
+def scaled(w, k, bold=None):
+    """Font k times the app font; re-applied on zoom (see Main.zoom)."""
+    w.setProperty("fscale", k)
+    if bold is not None: w.setProperty("fbold", bold)
+    f = QFont(QApplication.font()); f.setPointSizeF(QApplication.font().pointSizeF() * k)
+    if bold: f.setWeight(QFont.DemiBold)
+    w.setFont(f); return w
+
+
+class Badge(QLabel):
+    def __init__(self, text, parent=None):
+        super().__init__(text, parent)
+        col = BADGE.get(text, "#8b8b8b")
+        self.setAlignment(Qt.AlignCenter); self.setMinimumWidth(58)
+        self.setStyleSheet(f"QLabel{{color:{col};border:1px solid {col};border-radius:4px;font-weight:600;padding:1px 4px;}}"); scaled(self, 0.8)
+
+
+def h1(text):
+    return scaled(QLabel(text), 1.75, True)
+
+
+def h2(text):
+    return scaled(QLabel(text), 1.2, True)
+
+
+def dim(text, wrap=True):
+    l = QLabel(text); l.setWordWrap(wrap); l.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    l.setStyleSheet("color: palette(placeholder-text);"); return l
+
+
+def _indicator_images(chevron=False):
+    """Check mark and radio dot as small SVG files, for the custom (bigger) checkboxes and radio buttons."""
+    import tempfile
+    d = Path(tempfile.gettempdir()) / "ursodata_ui"; d.mkdir(exist_ok=True)
+    chk, dot = d / "check.svg", d / "dot.svg"
+    if chevron:
+        cv = d / "chevron.svg"
+        if not cv.exists():
+            cv.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" fill="none" stroke="#9a9a9a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+        return cv.as_posix()
+    if not chk.exists():
+        chk.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#1e1e1e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    if not dot.exists():
+        dot.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5" fill="{ACCENT}"/></svg>')
+    return chk.as_posix(), dot.as_posix()
+
+
+class FormLayout(QFormLayout):
+    """Label | field form that looks the same on every OS: left-aligned labels, fields that fill the width.
+    (macOS's default centres the form, right-aligns labels and keeps fields narrow.)"""
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.setLabelAlignment(Qt.AlignLeft | Qt.AlignTop); self.setFormAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow); self.setRowWrapPolicy(QFormLayout.DontWrapRows)
+        self.setHorizontalSpacing(18); self.setVerticalSpacing(10)
+
+
+class FlowLayout(QLayout):
+    """Lays widgets left to right and wraps to the next line, like the web UI's flowchart."""
+    def __init__(self, parent=None, spacing=6):
+        super().__init__(parent); self._items = []; self.setSpacing(spacing); self.setContentsMargins(0, 0, 0, 0)
+    def addItem(self, it): self._items.append(it)
+    def count(self): return len(self._items)
+    def itemAt(self, i): return self._items[i] if 0 <= i < len(self._items) else None
+    def takeAt(self, i): return self._items.pop(i) if 0 <= i < len(self._items) else None
+    def expandingDirections(self): return Qt.Orientations(0)
+    def hasHeightForWidth(self): return True
+    def heightForWidth(self, w): return self._do(QRect(0, 0, w, 0), True)
+    def setGeometry(self, r): super().setGeometry(r); self._do(r, False)
+    def sizeHint(self): return self.minimumSize()
+    def minimumSize(self):
+        sz = QSize()
+        for it in self._items: sz = sz.expandedTo(it.minimumSize())
+        return sz
+    def _do(self, r, test):
+        x, y, line = r.x(), r.y(), 0; sp = self.spacing()
+        for it in self._items:
+            h = it.sizeHint()
+            if x + h.width() > r.right() and line > 0: x, y, line = r.x(), y + line + sp, 0
+            if not test: it.setGeometry(QRect(QPoint(x, y), h))
+            x += h.width() + sp; line = max(line, h.height())
+        return y + line - r.y()
+
+
+class FlowChart(QWidget):
+    """Input → QC → Quantify → Metadata → Annotate → Process → Outputs, same as the web UI."""
+    def __init__(self):
+        super().__init__(); self.fl = FlowLayout(self, 6); self._sig = None
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+    def node(self, cap, text, kind=""):
+        f = QFrame(); f.setObjectName("fnode" + kind); v = QVBoxLayout(f); v.setContentsMargins(12, 8, 12, 8); v.setSpacing(1)
+        c = QLabel(cap.upper()); c.setObjectName("fcap"); scaled(c, 0.75); v.addWidget(c)
+        t = QLabel(text); scaled(t, 1.0, True); v.addWidget(t); return f
+    def set_nodes(self, nodes, outs):
+        sig = (tuple(nodes), tuple(outs))
+        if sig == self._sig: return
+        self._sig = sig
+        while self.fl.count():
+            it = self.fl.takeAt(0)
+            w = it.widget()
+            if w: w.hide(); w.setParent(None); w.deleteLater()
+        for cap, text, io in nodes:
+            self.fl.addWidget(self.node(cap, text, "io" if io else ""))
+            a = QLabel("→"); a.setObjectName("farrow"); scaled(a, 1.3); a.setAlignment(Qt.AlignCenter); a.setMinimumHeight(40); self.fl.addWidget(a)
+        ow = QWidget(); ov = QVBoxLayout(ow); ov.setContentsMargins(0, 0, 0, 0); ov.setSpacing(6)
+        for o in outs or ["none selected"]: ov.addWidget(self.node("Output", o, "out" if outs else ""))
+        self.fl.addWidget(ow); self.updateGeometry()
+
+
+def with_hint(w, key_or_text):
+    """The option widget (or layout) with a one-line grey explanation under it."""
+    text = H.OPTIONS.get(key_or_text, key_or_text)
+    box = QWidget(); v = QVBoxLayout(box); v.setContentsMargins(0, 0, 0, 4); v.setSpacing(2)
+    if isinstance(w, QWidget): v.addWidget(w)
+    else: v.addLayout(w)
+    t = dim(text); scaled(t, 1.0); t.setObjectName("hint"); v.addWidget(t); box.inner = w; return box
+
+
+def card(title=None, desc=None):
+    box = QFrame(); box.setObjectName("card")
+    v = QVBoxLayout(box); v.setContentsMargins(20, 16, 20, 18); v.setSpacing(8)
+    if title: v.addWidget(h2(title))
+    if desc: v.addWidget(dim(desc))
+    return box, v
+
+
+def path_row(placeholder="", folder=True, parent=None, caption="Choose"):
+    w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
+    e = QLineEdit(); e.setPlaceholderText(placeholder); h.addWidget(e, 1)
+    b = QPushButton("Choose…"); h.addWidget(b)
+
+    def pick():
+        start = e.text() or str(Path.home())
+        p = QFileDialog.getExistingDirectory(parent, caption, start) if folder else QFileDialog.getOpenFileName(parent, caption, start)[0]
+        if p: e.setText(p)
+    b.clicked.connect(pick)
+    return w, e
+
+
+# --------------------------------------------------------------------------------------------- sample sheet model
+class SheetModel(QAbstractTableModel):
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__(); self.cols, self.rows, self.spec = [], [], {}; self.err, self.warn = {}, {}; self.cell = {}
+
+    def set_data(self, cols, rows, spec=None):
+        self.beginResetModel(); self.cols = list(cols); self.rows = [dict(r) for r in rows]
+        if spec is not None: self.spec = spec
+        self.endResetModel(); self.changed.emit()
+
+    def rowCount(self, p=QModelIndex()): return 0 if p.isValid() else len(self.rows)
+    def columnCount(self, p=QModelIndex()): return 0 if p.isValid() else len(self.cols)
+
+    def data(self, ix, role=Qt.DisplayRole):
+        if not ix.isValid(): return None
+        r, c = self.rows[ix.row()], self.cols[ix.column()]
+        if role in (Qt.DisplayRole, Qt.EditRole): return str(_clean(r.get(c, "")))
+        if role == Qt.BackgroundRole:
+            lvl = getattr(self, "cell", {}).get((ix.row(), c))   # only the cell that has the problem is tinted
+            if lvl == "error": return QColor(220, 70, 70, 60)
+            if lvl == "warning": return QColor(220, 170, 40, 50)
+        if role == Qt.ToolTipRole:
+            m = self.err.get(ix.row()) or self.warn.get(ix.row())
+            return "\n".join(m) if m else self.spec.get(c, {}).get("desc") or None
+        return None
+
+    def headerData(self, s, o, role=Qt.DisplayRole):
+        if role == Qt.DisplayRole:
+            if o == Qt.Horizontal: return self.cols[s] + (" *" if self.spec.get(self.cols[s], {}).get("required") else "")
+            return str(s + 1)
+        if role == Qt.ToolTipRole and o == Qt.Horizontal: return self.spec.get(self.cols[s], {}).get("desc") or None
+        return None
+
+    def flags(self, ix): return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable
+
+    def setData(self, ix, v, role=Qt.EditRole):
+        if role != Qt.EditRole: return False
+        self.rows[ix.row()][self.cols[ix.column()]] = v; self.dataChanged.emit(ix, ix); self.changed.emit(); return True
+
+    def mark(self, issues):
+        self.err, self.warn, self.cell = {}, {}, {}
+        for x in issues:
+            if x["row"] is None: continue
+            k = (x["row"], x["column"])
+            if self.cell.get(k) != "error": self.cell[k] = x["level"]
+            (self.err if x["level"] == "error" else self.warn).setdefault(x["row"], []).append(f"{x['column']}: {x['message']}")
+        if self.rows: self.dataChanged.emit(self.index(0, 0), self.index(len(self.rows) - 1, len(self.cols) - 1))
+
+    def add_row(self, at=None):
+        r = {c: self.spec.get(c, {}).get("default", "") for c in self.cols}
+        if "sample_id" in r: r["sample_id"] = f"sample{len(self.rows) + 1}"
+        at = len(self.rows) if at is None else at
+        self.beginInsertRows(QModelIndex(), at, at); self.rows.insert(at, r); self.endInsertRows(); self.changed.emit()
+
+    def remove_rows(self, rows):
+        for i in sorted(set(rows), reverse=True):
+            self.beginRemoveRows(QModelIndex(), i, i); self.rows.pop(i); self.endRemoveRows()
+        self.changed.emit()
+
+    def add_col(self, name):
+        if name and name not in self.cols:
+            self.set_data(self.cols + [name], [dict(r, **{name: ""}) for r in self.rows])
+
+
+class ChoiceDelegate(QStyledItemDelegate):
+    def __init__(self, model, parent=None):
+        super().__init__(parent); self.m = model
+
+    def createEditor(self, parent, opt, ix):
+        ch = self.m.spec.get(self.m.cols[ix.column()], {}).get("choices")
+        if ch:
+            cb = QComboBox(parent); cb.setEditable(True); cb.addItems([str(x) for x in ch]); return cb
+        return super().createEditor(parent, opt, ix)
+
+    def setEditorData(self, ed, ix):
+        if isinstance(ed, QComboBox): ed.setCurrentText(ix.data(Qt.EditRole) or "")
+        else: super().setEditorData(ed, ix)
+
+    def setModelData(self, ed, model, ix):
+        if isinstance(ed, QComboBox): model.setData(ix, ed.currentText())
+        else: super().setModelData(ed, model, ix)
+
+
+class SheetView(QTableView):
+    """Excel-like: type to edit, Enter moves down, Cmd/Ctrl+V pastes a block from Excel, Cmd/Ctrl+D fills down, Delete clears."""
+    def __init__(self, model):
+        super().__init__(); self.m = model; self.setModel(model); self.setItemDelegate(ChoiceDelegate(model, self))
+        self.setAlternatingRowColors(True); self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed | QAbstractItemView.AnyKeyPressed)
+        self.horizontalHeader().setDefaultSectionSize(150); self.horizontalHeader().setStretchLastSection(True)
+        self.verticalHeader().setDefaultSectionSize(30)
+        self.setContextMenuPolicy(Qt.CustomContextMenu); self.customContextMenuRequested.connect(self._menu)
+        model.changed.connect(self._hide_unused); model.modelReset.connect(self._hide_unused)
+
+    def _hide_unused(self):
+        """vdj_bcr / vdj_tcr columns only when a BCR / TCR folder is attached."""
+        for j, c in enumerate(self.m.cols):
+            self.setColumnHidden(j, c.startswith("vdj_") and not any(str(r.get(c) or "").strip() for r in self.m.rows))
+
+    def keyPressEvent(self, e):
+        if e.matches(QKeySequence.Paste): return self.paste()
+        if e.matches(QKeySequence.Copy): return self.copy()
+        if e.key() == Qt.Key_D and e.modifiers() & (Qt.ControlModifier | Qt.MetaModifier): return self.fill_down()
+        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.state() != QAbstractItemView.EditingState:
+            for ix in self.selectedIndexes(): self.m.setData(ix, "")
+            return
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter) and self.state() != QAbstractItemView.EditingState:
+            ix = self.currentIndex()
+            if ix.isValid() and ix.row() + 1 < self.m.rowCount(): self.setCurrentIndex(self.m.index(ix.row() + 1, ix.column()))
+            return
+        super().keyPressEvent(e)
+
+    def moveCursor(self, action, mods):
+        """Tab / Shift+Tab move down / up the column (like Enter), wrapping to the next / previous column."""
+        ix = self.currentIndex()
+        if ix.isValid() and action in (QAbstractItemView.MoveNext, QAbstractItemView.MovePrevious):
+            r, c, n, nc = ix.row(), ix.column(), self.m.rowCount(), self.m.columnCount()
+            if action == QAbstractItemView.MoveNext:
+                r, c = (r + 1, c) if r + 1 < n else (0, (c + 1) % nc)
+            else:
+                r, c = (r - 1, c) if r > 0 else (n - 1, (c - 1) % nc)
+            return self.m.index(r, c)
+        return super().moveCursor(action, mods)
+
+    def closeEditor(self, ed, hint):
+        super().closeEditor(ed, hint)
+        if hint == QAbstractItemDelegate.SubmitModelCache:   # Enter after typing: go to the cell below
+            ix = self.currentIndex()
+            if ix.isValid() and ix.row() + 1 < self.m.rowCount(): self.setCurrentIndex(self.m.index(ix.row() + 1, ix.column()))
+
+    def paste(self):
+        txt = QGuiApplication.clipboard().text()
+        if not txt: return
+        ix = self.currentIndex(); r0, c0 = (ix.row(), ix.column()) if ix.isValid() else (0, 0)
+        for dr, line in enumerate(txt.replace("\r", "").rstrip("\n").split("\n")):
+            while r0 + dr >= self.m.rowCount(): self.m.add_row()
+            for dc, v in enumerate(line.split("\t")):
+                if c0 + dc < self.m.columnCount(): self.m.rows[r0 + dr][self.m.cols[c0 + dc]] = v.strip()
+        self.m.set_data(self.m.cols, self.m.rows)
+
+    def copy(self):
+        ix = sorted(self.selectedIndexes(), key=lambda i: (i.row(), i.column()))
+        if not ix: return
+        rows = {}
+        for i in ix: rows.setdefault(i.row(), []).append(i.data() or "")
+        QGuiApplication.clipboard().setText("\n".join("\t".join(v) for v in rows.values()))
+
+    def fill_down(self):
+        ix = self.selectedIndexes()
+        if not ix: return
+        cols = {}
+        for i in ix: cols.setdefault(i.column(), []).append(i.row())
+        for c, rs in cols.items():
+            rs = sorted(rs); src = rs[0] - 1 if len(rs) == 1 and rs[0] > 0 else rs[0]
+            v = self.m.rows[src].get(self.m.cols[c], "")
+            for r in rs: self.m.setData(self.m.index(r, c), v)
+
+    def _menu(self, pos):
+        ix = self.indexAt(pos); m = QMenu(self)
+        m.addAction("Fill down", self.fill_down)
+        if ix.isValid():
+            m.addAction("Fill whole column with this value", lambda: [self.m.setData(self.m.index(r, ix.column()), ix.data()) for r in range(self.m.rowCount())])
+        m.addSeparator()
+        m.addAction("Insert row", lambda: self.m.add_row(ix.row() + 1 if ix.isValid() else None))
+        m.addAction("Delete selected rows", lambda: self.m.remove_rows([i.row() for i in self.selectedIndexes()]))
+        m.addSeparator()
+        m.addAction("Add column…", self.add_column)
+        if ix.isValid():
+            m.addAction("Rename column…", lambda: self.rename_column(ix.column()))
+            m.addAction("Delete column", lambda: self.delete_column(ix.column()))
+        m.exec(self.viewport().mapToGlobal(pos))
+
+    def add_column(self):
+        n, ok = QInputDialog.getText(self, "Add column", "Column name (e.g. donor, age, treatment)")
+        if ok and n.strip(): self.m.add_col(n.strip())
+
+    def rename_column(self, c):
+        old = self.m.cols[c]; n, ok = QInputDialog.getText(self, "Rename column", "New name", text=old)
+        if ok and n.strip() and n not in self.m.cols:
+            cols = list(self.m.cols); cols[c] = n.strip()
+            self.m.set_data(cols, [{(n.strip() if k == old else k): v for k, v in r.items()} for r in self.m.rows])
+
+    def delete_column(self, c):
+        n = self.m.cols[c]
+        if self.m.spec.get(n, {}).get("required") and QMessageBox.question(self, "Delete column", f"'{n}' is required. Delete anyway?") != QMessageBox.Yes:
+            return
+        self.m.set_data([x for x in self.m.cols if x != n], [{k: v for k, v in r.items() if k != n} for r in self.m.rows])
+
+
+# --------------------------------------------------------------------------------------------- main window
+class Main(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("ursoDATA"); self.resize(1360, 900); self.setMinimumSize(1060, 700)
+        self.settings = QSettings("ursoSOFT", "ursoDATA")
+        self.bridge = Bridge(); self.bridge.line.connect(self.log); self.bridge.done.connect(self._task_done)
+        self.kind = "singlecell_fastq"; self.job_rec = None; self.seen = 0; self.issues = []; self.tasks = {}
+        self.folders, self.scanned, self.src_of, self.type_of, self.vdj = [], [], {}, {}, []
+        self.pick, self.refs, self.mix_busy = [], [], False
+        self.tools, self.seurat = detect_tools(), False
+        self.model = SheetModel(); self.model.changed.connect(self.validate_soon)
+        self.vtimer = QTimer(self, singleShot=True, interval=350); self.vtimer.timeout.connect(self.validate)
+        self._build()
+        self.refresh_mode(); self.load_template(); self.refresh_refs(first=True); self.go("data")
+        self._wire_flow()
+        threading.Thread(target=self._check_seurat, daemon=True).start()
+        self.refresh_tools()
+
+    # ------------------------------------------------------------ chrome
+    def _build(self):
+        self._style()
+        root = QWidget(); hl = QHBoxLayout(root); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(0)
+        # sidebar
+        side = QFrame(); side.setObjectName("side"); side.setMinimumWidth(270); self.side = side
+        sv = QVBoxLayout(side); sv.setContentsMargins(14, 16, 14, 12); sv.setSpacing(10)
+        br = QHBoxLayout(); logo = QLabel(); pm = QPixmap(str(STATIC / "logo.png"))
+        if not pm.isNull(): logo.setPixmap(pm.scaled(34, 34, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        br.addWidget(logo); t = QLabel("<b>urso</b><b style='color:%s'>DATA</b><br><span style='color:gray'>FASTQ → .rds + .h5ad</span>" % ACCENT)
+        scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
+        self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setIconSize(QSize(20, 20)); self.nav.setFocusPolicy(Qt.NoFocus)
+        for i, (k, title, _, ic) in enumerate(STEPS):
+            it = QListWidgetItem(f"{i + 1}   {title}"); it.setData(Qt.UserRole, k); self.nav.addItem(it)
+        self.nav.currentRowChanged.connect(lambda r: self.go(STEPS[r][0]) if r >= 0 else None)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav)
+        self.run_side = QPushButton("▶  Run"); self.run_side.setObjectName("primary"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(lambda: self.run_job(False))
+        sv.addWidget(self.run_side)
+        dry = QPushButton("Preview (dry run)"); dry.setToolTip("Show every command without running anything"); dry.clicked.connect(lambda: self.run_job(True)); sv.addWidget(dry)
+        sv.addSpacing(6)
+        mv = QVBoxLayout(); mv.setSpacing(6)
+        tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); mv.addWidget(tl)
+        self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(2); mv.addLayout(self.tool_box)
+        self.inst_all = QPushButton("Install all missing"); self.inst_all.clicked.connect(lambda: self.install(self._missing())); mv.addWidget(self.inst_all)
+        self.inst_why = dim(""); mv.addWidget(self.inst_why)
+        sv.addLayout(mv); sv.addStretch(1)
+        # the whole sidebar scrolls when the text is zoomed far in, so nothing is ever squeezed or clipped
+        ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
+        ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); side.setObjectName("sidein"); ssc.setWidget(side); self.side_scroll = ssc
+        hl.addWidget(ssc)
+        # pages
+        self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
+        self.pages = {}
+        for k, title, sub, _ in STEPS:
+            self.pages[k] = getattr(self, f"_page_{k}")(title, sub); self.stack.addWidget(self.pages[k])
+        self.setCentralWidget(root)
+        # bottom dock: output + problems
+        dock = QDockWidget("Output", self); dock.setObjectName("dock"); dock.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
+        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True)
+        self.out = QPlainTextEdit(readOnly=True); self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont)); self.out.setMaximumBlockCount(20000)
+        self.problems = QListWidget()
+        self.tabs.addTab(self.out, "Output"); self.tabs.addTab(self.problems, "Problems")
+        dock.setWidget(self.tabs); dock.setTitleBarWidget(QWidget()); self.addDockWidget(Qt.BottomDockWidgetArea, dock); self.dock = dock
+        QTimer.singleShot(0, lambda: self.resizeDocks([dock], [150], Qt.Vertical))
+        self.status = QStatusBar(); self.setStatusBar(self.status)
+        self._menus()
+
+    def _style(self):
+        pt = QApplication.font().pointSizeF(); rh = max(int(28 * max(1.0, pt / 13.0)), int(pt * 1.9) + 16)
+        ind = max(26, int(pt * 1.9)); rad = ind // 2 + 1; gap = max(8, ind // 2); chk, dot = _indicator_images()
+        ch = int(pt * 2.4); sh = int(pt * 1.7); spx = max(8, int(pt * 0.6)); py = max(4, int(pt * 0.35)); px = max(10, int(pt * 0.8)); chev = _indicator_images(chevron=True)
+        self.setStyleSheet(f"""
+            #side {{ border-right: 1px solid palette(mid); }}
+            #nav {{ border: none; background: transparent; outline: 0; }}
+            #nav::item {{ border-radius: 8px; padding: 4px 8px; margin: 1px 0; }}
+            #nav::item:selected {{ background: palette(highlight); color: palette(highlighted-text); }}
+            #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
+            QTreeWidget::item {{ min-height: {rh}px; }} QListWidget#folders::item {{ min-height: {rh}px; padding: 4px 8px; }} QListWidget#folders {{ border: 1px solid palette(mid); border-radius: 6px; }} QTreeWidget {{ border: 1px solid palette(mid); border-radius: 6px; }}
+            QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }}
+            QPushButton#primary:hover {{ background: #e0ad7c; }}
+            QPushButton#primary:disabled {{ background: #6b5a48; color: #333; }}
+            #fnode, #fnodeio, #fnodeout {{ border: 1px solid palette(mid); border-radius: 10px; background: palette(base); }}
+            #fnodeio {{ background: palette(alternate-base); }} #fnodeout {{ border: 1px solid {ACCENT}; }}
+            QLabel#fcap {{ color: gray; letter-spacing: 1px; }} QLabel#farrow {{ color: gray; padding: 0 4px; }}
+            QCheckBox, QRadioButton {{ spacing: {gap}px; }} QRadioButton {{ margin-right: {gap * 2}px; }}
+            QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: 5px; background: palette(base); }}
+            QRadioButton::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid #8a8a8a; border-radius: {rad}px; background: palette(base); }}
+            QCheckBox::indicator:hover, QRadioButton::indicator:hover, QAbstractItemView::indicator:hover {{ border-color: {ACCENT}; }}
+            QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; image: url({chk}); }}
+            QRadioButton::indicator:checked {{ border-color: {ACCENT}; image: url({dot}); }}
+            QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: #555; background: transparent; }}
+            QPushButton {{ min-height: {ch}px; padding: 0 {px}px; border: 1px solid palette(mid); border-radius: 7px; background: palette(button); }}
+            QPushButton:hover {{ border-color: {ACCENT}; }} QPushButton:pressed {{ background: palette(mid); }}
+            QPushButton:disabled {{ color: gray; }}
+            QPushButton#small {{ min-height: {sh}px; max-height: {sh}px; padding: 0 {spx}px; border-radius: 5px; }}
+            QLineEdit, QSpinBox, QComboBox {{ min-height: {ch}px; padding: 0 {px}px; border: 1px solid palette(mid); border-radius: 7px; background: palette(base); }}
+            QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+            QComboBox::drop-down {{ border: none; width: {ch}px; }}
+            QComboBox::down-arrow {{ image: url({chev}); width: {ind}px; height: {ind}px; }}
+            QComboBox QAbstractItemView {{ border: 1px solid palette(mid); selection-background-color: palette(highlight); padding: 4px; }}
+            QSpinBox::up-button, QSpinBox::down-button {{ width: {ind}px; border: none; }}
+            QTabBar::tab {{ min-height: {ch}px; padding: 0 {px}px; }}
+            QLabel#help {{ border: 1px solid palette(mid); border-radius: 8px; padding: 10px 12px; background: transparent; }}
+            QLabel#warn {{ color: #e2b34d; }} QLabel#ok {{ color: #3fb950; }} QLabel#err {{ color: #f0716b; }}
+        """)
+
+    def _menus(self):
+        mb = self.menuBar()
+        f = mb.addMenu("&File")
+        f.addAction("Choose data folders…", lambda: self.choose_data(True), QKeySequence.Open)
+        f.addSeparator(); f.addAction("Open job file…", self.open_job); f.addAction("Save job file…", self.save_job, QKeySequence.Save)
+        f.addSeparator(); f.addAction("Import sample sheet…", self.import_sheet)
+        ex = f.addMenu("Export sample sheet")
+        for e in ("csv", "tsv", "xlsx"): ex.addAction(e.upper(), lambda e=e: self.export_sheet(e))
+        f.addSeparator(); f.addAction("Quit", self.close, QKeySequence.Quit)
+        r = mb.addMenu("&Run")
+        a = r.addAction("Run", lambda: self.run_job(False)); a.setShortcut(QKeySequence("Ctrl+Return"))
+        r.addAction("Preview commands (dry run)", lambda: self.run_job(True))
+        v = mb.addMenu("&View")
+        for i, s in enumerate(STEPS):
+            a = v.addAction(s[1], lambda k=s[0]: self.go(k)); a.setShortcut(QKeySequence(f"Ctrl+{i + 1}"))
+        v.addSeparator()
+        a = v.addAction("Show / hide output", lambda: self.dock.setVisible(not self.dock.isVisible())); a.setShortcut(QKeySequence("Ctrl+J"))
+        ap = v.addMenu("Appearance"); self.ap_actions = {}
+        cur = self.settings.value("appearance", "dark")
+        for m, lbl in (("system", "Match system"), ("light", "Light"), ("dark", "Dark")):
+            act = ap.addAction(lbl, lambda m=m: self.set_appearance(m)); act.setCheckable(True); act.setChecked(m == cur); self.ap_actions[m] = act
+        v.addSeparator()
+        zi = v.addAction("Zoom in (bigger text)", lambda: self.zoom(1)); zi.setShortcuts([QKeySequence.ZoomIn, QKeySequence("Ctrl+=")])
+        zo = v.addAction("Zoom out (smaller text)", lambda: self.zoom(-1)); zo.setShortcuts([QKeySequence.ZoomOut, QKeySequence("Ctrl+-")])
+        v.addAction("Actual size", lambda: self.zoom(0), QKeySequence("Ctrl+0"))
+        h = mb.addMenu("&Help"); h.addAction("Open web UI in browser", self.open_web); h.addAction("About ursoDATA", self.about)
+
+    def set_appearance(self, m):
+        self.settings.setValue("appearance", m); apply_appearance(QApplication.instance(), m); self._style()
+        for k, a in self.ap_actions.items(): a.setChecked(k == m)
+
+    def zoom(self, d):
+        """d = +1 / -1 steps of ~10%, 0 = back to the default size. Everything scales: text, titles, badges, rows."""
+        app = QApplication.instance(); f = QFont(app.font())
+        size = default_font_size() if d == 0 else f.pointSizeF() * (1.1 if d > 0 else 1 / 1.1)
+        size = round(max(10.0, min(40.0, size)), 1)
+        f.setPointSizeF(size); app.setFont(f); self.settings.setValue("font_size_v2", size)
+        self.apply_scale()
+        self.statusBar().showMessage(f"Text size {round(100 * size / default_font_size())}%  (Cmd/Ctrl + and − to zoom, Cmd/Ctrl 0 to reset)", 2500)
+
+    def apply_scale(self):
+        base = QApplication.font().pointSizeF()
+        for w in QApplication.allWidgets():
+            k = w.property("fscale")
+            if k:
+                f = QFont(QApplication.font()); f.setPointSizeF(base * float(k))
+                if w.property("fbold"): f.setWeight(QFont.DemiBold)
+                w.setFont(f)
+        mono = QFontDatabase.systemFont(QFontDatabase.FixedFont); mono.setPointSizeF(base * 0.92); self.out.setFont(mono)
+        r = base / 13.0                                   # 13 pt = the layout's design size
+        self.side.setMinimumWidth(int(270 * max(1.0, r))); self.side_scroll.setFixedWidth(int(270 * max(1.0, r)) + 14)
+        ih = int(QFontMetrics(QApplication.font()).lineSpacing() * 2 + 18)
+        for i in range(self.nav.count()): self.nav.item(i).setSizeHint(QSize(200, ih))
+        self.nav.setFixedHeight(ih * self.nav.count() + 8)
+        self.run_side.setMinimumHeight(int(36 * max(1.0, r)))
+        for w in QApplication.allWidgets():
+            if w.property("toolrow"): w.setFixedHeight(int(base * 2.2))
+        if hasattr(self, "sheet"): self.sheet.verticalHeader().setDefaultSectionSize(int(base * 2.1))
+        self._style()
+
+    def eventFilter(self, obj, e):
+        # Cmd/Ctrl + mouse wheel or trackpad scroll anywhere in the window zooms
+        if e.type() == QEvent.Wheel and (e.modifiers() & Qt.ControlModifier) and e.angleDelta().y():
+            now = time.monotonic()
+            if now - getattr(self, "_last_wheel", 0) > 0.08:
+                self._last_wheel = now; self.zoom(1 if e.angleDelta().y() > 0 else -1)
+            return True
+        return super().eventFilter(obj, e)
+
+    def page(self, title, sub):
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame)
+        w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 30); v.setSpacing(14)
+        v.addWidget(h1(title)); v.addWidget(dim(sub)); sc.setWidget(w); sc.body = v
+        return sc
+
+    def nav_row(self, v, back, nxt):
+        h = QHBoxLayout()
+        if back:
+            b = QPushButton(f"←  {dict((s[0], s[1]) for s in STEPS)[back]}"); b.clicked.connect(lambda: self.go(back)); h.addWidget(b)
+        if nxt:
+            b = QPushButton(f"Next: {dict((s[0], s[1]) for s in STEPS)[nxt]}  →"); b.setObjectName("primary"); b.clicked.connect(lambda: self.go(nxt)); h.addWidget(b)
+        h.addStretch(1); v.addLayout(h); v.addStretch(1)
+
+    def go(self, key):
+        i = [s[0] for s in STEPS].index(key)
+        self.stack.setCurrentIndex(i)
+        if self.nav.currentRow() != i: self.nav.blockSignals(True); self.nav.setCurrentRow(i); self.nav.blockSignals(False)
+        if key == "run": self.update_summary()
+        self.update_nav()
+
+    def _wire_flow(self):
+        for w in (*self.assay_g.buttons(), *self.start_g.buttons(), self.fastqc, self.annotate_genes, self.f_rds, self.f_h5ad):
+            w.toggled.connect(lambda *_: self.update_flow())
+        for w in (self.backend, self.source): w.currentIndexChanged.connect(lambda *_: self.update_flow())
+        self.update_flow()
+
+    def update_flow(self):
+        if not hasattr(self, "flow5"): return
+        a, fq = self.assay(), self.fq()
+        nm = {"starsolo": "STARsolo", "cellranger": "Cell Ranger", "kallisto": "Kallisto | bustools", "alevin": "Alevin-fry", "spaceranger": "Space Ranger",
+              "star": "STAR", "hisat2": "HISAT2 + featureCounts", "salmon": "Salmon", "xenium": "Xenium bundle", "cosmx": "CosMx flat files", "counts": "Counts table"}
+        nodes = []
+        if fq:
+            b = self.backend.currentData(); nodes.append(("Input", "FASTQ files", 1))
+            if self.fastqc.isChecked(): nodes.append(("QC", "FastQC + MultiQC", 0))
+            nodes.append(("Quantify", nm.get(b, b or ""), 0))
+        else:
+            s = self.source.currentData(); nodes.append(("Input", f"{nm.get(s, s)} output", 1))
+        nodes.append(("Metadata", "Sample sheet", 0))
+        nodes.append(("Annotate", "GTF genes + QC" if self.annotate_genes.isChecked() else "QC metrics", 0))
+        outs = (["Seurat v5 .rds"] if self.f_rds.isChecked() else []) + (["AnnData .h5ad"] if self.f_h5ad.isChecked() else [])
+        self.flow1.set_nodes(nodes, outs); self.flow5.set_nodes(nodes, outs)
+
+    def update_nav(self):
+        n = len(self.scanned); live = {skey(r) for r in self.model.rows}; on = sum(1 for r in self.scanned if skey(r) in live)
+        e = sum(1 for x in self.issues if x["level"] == "error")
+        ref = next((r for r in self.refs if r["name"] == self.reference()), None)
+        subs = {"data": f"{on} of {n} samples" if n else ("FASTQ" if self.fq() else "pipeline output"),
+                "refs": " + ".join(self.pick) + ("" if ref and ref["ready"] else "  ⚠"),
+                "samples": f"{self.model.rowCount()} rows" + (f" · {e} errors" if e else ""),
+                "options": f"{self.threads.value()} threads · {self.mem.value()} GB", "run": " + ".join(self.formats()) or "no outputs"}
+        for i, s in enumerate(STEPS):
+            self.nav.item(i).setText(f"{i + 1}   {s[1]}\n      {subs[s[0]]}")
+
+    # ------------------------------------------------------------ page 1: data & outputs
+    def _page_data(self, title, sub):
+        p = self.page(title, sub); v = p.body
+        self.flow1 = FlowChart(); v.addWidget(self.flow1)
+        box, b = card("Experiment", H.CARDS["experiment"]); fl = FormLayout(); fl.setLabelAlignment(Qt.AlignLeft); b.addLayout(fl)
+        self.assay_g = QButtonGroup(self); ah = QHBoxLayout()
+        for val, lbl in (("bulk", "Bulk RNA-seq"), ("singlecell", "Single-cell"), ("spatial", "Spatial")):
+            rb = QRadioButton(lbl); rb.setProperty("val", val); self.assay_g.addButton(rb); ah.addWidget(rb); rb.setChecked(val == "singlecell")
+        ah.addStretch(1); fl.addRow("Experiment type", ah)
+        self.start_g = QButtonGroup(self); sh = QHBoxLayout()
+        for val, lbl in (("fastq", "FASTQ files"), ("processed", "Existing pipeline output")):
+            rb = QRadioButton(lbl); rb.setProperty("val", val); self.start_g.addButton(rb); sh.addWidget(rb); rb.setChecked(val == "fastq")
+        sh.addStretch(1); fl.addRow("Start from", sh)
+        self.backend = QComboBox(); self.source = QComboBox()
+        self.backend_lbl, self.source_lbl = QLabel("Quantification tool"), QLabel("Output type")
+        fl.addRow(self.backend_lbl, self.backend); fl.addRow(self.source_lbl, self.source)
+        self.exp_help = QLabel(""); self.exp_help.setObjectName("help"); self.exp_help.setWordWrap(True); self.exp_help.setTextFormat(Qt.RichText); scaled(self.exp_help, 1.12)
+        b.addWidget(self.exp_help)
+        self.assay_g.buttonClicked.connect(lambda *_: self.refresh_mode()); self.start_g.buttonClicked.connect(lambda *_: self.refresh_mode())
+        self.backend.currentIndexChanged.connect(lambda *_: (self.refresh_opts(), self.update_help())); self.source.currentIndexChanged.connect(lambda *_: (self.refresh_opts(), self.render_data(), self.update_help()))
+        for val, rbs in (("bulk", 0), ("singlecell", 1), ("spatial", 2)): self.assay_g.buttons()[rbs].setToolTip(H.ASSAY[val])
+        for i, val in enumerate(("fastq", "processed")): self.start_g.buttons()[i].setToolTip(H.START[val])
+        v.addWidget(box)
+        # your data
+        box, b = card("Your data"); self.in_desc = dim(""); b.addWidget(self.in_desc)
+        bh = QHBoxLayout(); c1 = QPushButton("Choose data folder…"); c1.setObjectName("primary"); c1.clicked.connect(lambda: self.choose_data(True))
+        c1.setToolTip("Pick one or more folders" + (" (Cmd-click to pick several)" if MAC else " (Ctrl-click to pick several)") + ". Click again any time to add more folders.")
+        self.clear_btn = QPushButton("Clear all"); self.clear_btn.clicked.connect(self.load_template)
+        for x in (c1, self.clear_btn): bh.addWidget(x)
+        bh.addStretch(1); b.addLayout(bh)
+        self.folder_list = QListWidget(); self.folder_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.folder_list.setObjectName('folders'); self.folder_list.setTextElideMode(Qt.ElideMiddle); self.folder_list.setIconSize(QSize(24, 24)); self.folder_list.setSpacing(2)
+        self.folder_list.customContextMenuRequested.connect(self._folder_menu); b.addWidget(self.folder_list)
+        self.folder_list.setToolTip("Tick a folder to use its samples, untick to leave them out.")
+        self.folder_list.itemChanged.connect(self._folder_toggled)
+        self.rm_folder = QPushButton("Remove selected folder"); self.rm_folder.clicked.connect(self._remove_sel_folder)
+        fh = QHBoxLayout(); fh.addWidget(self.rm_folder); fh.addStretch(1); b.addLayout(fh)
+        self.in_sum = QLabel(""); self.in_sum.setWordWrap(True); b.addWidget(self.in_sum)
+        self.in_note = QLabel(""); self.in_note.setObjectName("warn"); self.in_note.setWordWrap(True); b.addWidget(self.in_note)
+        sh2 = QHBoxLayout(); self.sel_all = QPushButton("Select all"); self.sel_none = QPushButton("Unselect all")
+        self.sel_all.clicked.connect(lambda: self.set_samples(True)); self.sel_none.clicked.connect(lambda: self.set_samples(False))
+        sh2.addWidget(self.sel_all); sh2.addWidget(self.sel_none); sh2.addStretch(1); b.addLayout(sh2)
+        self.sample_tree = QTreeWidget(); self.sample_tree.setHeaderLabels(["Sample", "Type", "Path"]); self.sample_tree.setRootIsDecorated(False)
+        self.sample_tree.setAlternatingRowColors(True); self.sample_tree.setMinimumHeight(200); self.sample_tree.setUniformRowHeights(True)
+        self.sample_tree.header().setSectionResizeMode(0, QHeaderView.ResizeToContents); self.sample_tree.header().setSectionResizeMode(1, QHeaderView.Fixed)
+        self.sample_tree.header().resizeSection(1, 74); self.sample_tree.header().setStretchLastSection(True)
+        self.sample_tree.itemChanged.connect(self._sample_toggled); b.addWidget(self.sample_tree)
+        # VDJ
+        self.vdj_box = QWidget(); vb = QVBoxLayout(self.vdj_box); vb.setContentsMargins(0, 10, 0, 0)
+        self.vdj_title = h2("VDJ folders (BCR / TCR)"); vb.addWidget(self.vdj_title)
+        vb.addWidget(dim("These are immune-receptor results, not samples, so they're kept out of the list above. Tick one to add its clonotypes "
+                         "(bcr_* / tcr_* columns) to the cells of the sample it belongs to."))
+        vh = QHBoxLayout(); a1 = QPushButton("Select all"); a2 = QPushButton("Unselect all")
+        a1.clicked.connect(lambda: self._vdj_all(True)); a2.clicked.connect(lambda: self._vdj_all(False)); vh.addWidget(a1); vh.addWidget(a2); vh.addStretch(1); vb.addLayout(vh)
+        self.vdj_tree = QTreeWidget(); self.vdj_tree.setHeaderLabels(["VDJ folder", "Chain", "Belongs to sample"]); self.vdj_tree.setRootIsDecorated(False)
+        self.vdj_tree.header().setSectionResizeMode(0, QHeaderView.Stretch); self.vdj_tree.setMinimumHeight(150)
+        self.vdj_tree.itemChanged.connect(self._vdj_toggled); vb.addWidget(self.vdj_tree)
+        b.addWidget(self.vdj_box)
+        v.addWidget(box)
+        # outputs
+        box, b = card("Project & outputs", H.CARDS["project"]); fl = FormLayout(); b.addLayout(fl)
+        self.name = QLineEdit("project"); fl.addRow("Project name", with_hint(self.name, "project_name"))
+        self.file_name = QLineEdit(); self.file_name.setPlaceholderText("same as project name")
+        self.fn_prev = QLabel(""); self.fn_prev.setObjectName("dim")
+        fw = QVBoxLayout(); fw.setSpacing(4); fw.addWidget(self.file_name); fw.addWidget(self.fn_prev); fl.addRow("File name", with_hint(fw, "file_name"))
+        w, self.outdir = path_row(folder=True, parent=self, caption="Output folder"); self.outdir.setText(str(Path.home() / "ursodata_out")); fl.addRow("Output folder", with_hint(w, "outdir"))
+        self.f_rds = QCheckBox("Seurat v5 (.rds), one counts layer per sample"); self.f_rds.setChecked(True)
+        self.f_h5ad = QCheckBox("AnnData (.h5ad): for Scanpy / scverse"); self.f_h5ad.setChecked(True)
+        fl.addRow("Outputs", self.f_rds); fl.addRow("", with_hint(self.f_h5ad, "formats"))
+        def _fn_prev(*_):
+            import re as _re
+            base = _re.sub(r"[^A-Za-z0-9_.-]", "_", self.file_name.text().strip()) or _re.sub(r"[^A-Za-z0-9_.-]", "_", self.name.text() or "project")
+            base = _re.sub(r"\.(rds|h5ad)$", "", base, flags=_re.I)
+            ex = [f"{base}.rds" for c in [self.f_rds] if c.isChecked()] + [f"{base}.h5ad" for c in [self.f_h5ad] if c.isChecked()]
+            self.fn_prev.setText("→  " + ",  ".join(ex) if ex else "no output selected")
+        for x in (self.name, self.file_name): x.textChanged.connect(_fn_prev)
+        for x in (self.f_rds, self.f_h5ad): x.toggled.connect(_fn_prev)
+        _fn_prev()
+        for c in (self.f_rds, self.f_h5ad): c.toggled.connect(lambda *_: self.update_nav())
+        v.addWidget(box)
+        self.nav_row(v, None, "refs")
+        return p
+
+    def assay(self): return self.assay_g.checkedButton().property("val")
+    def fq(self): return self.start_g.checkedButton().property("val") == "fastq"
+    def formats(self): return [x for x, c in (("rds", self.f_rds), ("h5ad", self.f_h5ad)) if c.isChecked()]
+
+    def refresh_mode(self):
+        a = self.assay()
+        if a == "spatial":
+            for b in self.start_g.buttons(): b.setChecked(b.property("val") == "processed")
+        for b in self.start_g.buttons():
+            if b.property("val") == "fastq": b.setEnabled(a != "spatial")
+        def fill(cb, items):
+            cur = cb.currentData(); cb.blockSignals(True); cb.clear()
+            for k, lbl in items: cb.addItem(lbl, k)
+            i = cb.findData(cur); cb.setCurrentIndex(i if i >= 0 else 0); cb.blockSignals(False)
+        fill(self.backend, BACKENDS[a]); fill(self.source, SOURCES[a])
+        nk = template_kind(a, self.fq())
+        if nk != self.kind: self.kind = nk; self.load_template()
+        self.refresh_opts(); self.render_data(); self.update_help()
+
+    def update_help(self):
+        if not hasattr(self, "exp_help"): return
+        a, fq = self.assay(), self.fq()
+        tool = H.tool_help(a, fq, (self.backend if fq else self.source).currentData() or "")
+        start = H.START["spatial" if a == "spatial" else ("fastq" if fq else "processed")]
+        rows = [("Experiment", H.ASSAY[a]), ("Start", start), ("Tool" if fq else "Output", tool)]
+        self.exp_help.setText("<table cellspacing='0' cellpadding='3'>" + "".join(
+            f"<tr><td style='color:{ACCENT};font-weight:600;padding-right:12px;white-space:nowrap' valign='top'>{k}</td><td>{v}</td></tr>" for k, v in rows if v) + "</table>")
+
+    # ---- your data logic
+    def pick_folders(self, start, title):
+        """One or more folders. macOS: the native Finder panel with Cmd-click multi-select. Elsewhere: Qt's folder dialog with multi-select."""
+        if MAC:
+            try:
+                lines = [f'set fs to (choose folder with prompt {json.dumps(title + " (Cmd-click to pick several)")} default location (POSIX file {json.dumps(start)}) with multiple selections allowed)',
+                         'set out to ""', 'repeat with f in fs', 'set out to out & (POSIX path of f) & linefeed', 'end repeat', 'return out']
+                args = ["osascript", "-e", "activate"]
+                for ln in lines: args += ["-e", ln]
+                r = subprocess.run(args, capture_output=True, text=True, timeout=1800)
+                self.raise_(); self.activateWindow()
+                if r.returncode == 0:
+                    return [x.strip().rstrip("/") or "/" for x in r.stdout.splitlines() if x.strip()]
+                if "-128" in r.stderr: return []  # Cancel
+                self.log(f"Finder folder window failed ({r.stderr.strip()}); using the built-in folder window instead.")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                self.log(f"Finder folder window failed ({e}); using the built-in folder window instead.")
+        dlg = QFileDialog(self, title, start); dlg.setFileMode(QFileDialog.Directory)
+        dlg.setOption(QFileDialog.ShowDirsOnly, True); dlg.setOption(QFileDialog.DontUseNativeDialog, True)
+        for v in dlg.findChildren(QAbstractItemView):
+            v.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        if not dlg.exec(): return []
+        return [str(Path(x)) for x in dlg.selectedFiles()]
+
+    _picking = False; _picked_at = 0.0
+
+    def choose_data(self, add=True):
+        # one folder window at a time; ignore a click that was queued while the window was open (it would open a second one)
+        if self._picking or time.time() - self._picked_at < 1.0: return
+        start = self.folders[-1] if self.folders else str(Path.home())
+        self._picking = True
+        for b in self.findChildren(QPushButton):
+            if b.text().startswith("Choose data folder"): b.setEnabled(False)
+        try:
+            ds = self.pick_folders(start, "Folders with your FASTQ files" if self.fq() else "Folders with your results (one sub-folder per sample)")
+        finally:
+            QApplication.processEvents(); self._picking = False; self._picked_at = time.time()
+            for b in self.findChildren(QPushButton):
+                if b.text().startswith("Choose data folder"): b.setEnabled(True); b.clearFocus()
+        if not ds: return
+        if self.stack.currentIndex() != 2: self.go("data")
+        errs = []
+        for i, d in enumerate(ds):
+            d = str(Path(d).expanduser()); more = (add or i > 0) and bool(self.folders)
+            if more and d in self.folders: errs.append(f"{short_path(d)} is already added."); continue
+            try: self.scan_into(d, more)
+            except Exception as e: errs.append(str(e))
+        if errs: self.in_note.setText("\n".join(errs))
+
+    def _folder_toggled(self, it):
+        if self._rendering: return
+        f = it.data(Qt.UserRole); on = it.checkState() != Qt.Unchecked; live = {skey(x) for x in self.model.rows}
+        self.rebuild_rows(lambda x: on if self.src_of.get(skey(x)) == f else skey(x) in live)
+
+    def scan_into(self, d, add):
+        d = str(Path(d).expanduser())
+        if add and d in self.folders: raise ValueError("That folder is already added.")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            df = M.scan_folder(self.kind, d)
+            rows = [{k: _clean(v) for k, v in r.items()} for r in df.to_dict("records")]
+            vdj = M.find_vdj(d, rows) if self.kind == "singlecell_processed" else []
+            types = [M.input_type(self.kind, r) for r in rows]
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not rows and not vdj:
+            raise ValueError(f"Nothing recognised in {d}. " + ("Pick a folder that contains FASTQ files." if self.fq() else "Pick a folder that contains one sub-folder per sample."))
+        spec = self.spec()
+        if not add or not self.folders:
+            self._reset_data(); cols = list(df.columns) or list(self.model.cols); sheet = []
+        else:
+            cols = list(self.model.cols); sheet = [dict(r) for r in self.model.rows]
+        have = {skey(r) for r in self.scanned}; ids = {r.get("sample_id") for r in sheet} | {r.get("sample_id") for r in self.scanned}
+        dup = ren = 0; fresh = []
+        for x, t in zip(rows, types):
+            row = {c: spec.get(c, {}).get("default", "") for c in cols}; row.update(x)
+            if skey(row) in have: dup += 1; continue
+            if row.get("sample_id") in ids:
+                k = 2
+                while f"{row['sample_id']}_{k}" in ids: k += 1
+                if "fastq_prefix" in cols and not row.get("fastq_prefix"): row["fastq_prefix"] = x.get("sample_id", "")
+                row["sample_id"] = f"{row['sample_id']}_{k}"; ren += 1
+            ids.add(row["sample_id"]); have.add(skey(row)); self.src_of[skey(row)] = d
+            if t: self.type_of[skey(row)] = t
+            fresh.append(row)
+        self.scanned += fresh; self.folders.append(d)
+        vp = {v["path"] for v in self.vdj}
+        for v in vdj:
+            if v["path"] not in vp: self.vdj.append(dict(name=v["name"], path=v["path"], chain=v["chain"], target=v.get("match_path") or "", on=False, src=d))
+        for v in self.vdj: v["target"] = self.vdj_match(v)
+        self.model.set_data(cols, sheet + fresh, spec)
+        note = "; ".join(x for x in (f"{ren} sample name{'s were' if ren > 1 else ' was'} already used, so _2, _3… was added (rename them in Sample info)" if ren else "",
+                                     f"{dup} already listed" if dup else "") if x)
+        self.in_note.setText(("Note: " + note + ".") if note else "")
+        self.render_data()
+
+    def _reset_data(self):
+        self.folders, self.scanned, self.src_of, self.type_of, self.vdj = [], [], {}, {}, []
+        if hasattr(self, "in_note"): self.in_note.setText("")
+
+    def _folder_menu(self, pos):
+        it = self.folder_list.itemAt(pos)
+        if it:
+            m = QMenu(self); m.addAction("Remove this folder and its samples", lambda: self.remove_folder(it.data(Qt.UserRole)))
+            m.addAction("Show in " + ("Finder" if MAC else "file manager"), lambda: reveal(it.data(Qt.UserRole))); m.exec(self.folder_list.mapToGlobal(pos))
+
+    def _remove_sel_folder(self):
+        it = self.folder_list.currentItem()
+        if it: self.remove_folder(it.data(Qt.UserRole))
+
+    def remove_folder(self, p):
+        gone = {skey(r) for r in self.scanned if self.src_of.get(skey(r)) == p}
+        self.vdj = [v for v in self.vdj if v["src"] != p]
+        self.scanned = [r for r in self.scanned if skey(r) not in gone]
+        rows = [r for r in self.model.rows if skey(r) not in gone]
+        self.folders.remove(p)
+        for k in gone: self.src_of.pop(k, None); self.type_of.pop(k, None)
+        for v in self.vdj:
+            if not any(r.get("path") == v["target"] for r in self.scanned):
+                v["target"] = self.vdj_match(dict(v, target=""))
+                if not v["target"]: v["on"] = False
+        if not self.folders: return self.load_template()
+        self.model.set_data(self.model.cols, rows); self.in_note.setText(""); self.vdj_apply()
+
+    def rebuild_rows(self, keep):
+        sk = {skey(r) for r in self.scanned}; cur = {skey(r): r for r in self.model.rows}
+        extra = [r for r in self.model.rows if skey(r) not in sk]
+        self.model.set_data(self.model.cols, [cur.get(skey(r), r) for r in self.scanned if keep(r)] + extra)
+        self.vdj_apply()
+
+    def set_samples(self, on): self.rebuild_rows(lambda x: on)
+
+    def _sample_toggled(self, it, col):
+        if col != 0 or self._rendering: return
+        r = it.data(0, Qt.UserRole); on = it.checkState(0) == Qt.Checked; live = {skey(x) for x in self.model.rows}
+        self.rebuild_rows(lambda x: on if skey(x) == skey(r) else skey(x) in live)
+
+    def vdj_match(self, v):
+        if v.get("target") and any(r.get("path") == v["target"] for r in self.scanned): return v["target"]
+        b = M._base_name(v["name"]).lower()
+        m = next((r for r in self.scanned if r.get("path") and M._base_name(Path(str(r["path"])).name).lower() == b), None)
+        return m["path"] if m else ""
+
+    def vdj_apply(self):
+        vp = {v["path"] for v in self.vdj}
+        for r in self.model.rows:
+            for c in ("vdj_bcr", "vdj_tcr"):
+                if c in r and r[c] in vp: r[c] = ""
+        for v in self.vdj:
+            if v["on"] and v["target"]:
+                r = next((x for x in self.model.rows if x.get("path") == v["target"]), None)
+                if r is not None: r["vdj_" + v["chain"].lower()] = v["path"]
+        self.model.set_data(self.model.cols, self.model.rows); self.render_data()
+
+    def _vdj_all(self, on):
+        for v in self.vdj: v["on"] = on and bool(v["target"])
+        self.vdj_apply()
+
+    def _vdj_toggled(self, it, col):
+        if col != 0 or self._rendering: return
+        v = it.data(0, Qt.UserRole); on = it.checkState(0) == Qt.Checked
+        if on and not v["target"]:
+            QMessageBox.information(self, "VDJ", "Choose the sample this VDJ folder belongs to first."); return self.render_data()
+        v["on"] = on; self.vdj_apply()
+
+    _rendering = False
+
+    def render_data(self):
+        if not hasattr(self, "sample_tree"): return
+        self._rendering = True
+        try:
+            src = self.source.currentData() or ""
+            more = " Samples spread over several folders? Pick several at once (" + ("Cmd" if MAC else "Ctrl") + "-click), or click Choose data folder… again to add more. Untick a folder to leave its samples out."
+            self.in_desc.setText(("Pick the folder with your FASTQ files. Files are grouped by sample name, one row per sample." if self.fq()
+                                  else f"Pick the folder that holds your results, one sub-folder per sample. Each sample's folder can be {SRC_HINT.get(src, 'the output folder.')}") + more)
+            self.folder_list.clear(); live0 = {skey(r) for r in self.model.rows}
+            for f in self.folders:
+                ss = [r for r in self.scanned if self.src_of.get(skey(r)) == f]; k = sum(1 for r in ss if skey(r) in live0)
+                it = QListWidgetItem(self.style().standardIcon(self.style().StandardPixmap.SP_DirIcon), f"{short_path(f)}    {k}/{len(ss)}" if ss else f"{short_path(f)}    VDJ")
+                it.setData(Qt.UserRole, f); it.setToolTip(f)
+                if ss:
+                    it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                    it.setCheckState(Qt.Unchecked if k == 0 else (Qt.Checked if k == len(ss) else Qt.PartiallyChecked))
+                    if k == 0: it.setForeground(self.palette().color(QPalette.PlaceholderText))
+                self.folder_list.addItem(it)
+            self.folder_list.setFixedHeight(min(6, max(1, len(self.folders))) * ((self.folder_list.sizeHintForRow(0) if self.folders else 24) + 4) + 12)
+            has = bool(self.folders)
+            for w in (self.folder_list, self.rm_folder, self.clear_btn): w.setVisible(has)
+            live = {skey(r) for r in self.model.rows}; n = len(self.scanned); on = sum(1 for r in self.scanned if skey(r) in live)
+            self.sample_tree.clear()
+            show = has and n > 0
+            for w in (self.sample_tree, self.sel_all, self.sel_none): w.setVisible(show)
+            if not show:
+                self.in_sum.setText("Only VDJ folders here. Add the gene-expression (GEX) folder too." if has and self.vdj else "No data chosen yet.")
+            else:
+                nf = len(self.folders)
+                self.in_sum.setText(f"<b>{on} of {n} sample{'s' if n > 1 else ''}</b> selected from {nf} folder{'s' if nf > 1 else ''}. Untick any you don't want; add details (condition, batch, …) in Sample info.")
+                pc = next((c for c in ("path", "fastq_dir", "fastq_1") if c in self.model.cols), None)
+                for r in self.scanned:
+                    it = QTreeWidgetItem([str(r.get("sample_id") or "(no id)"), "", ""])
+                    it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(0, Qt.Checked if skey(r) in live else Qt.Unchecked)
+                    it.setData(0, Qt.UserRole, r)
+                    val = str(r.get(pc, "")) if pc else ""; f0 = self.src_of.get(skey(r))
+                    if f0 and val.startswith(f0): val = (Path(f0).name + "/…" if nf > 1 else "…") + val[len(f0):]
+                    it.setText(2, val); it.setToolTip(2, str(r.get(pc, "")) if pc else "")
+                    self.sample_tree.addTopLevelItem(it)
+                    t = self.type_of.get(skey(r))
+                    if t: self.sample_tree.setItemWidget(it, 1, Badge(t))
+            # VDJ
+            self.vdj_box.setVisible(bool(self.vdj)); self.vdj_tree.clear()
+            if self.vdj:
+                samp = [r for r in self.scanned if r.get("path")]
+                self.vdj_title.setText(f"VDJ folders (BCR / TCR)  ·  {len(self.vdj)} found, {sum(v['on'] for v in self.vdj)} attached")
+                for v in self.vdj:
+                    it = QTreeWidgetItem([v["name"], "", ""]); it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                    it.setCheckState(0, Qt.Checked if v["on"] else Qt.Unchecked); it.setData(0, Qt.UserRole, v); self.vdj_tree.addTopLevelItem(it)
+                    self.vdj_tree.setItemWidget(it, 1, Badge(v["chain"]))
+                    cb = QComboBox(); cb.addItem("(choose sample)", "")
+                    for r in samp: cb.addItem(str(r.get("sample_id")), r["path"])
+                    i = cb.findData(v["target"]); cb.setCurrentIndex(i if i >= 0 else 0)
+                    cb.currentIndexChanged.connect(lambda _i, v=v, cb=cb: (v.__setitem__("target", cb.currentData()), v.__setitem__("on", bool(cb.currentData())), self.vdj_apply()))
+                    self.vdj_tree.setItemWidget(it, 2, cb)
+        finally:
+            self._rendering = False
+        self.update_nav()
+
+    # ------------------------------------------------------------ page 2: reference
+    def _page_refs(self, title, sub):
+        p = self.page(title, sub); v = p.body
+        box, b = card("Reference genome & annotation", "Tick one species, or two or more if one sample has cells from several species (xenograft / barnyard). "
+                      "Built-in genomes download on demand (FASTA + GTF); the GTF also supplies gene symbols, biotypes and mitochondrial / ribosomal flags.")
+        uh = QHBoxLayout(); uh.addWidget(QLabel("Using")); self.ref_using = h2("–"); uh.addWidget(self.ref_using); uh.addStretch(1); b.addLayout(uh)
+        hh = QHBoxLayout(); self.ref_hint = QLabel(""); self.ref_hint.setWordWrap(True); hh.addWidget(self.ref_hint, 1)
+        self.mix_btn = QPushButton("Build combined reference"); self.mix_btn.setObjectName("primary"); self.mix_btn.clicked.connect(self.build_mix); hh.addWidget(self.mix_btn)
+        b.addLayout(hh)
+        self.ref_tree = QTreeWidget(); self.ref_tree.setHeaderLabels(["Use", "Genome", "Release", "Status", ""]); self.ref_tree.setRootIsDecorated(False)
+        self.ref_tree.setMinimumHeight(190); self.ref_tree.header().setSectionResizeMode(1, QHeaderView.Stretch); self.ref_tree.setAlternatingRowColors(True)
+        self.ref_tree.itemChanged.connect(self._ref_toggled); b.addWidget(self.ref_tree)
+        bh = QHBoxLayout()
+        bh.addWidget(QLabel("Build index for the selected genome:")); self.idx_tool = QComboBox(); self.idx_tool.addItems(["star", "hisat2", "salmon", "kallisto", "kb", "simpleaf"])
+        bh.addWidget(self.idx_tool); x = QPushButton("Build"); x.clicked.connect(self.build_idx); bh.addWidget(x); bh.addStretch(1); b.addLayout(bh)
+        b.addWidget(dim("Download fetches the genome from Ensembl / GENCODE. Upload files installs it from a FASTA + GTF you already have."))
+        v.addWidget(box)
+        box, b = card("Add your own genome", H.CARDS["own_genome"] + " (.gz accepted; chromosome names must match between the two files.)")
+        fl = FormLayout(); b.addLayout(fl)
+        self.cr_name = QLineEdit(); self.cr_name.setPlaceholderText("e.g. pig_custom"); fl.addRow("Name", self.cr_name)
+        self.cr_species = QLineEdit("other"); fl.addRow("Species label", self.cr_species)
+        w, self.cr_fasta = path_row(".fa / .fa.gz", folder=False, parent=self, caption="Genome FASTA"); fl.addRow("Genome FASTA", w)
+        w, self.cr_gtf = path_row(".gtf / .gtf.gz", folder=False, parent=self, caption="Annotation GTF"); fl.addRow("Annotation GTF", w)
+        x = QPushButton("Register reference"); x.setObjectName("primary"); x.clicked.connect(self.add_ref); h = QHBoxLayout(); h.addWidget(x); h.addStretch(1); b.addLayout(h)
+        v.addWidget(box)
+        self.nav_row(v, "data", "samples")
+        return p
+
+    def reference(self):
+        if len(self.pick) == 1: return self.pick[0]
+        c = self.combo_of(self.pick); return c["name"] if c else ""
+
+    def combo_of(self, p):
+        return next((r for r in self.refs if r.get("combined") and len(r.get("parts") or []) == len(p) and all(x in r["parts"] for x in p)), None)
+
+    def refresh_refs(self, first=False):
+        self.refs = R.list_refs(); singles = [r for r in self.refs if not r.get("combined")]
+        if first and not self.pick:
+            r0 = next((r for r in singles if r["ready"]), None); self.pick = [r0["name"] if r0 else "human"]
+        sel = self.ref_tree.currentItem().data(1, Qt.UserRole) if self.ref_tree.currentItem() else None
+        self._rendering = True; self.ref_tree.clear()
+        for r in singles:
+            it = QTreeWidgetItem(["", r["label"], str(r["release"]), "✓ installed" if r["ready"] else "not downloaded"])
+            it.setToolTip(1, f"name: {r['name']}   species: {r['species']}")
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(0, Qt.Checked if r["name"] in self.pick else Qt.Unchecked)
+            it.setData(1, Qt.UserRole, r["name"]); it.setForeground(3, QColor("#3fb950" if r["ready"] else "#e2b34d"))
+            self.ref_tree.addTopLevelItem(it)
+            if not r["ready"]:
+                cell = QWidget(); ch = QHBoxLayout(cell); ch.setContentsMargins(4, 2, 4, 2); ch.setSpacing(6)
+                for lbl, fn in (("Download", self.fetch_ref), ("Upload files", self.upload_ref)):
+                    x = QPushButton(lbl); x.setCursor(Qt.PointingHandCursor); x.clicked.connect(lambda _=False, fn=fn, n=r["name"]: fn(n)); ch.addWidget(x)
+                ch.addStretch(1); self.ref_tree.setItemWidget(it, 4, cell); actw = max(locals().get("actw", 0), cell.sizeHint().width()); acth = cell.sizeHint().height()
+            if r["name"] == sel: self.ref_tree.setCurrentItem(it)
+        self._rendering = False
+        hd = self.ref_tree.header(); hd.setStretchLastSection(False); hd.setSectionResizeMode(1, QHeaderView.Stretch)
+        for c in (0, 2, 3): self.ref_tree.resizeColumnToContents(c)
+        self.ref_tree.setColumnWidth(4, locals().get("actw", 0) + 8)
+        n = self.ref_tree.topLevelItemCount()          # show every genome without an inner scrollbar
+        rh = self.ref_tree.sizeHintForRow(0) if n else 30
+        self.ref_tree.setFixedHeight(hd.sizeHint().height() + n * max(rh, locals().get("acth", 0) + 2, 30) + 12)
+        self.apply_pick()
+
+    def _ref_toggled(self, it, col):
+        if col != 0 or self._rendering: return
+        n = it.data(1, Qt.UserRole); singles = [r["name"] for r in self.refs if not r.get("combined")]
+        if it.checkState(0) == Qt.Checked: self.pick = [x for x in singles if x == n or x in self.pick]
+        elif len(self.pick) > 1: self.pick = [x for x in self.pick if x != n]
+        QTimer.singleShot(0, self.refresh_refs)
+
+    def apply_pick(self):
+        p = self.pick; self.ref_using.setText(" + ".join(p) or "–")
+        miss = [n for n in p if not next((r for r in self.refs if r["name"] == n), {}).get("ready")]
+        self.mix_btn.hide(); obj = ""
+        if len(p) == 1:
+            txt, obj = ("Not installed yet. Download it, or install it from your own files with Upload files, before running a FASTQ job.", "warn") if miss else ("✓  Installed and ready.", "ok")
+        else:
+            c = self.combo_of(p)
+            if c: txt, obj = f"✓  Combined reference {c['name']} is ready. Chromosomes and genes carry a species prefix; each cell gets a species label (or mixed for doublets) plus frac_<genome> columns.", "ok"
+            elif miss: txt, obj = f"Install {', '.join(miss)} first (Download or Upload files), then build the combined reference.", "warn"
+            else:
+                txt = f"These {len(p)} genomes need to be combined into one reference once (a few minutes; aligning to it needs more memory, about 64 GB for human + mouse with Cell Ranger)."
+                self.mix_btn.setText("Building…" if self.mix_busy else f"Build {' + '.join(p)}"); self.mix_btn.setEnabled(not self.mix_busy); self.mix_btn.show()
+        self.ref_hint.setText(txt); self.ref_hint.setObjectName(obj); self.ref_hint.style().unpolish(self.ref_hint); self.ref_hint.style().polish(self.ref_hint)
+        if hasattr(self, "threads"): self.update_nav()
+
+    def set_ref(self, name):
+        r = next((x for x in R.list_refs() if x["name"] == name), None)
+        self.pick = (list(r.get("parts") or []) if r and r.get("combined") else [name]); self.refresh_refs()
+
+    def _sel_ref(self):
+        it = self.ref_tree.currentItem()
+        if not it: QMessageBox.information(self, "Reference", "Select a genome in the table first."); return None
+        return it.data(1, Qt.UserRole)
+
+    def fetch_ref(self, n=None):
+        n = n or self._sel_ref()
+        if n: self.bg(f"Download {n}", lambda log: R.fetch(n, log=log), after=self.refresh_refs)
+
+    def upload_ref(self, n=None):
+        n = n or self._sel_ref()
+        if not n: return
+        r = next(x for x in self.refs if x["name"] == n)
+        if not r.get("builtin"):
+            return QMessageBox.information(self, "Upload files", "Upload files is for the built-in species. For your own genome use Add your own genome below.")
+        d = QDialog(self); d.setWindowTitle(f"Install {r['label']} from your files"); d.resize(640, 220); v = QVBoxLayout(d)
+        v.addWidget(dim("Use genome files you already have instead of downloading. They are installed as this built-in reference (.gz is fine)."))
+        fl = FormLayout(); v.addLayout(fl)
+        w1, fa = path_row(folder=False, parent=d, caption="Genome FASTA"); w2, gt = path_row(folder=False, parent=d, caption="Annotation GTF")
+        fl.addRow("Genome FASTA", w1); fl.addRow("Annotation GTF", w2)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel); bb.button(QDialogButtonBox.Ok).setText("Install"); v.addWidget(bb)
+        bb.accepted.connect(d.accept); bb.rejected.connect(d.reject)
+        if d.exec() != QDialog.Accepted: return
+        if not (fa.text() and gt.text()): return QMessageBox.warning(self, "Upload files", "Choose both a FASTA and a GTF file.")
+        f, g = fa.text(), gt.text()
+        self.bg(f"Install {n} from your files", lambda log: R.install_builtin(n, f, g, log=log), after=lambda: self.set_ref(n))
+
+    def build_idx(self):
+        n = self._sel_ref(); t = self.idx_tool.currentText(); th = self.threads.value()
+        if n: self.bg(f"Index {n} ({t})", lambda log: R.build_index(n, t, th, log=log))
+
+    def build_mix(self):
+        parts = list(self.pick); self.mix_busy = True; self.apply_pick()
+        def fn(log):
+            try: R.build_combined(parts, log=log)
+            finally: self.mix_busy = False
+        self.bg("Combine references " + " + ".join(parts), fn, after=self.refresh_refs)
+
+    def add_ref(self):
+        try: R.add_custom(self.cr_name.text().strip(), self.cr_fasta.text(), self.cr_gtf.text(), self.cr_species.text() or "other", log=self.log)
+        except Exception as e: return QMessageBox.warning(self, "Add reference", str(e))
+        self.set_ref(self.cr_name.text().strip()); self.status.showMessage("Reference registered", 5000)
+
+    # ------------------------------------------------------------ page 3: sample info
+    def _page_samples(self, title, sub):
+        w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 16); v.setSpacing(10)
+        v.addWidget(h1(title)); v.addWidget(dim(sub))
+        t = dim("Every column is copied to each cell's metadata, so you can colour and split by condition, batch, donor and so on later." + " Double-click a cell to edit, paste from Excel with Cmd/Ctrl+V, right-click for more (fill down, add / rename columns). Columns marked * are required; problems show in red and in the Problems panel.")
+        scaled(t, 0.9); v.addWidget(t)
+        tb = QHBoxLayout()
+        for lbl, fn in (("+ Row", lambda: self.model.add_row()), ("+ Column", lambda: self.sheet.add_column()),
+                        ("Delete rows", lambda: self.model.remove_rows([i.row() for i in self.sheet.selectedIndexes()])),
+                        ("Fill from folder…", lambda: self.choose_data(False)), ("Reset", self.load_template), ("Import…", self.import_sheet)):
+            b = QPushButton(lbl); b.clicked.connect(fn); tb.addWidget(b)
+        ex = QPushButton("Export ▾"); m = QMenu(ex)
+        for e, lbl in (("csv", "CSV"), ("tsv", "TSV"), ("xlsx", "Excel (.xlsx)")): m.addAction(lbl, lambda e=e: self.export_sheet(e))
+        ex.setMenu(m); tb.addWidget(ex); tb.addStretch(1); v.addLayout(tb)
+        self.sheet = SheetView(self.model); v.addWidget(self.sheet, 1)
+        ft = QHBoxLayout(); ft.addWidget(dim("Double-click or type to edit · ⌘/Ctrl+V pastes a block from Excel · ⌘/Ctrl+D fills down · right-click for more", False)); ft.addStretch(1)
+        b = QPushButton("←  Reference genome"); b.clicked.connect(lambda: self.go("refs")); ft.addWidget(b)
+        b = QPushButton("Next: Options  →"); b.setObjectName("primary"); b.clicked.connect(lambda: self.go("options")); ft.addWidget(b)
+        v.addLayout(ft)
+        return w
+
+    def spec(self): return {c["name"]: c for c in M.TEMPLATES[self.kind]}
+
+    def load_template(self):
+        self._reset_data(); df = M.blank(self.kind, 4)
+        self.model.set_data(list(df.columns), df.to_dict("records"), self.spec()); self.render_data()
+
+    def validate_soon(self): self.vtimer.start()
+
+    def validate(self):
+        iss = M.validate(pd.DataFrame(self.model.rows, columns=self.model.cols), self.kind) if self.model.rows else []
+        self.issues = iss; self.model.mark(iss); self.problems.clear()
+        for x in iss:
+            it = QListWidgetItem(f"{'⛔' if x['level'] == 'error' else '⚠'}  row {x['row'] + 1 if x['row'] is not None else '-'} · {x['column']}: {x['message']}")
+            it.setForeground(QColor("#f0716b" if x["level"] == "error" else "#e2b34d")); self.problems.addItem(it)
+        if not iss: self.problems.addItem("✓  No problems in the sample sheet.")
+        self.tabs.setTabText(1, f"Problems ({len(iss)})" if iss else "Problems"); self.update_nav()
+
+    def import_sheet(self):
+        p, _ = QFileDialog.getOpenFileName(self, "Import sample sheet", str(Path.home()), "Sheets (*.csv *.tsv *.txt *.xlsx);;All files (*)")
+        if not p: return
+        try: df = M.read_sheet(p)
+        except Exception as e: return QMessageBox.warning(self, "Import", str(e))
+        self.model.set_data(list(df.columns), [{k: _clean(v) for k, v in r.items()} for r in df.to_dict("records")], self.spec()); self.go("samples")
+
+    def export_sheet(self, ext):
+        p, _ = QFileDialog.getSaveFileName(self, "Export sample sheet", str(Path.home() / f"sample_metadata.{ext}"))
+        if p: M.write_sheet(pd.DataFrame(self.model.rows, columns=self.model.cols), p); self.status.showMessage(f"Saved {p}", 5000)
+
+    # ------------------------------------------------------------ page 4: options
+    def _page_options(self, title, sub):
+        p = self.page(title, sub); v = p.body
+        box, b = card("Quantification", H.CARDS["quant"]); self.qform = fl = FormLayout(); b.addLayout(fl); self.opt_rows = {}
+        def row(key, label, w, hint=None):
+            box = with_hint(w, hint) if hint else w
+            fl.addRow(label, box); self.opt_rows[key] = box; return w
+        self.include_unspliced = row("unspl", "Velocity layers", QCheckBox("Include spliced, unspliced and ambiguous layers"), "include_unspliced"); self.include_unspliced.setChecked(True)
+        self.unspl_note = QLabel("⚠  " + 'Velocity layers (spliced / unspliced) are not available when you start from existing pipeline output such as Cell Ranger: those files only hold total counts. To get them, choose <b>Start from: FASTQ files</b> and quantify with STARsolo, Kallisto | bustools (nac or lamanno) or Alevin-fry. If your output already contains them (STARsolo with a Velocyto folder, kb nac / lamanno output), they are kept automatically.'); self.unspl_note.setWordWrap(True); self.unspl_note.setTextFormat(Qt.RichText)
+        self.unspl_note.setObjectName("help"); self.unspl_note.setStyleSheet(f"QLabel#help {{ border-left: 3px solid #e2b34d; }}"); row("unsplnote", "Velocity layers", self.unspl_note)
+        self.kb_workflow = row("kb", "Kallisto workflow", QComboBox(), "kb_workflow"); self.kb_workflow.addItems(["nac", "lamanno", "standard"])
+        self.kb_filter = row("kbf", "bustools filtering", QCheckBox("Remove empty droplets"), "kb_filter"); self.kb_filter.setChecked(True)
+        self.alevin_resolution = row("af1", "Alevin-fry resolution", QComboBox(), "alevin_resolution"); self.alevin_resolution.addItems(["cr-like", "cr-like-em", "parsimony", "trivial"])
+        self.alevin_cells = row("af2", "Alevin-fry cell calling", QComboBox(), "alevin_cells"); self.alevin_cells.addItems(["unfiltered-pl", "knee", "expect-cells", "forced-cells"])
+        self.star_bam = row("star1", "STARsolo BAM", QCheckBox("Write sorted BAM (slower, larger)"), "star_bam")
+        w, self.whitelist_dir = path_row("folder with e.g. 3M-february-2018.txt.gz", True, self); row("star2", "Barcode whitelist folder", w, "whitelist_dir")
+        self.expect_cells = row("exp", "Expected cells", QSpinBox(), "expect_cells"); self.expect_cells.setRange(0, 1_000_000); self.expect_cells.setSpecialValueText("automatic")
+        self.matrix = row("matrix", "Matrix to load", QComboBox(), "matrix"); self.matrix.addItem("filtered (cells called by the pipeline)", "filtered"); self.matrix.addItem("raw (all barcodes)", "raw")
+        self.hd_bin = row("hd", "Visium HD bin", QComboBox(), "hd_bin")
+        for val, lbl in (("0", "standard Visium"), ("2", "2 µm"), ("8", "8 µm"), ("16", "16 µm")): self.hd_bin.addItem(lbl, val)
+        self.bulk_strand = row("strand", "Bulk strandedness", QComboBox(), "bulk_strand"); self.bulk_strand.addItems(["unstranded", "forward", "reverse"])
+        self.fastqc = row("fq", "Quality reports", QCheckBox("FastQC + MultiQC"), "fastqc"); self.fastqc.setChecked(True)
+        v.addWidget(box)
+        box, b = card("Objects & annotation", H.CARDS["objects"]); fl = FormLayout(); b.addLayout(fl)
+        self.split_layers = QCheckBox("Split layers per sample (counts.<sample>, …)"); self.split_layers.setChecked(True); fl.addRow("Seurat layers", with_hint(self.split_layers, "split_layers"))
+        self.normalize = QCheckBox("Add normalized data layers"); self.normalize.setChecked(True); fl.addRow("", with_hint(self.normalize, "normalize"))
+        def _seurat_opts(*_):
+            on = self.f_rds.isChecked()
+            for x in (self.split_layers, self.normalize):
+                x.setEnabled(on); x.setToolTip("" if on else "Only for the Seurat .rds output: tick Seurat v5 (.rds) under Project & outputs to use it.")
+        self.f_rds.toggled.connect(_seurat_opts); _seurat_opts()
+        self.annotate_genes = QCheckBox("Annotate genes from the GTF"); self.annotate_genes.setToolTip("Gene symbols, biotype, MT / ribosomal flags, percent.mt"); self.annotate_genes.setChecked(True); fl.addRow("Annotation", with_hint(self.annotate_genes, "annotate_genes"))
+        gn = QHBoxLayout(); self.gn_sym = QCheckBox("Gene symbol"); self.gn_ens = QCheckBox("Ensembl ID"); self.gn_oth = QCheckBox("Other GTF IDs:")
+        self.gn_sym.setChecked(True); self.gn_ens.setChecked(True)
+        self.gene_attr = QLineEdit(); self.gene_attr.setPlaceholderText("e.g. entrez_id, gene_type"); self.gene_attr.setEnabled(False)
+        gv = QVBoxLayout(); gv.setSpacing(8); gn.setSpacing(24); gn.addWidget(self.gn_sym); gn.addWidget(self.gn_ens); gn.addStretch(1); gv.addLayout(gn)
+        g2 = QHBoxLayout(); g2.addWidget(self.gn_oth); g2.addWidget(self.gene_attr, 1); gv.addLayout(g2); fl.addRow("Gene IDs", with_hint(gv, "gene_names"))
+        rh_ = QHBoxLayout(); self.gene_rows = QComboBox(); self.gene_rows.setMinimumWidth(220); rh_.addWidget(self.gene_rows); rh_.addStretch(1); fl.addRow("Row names", rh_)
+        for x in (self.gn_sym, self.gn_ens, self.gn_oth): x.toggled.connect(lambda *_: self._gene_opts())
+        self.gene_attr.editingFinished.connect(self._gene_opts); self._gene_opts()
+        w, self.celltype_reference = path_row(".h5ad, optional", False, self); fl.addRow("Cell-type reference", with_hint(w, "celltype_reference"))
+        self.celltype_label_key = QLineEdit("cell_type"); fl.addRow("Label column", with_hint(self.celltype_label_key, "celltype_label_key"))
+        w, self.celltype_markers = path_row(".json, optional", False, self); fl.addRow("Marker genes", with_hint(w, "celltype_markers"))
+        w, self.cell_metadata = path_row(".csv / .tsv, first column = barcode", False, self); fl.addRow("Per-cell metadata", with_hint(w, "cell_metadata"))
+        v.addWidget(box)
+        box, b = card("Compute", H.CARDS["compute"]); fl = FormLayout(); b.addLayout(fl)
+        self.threads = QSpinBox(); self.threads.setRange(1, 256); self.threads.setValue(max(1, (os.cpu_count() or 4) - 1)); fl.addRow("Threads", with_hint(self.threads, "threads"))
+        self.mem = QSpinBox(); self.mem.setRange(4, 2048); self.mem.setValue(32); self.mem.setSuffix(" GB"); fl.addRow("Memory", with_hint(self.mem, "mem"))
+        for s in (self.threads, self.mem): s.valueChanged.connect(lambda *_: self.update_nav())
+        v.addWidget(box)
+        self.nav_row(v, "samples", "run")
+        return p
+
+    def refresh_opts(self):
+        if not hasattr(self, "opt_rows"): return
+        a, fq, b = self.assay(), self.fq(), self.backend.currentData()
+        sc = a == "singlecell"
+        vis = {"unspl": sc and fq, "unsplnote": sc and not fq, "kb": sc and fq and b == "kallisto", "kbf": sc and fq and b == "kallisto", "af1": sc and fq and b == "alevin", "af2": sc and fq and b == "alevin",
+               "star1": sc and fq and b == "starsolo", "star2": sc and fq and b == "starsolo", "exp": fq and b == "alevin", "matrix": not fq,
+               "hd": a == "spatial", "strand": a == "bulk", "fq": fq}
+        for k, w in self.opt_rows.items():
+            self.qform.setRowVisible(w, vis.get(k, True))
+        self.backend_lbl.setVisible(fq); self.backend.setVisible(fq); self.source_lbl.setVisible(not fq); self.source.setVisible(not fq)
+        self.update_nav() if hasattr(self, "threads") else None
+
+    # ------------------------------------------------------------ page 5: run
+    def _page_run(self, title, sub):
+        p = self.page(title, sub); v = p.body
+        self.flow5 = FlowChart(); v.addWidget(self.flow5)
+        box, b = card("Summary", H.CARDS["summary"]); self.summary = QLabel(""); self.summary.setTextFormat(Qt.RichText); self.summary.setWordWrap(True); b.addWidget(self.summary)
+        self.summary_w = QLabel(""); self.summary_w.setObjectName("warn"); self.summary_w.setWordWrap(True); b.addWidget(self.summary_w)
+        bh = QHBoxLayout(); self.run_btn = QPushButton("▶  Run"); self.run_btn.setObjectName("primary"); self.run_btn.setMinimumHeight(34)
+        self.run_btn.clicked.connect(lambda: self.run_job(False)); bh.addWidget(self.run_btn)
+        x = QPushButton("Preview commands (dry run)"); x.clicked.connect(lambda: self.run_job(True)); bh.addWidget(x)
+        x = QPushButton("Open output folder"); x.clicked.connect(lambda: reveal(self.outdir.text(), folder=True)); bh.addWidget(x); bh.addStretch(1); b.addLayout(bh)
+        v.addWidget(box)
+        box, b = card("Results", H.CARDS["results"]); self.res = QLabel("Nothing run yet. Progress shows in the Output panel below."); self.res.setWordWrap(True)
+        self.res.setTextFormat(Qt.RichText); self.res.setOpenExternalLinks(False); self.res.linkActivated.connect(lambda u: reveal(u))
+        from PySide6.QtWidgets import QProgressBar
+        self.run_step = QLabel(""); scaled(self.run_step, 1.1, True); self.run_step.setVisible(False)
+        self.run_bar = QProgressBar(); self.run_bar.setRange(0, 1000); self.run_bar.setTextVisible(False); self.run_bar.setVisible(False)
+        b.addWidget(self.run_step); b.addWidget(self.run_bar)
+        b.addWidget(self.res); v.addWidget(box)
+        self.nav_row(v, "options", None)
+        return p
+
+    def build_job(self, dry=False) -> Job:
+        a, fq = self.assay(), self.fq()
+        return Job(name=self.name.text() or "project", file_name=self.file_name.text().strip(), outdir=self.outdir.text(), assay=a, source="fastq" if fq else self.source.currentData(),
+                   backend=self.backend.currentData() if fq else (self.source.currentData() if a == "bulk" else "cellranger"),
+                   samples=[dict(r) for r in self.model.rows], reference=self.reference(), threads=self.threads.value(), mem_gb=self.mem.value(), dry_run=dry,
+                   fastqc=self.fastqc.isChecked(), matrix=self.matrix.currentData(), hd_bin=int(self.hd_bin.currentData()),
+                   include_unspliced=self.include_unspliced.isChecked() if self.fq() else True, kb_workflow=self.kb_workflow.currentText(), kb_filter=self.kb_filter.isChecked(),
+                   alevin_resolution=self.alevin_resolution.currentText(), alevin_cells=self.alevin_cells.currentText(), expect_cells=self.expect_cells.value(),
+                   whitelist_dir=self.whitelist_dir.text(), star_bam=self.star_bam.isChecked(), bulk_strand=self.bulk_strand.currentText(), formats=self.formats(),
+                   split_layers=self.split_layers.isChecked(), normalize=self.normalize.isChecked(), annotate_genes=self.annotate_genes.isChecked(), gene_names=self._gene_names(), celltype_reference=self.celltype_reference.text(),
+                   celltype_label_key=self.celltype_label_key.text(), celltype_markers=self.celltype_markers.text(), cell_metadata=self.cell_metadata.text())
+
+    def apply_job(self, j: Job):
+        for b in self.assay_g.buttons(): b.setChecked(b.property("val") == j.assay)
+        for b in self.start_g.buttons(): b.setChecked(b.property("val") == ("fastq" if j.source == "fastq" else "processed"))
+        self.refresh_mode()
+        setc = lambda cb, val: cb.setCurrentIndex(max(0, cb.findData(val) if cb.findData(val) >= 0 else cb.findText(str(val))))
+        if j.source != "fastq": setc(self.source, j.source)
+        else: setc(self.backend, j.backend)
+        self.name.setText(j.name); self.file_name.setText(getattr(j, "file_name", "")); self.outdir.setText(j.outdir); self.f_rds.setChecked("rds" in j.formats); self.f_h5ad.setChecked("h5ad" in j.formats)
+        self.threads.setValue(j.threads); self.mem.setValue(j.mem_gb); self.fastqc.setChecked(j.fastqc); setc(self.matrix, j.matrix); setc(self.hd_bin, str(j.hd_bin))
+        self.include_unspliced.setChecked(j.include_unspliced); setc(self.kb_workflow, j.kb_workflow); self.kb_filter.setChecked(j.kb_filter)
+        setc(self.alevin_resolution, j.alevin_resolution); setc(self.alevin_cells, j.alevin_cells); self.expect_cells.setValue(j.expect_cells)
+        self.whitelist_dir.setText(j.whitelist_dir); self.star_bam.setChecked(j.star_bam); setc(self.bulk_strand, j.bulk_strand)
+        self.split_layers.setChecked(j.split_layers); self.normalize.setChecked(j.normalize)
+        gl = [x.strip() for x in (j.gene_names or "symbol").split(",") if x.strip()]; oth = [x for x in gl if x not in ("symbol", "ensembl")]
+        self.gn_sym.setChecked("symbol" in gl or len(gl) == 1); self.gn_ens.setChecked("ensembl" in gl); self.gn_oth.setChecked(bool(oth)); self.gene_attr.setText(", ".join(oth))
+        self._gene_opts(); self.gene_rows.setCurrentIndex(max(0, self.gene_rows.findData(gl[0] if gl else "symbol")))
+        self.annotate_genes.setChecked(j.annotate_genes); self.celltype_reference.setText(j.celltype_reference); self.celltype_label_key.setText(j.celltype_label_key)
+        self.celltype_markers.setText(j.celltype_markers); self.cell_metadata.setText(j.cell_metadata)
+        if j.reference: self.set_ref(j.reference)
+        if j.samples: self.model.set_data(list(pd.DataFrame(j.samples).columns), j.samples, self.spec())
+
+    def open_job(self):
+        p, _ = QFileDialog.getOpenFileName(self, "Open job", str(Path.home()), "Job files (*.json *.yaml *.yml)")
+        if p:
+            try: self.apply_job(Job.load(p))
+            except Exception as e: QMessageBox.warning(self, "Open job", str(e))
+
+    def save_job(self):
+        p, _ = QFileDialog.getSaveFileName(self, "Save job", str(Path.home() / "job.json"), "Job (*.json)")
+        if p: self.build_job().save(p); self.status.showMessage(f"Saved {p}", 5000)
+
+    def update_summary(self):
+        j = self.build_job(); n = sum(1 for x in self.issues if x["level"] == "error")
+        src = f"FASTQ via {j.backend}" if j.source == "fastq" else f"{j.source} output"
+        self.summary.setText(f"<table cellspacing=6><tr><td><b>Data</b></td><td>{j.assay} · {src}</td></tr>"
+                             f"<tr><td><b>Reference</b></td><td>{j.reference or ' + '.join(self.pick) + ' (not built yet)'}</td></tr>"
+                             f"<tr><td><b>Samples</b></td><td>{len(j.samples)}</td></tr>"
+                             f"<tr><td><b>Outputs</b></td><td>{' + '.join('.' + f for f in j.formats) or 'none'} → {j.outdir}</td></tr>" + "</table>")
+        w = []
+        if n: w.append(f"⚠  {n} error(s) in the sample sheet (see Problems)")
+        if not j.reference and len(self.pick) > 1: w.append("⚠  Build the combined reference first (Reference genome step)")
+        if "rds" in j.formats and not self.seurat: w.append("⚠  Seurat v5 not detected: the .rds step will be skipped and staged files kept")
+        self.summary_w.setText("\n".join(w)); self.summary_w.setVisible(bool(w))
+
+    def _gene_ids(self):
+        out = (["symbol"] if self.gn_sym.isChecked() else []) + (["ensembl"] if self.gn_ens.isChecked() else [])
+        if self.gn_oth.isChecked(): out += [x.strip() for x in self.gene_attr.text().replace(";", ",").split(",") if x.strip()]
+        return list(dict.fromkeys(out)) or ["symbol"]
+
+    def _gene_opts(self):
+        self.gene_attr.setEnabled(self.gn_oth.isChecked()); cur = self.gene_rows.currentData()
+        self.gene_rows.blockSignals(True); self.gene_rows.clear()
+        for k in self._gene_ids(): self.gene_rows.addItem({"symbol": "Gene symbol", "ensembl": "Ensembl ID"}.get(k, k), k)
+        i = self.gene_rows.findData(cur); self.gene_rows.setCurrentIndex(i if i >= 0 else 0); self.gene_rows.blockSignals(False)
+
+    def _gene_names(self):
+        ids = self._gene_ids(); r = self.gene_rows.currentData() or ids[0]
+        return ",".join([r] + [k for k in ids if k != r])
+
+    def run_job(self, dry=False):
+        if self.job_rec and self.job_rec.status == "running": return QMessageBox.information(self, "Run", "A job is already running.")
+        j = self.build_job(dry)
+        if not j.formats: return QMessageBox.warning(self, "Run", "Select at least one output (.rds / .h5ad).")
+        if not j.reference and len(self.pick) > 1:
+            self.go("refs"); return QMessageBox.warning(self, "Run", "Build the combined reference first: click Build in the Reference genome step.")
+        self.go("run"); self.dock.show(); self.tabs.setCurrentIndex(0); self.out.clear(); self.res.setText("Running…")
+        for b in (self.run_btn, self.run_side): b.setEnabled(False)
+        self.job_rec = J.start(j); self.seen = 0; self.t0 = time.time(); self.run_prog = (0, 1, "Starting", 0.0)
+        self.run_bar.setValue(0); self.run_bar.setVisible(True); self.run_step.setVisible(True); self._run_bar_style(None)
+        self._busy_start("Run")
+        def _show():
+            sa = self.run_bar.parent()
+            while sa is not None and not hasattr(sa, "ensureWidgetVisible"): sa = sa.parent()
+            if sa is not None: sa.ensureWidgetVisible(self.res, 0, 40)
+        QTimer.singleShot(150, _show)
+        self.poll_t = QTimer(self, interval=400); self.poll_t.timeout.connect(self.poll); self.poll_t.start()
+
+    def poll(self):
+        r = self.job_rec.summary(self.seen); self.seen = r["n"]
+        import re as _re
+        for l in r["log"]:
+            self.log(l)
+            m = _re.match(r"▶ Step (\d+)/(\d+): (.*)", str(l))
+            if m: self.run_prog = (int(m[1]), int(m[2]), m[3], 0.0)
+            m = _re.search(r"\[(\d+)/(\d+)\]", str(l))
+            if m and self.run_prog[0]: self.run_prog = (*self.run_prog[:3], (int(m[1]) - 1) / max(1, int(m[2])))
+        k, n, name, frac = self.run_prog; e = int(time.time() - self.t0)
+        self.run_bar.setValue(int(1000 * ((k - 1 + frac) / n if k else 0.02)))
+        self.run_step.setText(f"Step {k} of {n}:  {name}    ·    {e // 60}:{e % 60:02d}" if k else f"Starting…    ·    {e // 60}:{e % 60:02d}")
+        self.status.showMessage(f"Running… {e // 60}:{e % 60:02d}")
+        if r["status"] in ("done", "failed"):
+            self.poll_t.stop()
+            if hasattr(self, "busy_t0"): self.busy_t0.pop("Run", None); self._busy_tick()
+            ok = r["status"] == "done"
+            self.run_bar.setValue(1000 if ok else self.run_bar.value()); self._run_bar_style(ok)
+            self.run_step.setText(("✓ Finished" if ok else "✗ Failed") + f"  in {e // 60}:{e % 60:02d}")
+            for b in (self.run_btn, self.run_side): b.setEnabled(True)
+            if r["status"] == "done":
+                out = "".join(f"<p>✓ <b>.{k}</b>: <a href='{v}'>{v}</a></p>" for k, v in r["outputs"].items()) or "<p>✓ Finished (dry run: see the Output panel).</p>"
+                out += "".join(f"<p style='color:#e2b34d'>⚠ {w}</p>" for w in r["warnings"])
+                self.res.setText(out); self.status.showMessage("Finished", 8000); notify("ursoDATA", "Job finished")
+            else:
+                self.res.setText(f"<p style='color:#f0716b'>✗ {r['error']}</p>"); self.status.showMessage("Failed", 8000)
+
+    def _run_bar_style(self, ok):
+        c = ACCENT if ok is None else ("#3fb950" if ok else "#f0716b"); h = max(18, int(QApplication.font().pointSizeF() * 1.2))
+        self.run_bar.setFixedHeight(h)
+        self.run_bar.setStyleSheet(f"QProgressBar {{ border: 1px solid palette(mid); border-radius: {h // 2}px; background: palette(base); }}"
+                                   f" QProgressBar::chunk {{ background: {c}; border-radius: {h // 2 - 1}px; }}")
+
+    # ------------------------------------------------------------ background tasks / tools
+    def log(self, m):
+        self.out.appendPlainText(str(m))
+
+    def bg(self, title, fn, after=None):
+        self.dock.show(); self.tabs.setCurrentIndex(0); self.log(f"▸ {title}"); self.status.showMessage(f"{title}…")
+        self.tasks[title] = after; self._busy_start(title)
+        def t():
+            try: fn(lambda m: self.bridge.line.emit(str(m))); self.bridge.done.emit(title, True, "")
+            except BaseException as e: self.bridge.done.emit(title, False, str(e))
+        threading.Thread(target=t, daemon=True).start()
+
+    def _busy_start(self, title):
+        """Moving progress bar + elapsed time in the status bar while a background task runs."""
+        if not hasattr(self, "busy_bar"):
+            from PySide6.QtWidgets import QProgressBar
+            self.busy_lbl = QLabel(""); self.busy_bar = QProgressBar(); self.busy_bar.setRange(0, 0); self.busy_bar.setTextVisible(False)
+            self.busy_bar.setFixedWidth(260); self.busy_bar.setFixedHeight(14)
+            self.busy_bar.setStyleSheet(f"QProgressBar {{ border: 1px solid palette(mid); border-radius: 7px; background: palette(base); }} QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}")
+            self.status.addPermanentWidget(self.busy_lbl); self.status.addPermanentWidget(self.busy_bar)
+            self.busy_timer = QTimer(self); self.busy_timer.timeout.connect(self._busy_tick); self.busy_t0 = {}
+        self.busy_t0[title] = time.time(); self._busy_tick(); self.busy_lbl.show(); self.busy_bar.show(); self.busy_timer.start(1000)
+
+    def _busy_tick(self):
+        if not self.busy_t0:
+            self.busy_timer.stop(); self.busy_lbl.hide(); self.busy_bar.hide(); return
+        title, t0 = next(iter(self.busy_t0.items())); e = int(time.time() - t0)
+        more = f" (+{len(self.busy_t0) - 1} more)" if len(self.busy_t0) > 1 else ""
+        self.busy_lbl.setText(f"{title}{more}  ·  {e // 60}:{e % 60:02d}")
+
+    def _task_done(self, title, ok, err):
+        if hasattr(self, "busy_t0"): self.busy_t0.pop(title, None); self._busy_tick()
+        self.log(f"✓ done: {title}" if ok else f"✗ {title}: {err}"); self.status.showMessage(("✓ " if ok else "✗ ") + title, 8000)
+        after = self.tasks.pop(title, None)
+        if after: after()
+        if not ok: QMessageBox.warning(self, title, err)
+
+    def _check_seurat(self):
+        self.seurat = r_has_seurat(); QTimer.singleShot(0, self.refresh_tools)
+
+    def _missing(self):
+        info = install_info(); return [k for k in self._shown_tools() if not self._have(k) and k in info.get("packages", {})]
+
+    def _shown_tools(self): return ["STAR", "kb", "salmon", "simpleaf", "fastqc", "Rscript", "Seurat"]
+
+    def _have(self, k): return self.seurat if k == "Seurat" else bool(self.tools.get(k))
+
+    def refresh_tools(self):
+        while self.tool_box.count():
+            it = self.tool_box.takeAt(0); w = it.widget() or (it.layout() and None)
+            if it.widget(): it.widget().deleteLater()
+        info = install_info()
+        for k in self._shown_tools():
+            w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(2, 0, 0, 0); w.setProperty("toolrow", True)
+            w.setFixedHeight(int(QApplication.font().pointSizeF() * 2.2))      # same height with or without an Install button
+            dot = QLabel("●"); dot.setStyleSheet(f"color:{'#3fb950' if self._have(k) else '#f0716b'}"); scaled(dot, 0.7); h.addWidget(dot)
+            h.addWidget(QLabel({"Seurat": "Seurat v5 (R)"}.get(k, k)), 1)
+            w.setToolTip(TOOLS.get(k, ""))
+            if not self._have(k) and info["available"] and k in info["packages"]:
+                busy = any(k in t for t in getattr(self, "busy_t0", {}))
+                b = QPushButton("Installing…" if busy else "Install"); b.setObjectName("small"); b.setEnabled(not busy)
+                b.clicked.connect(lambda _=False, k=k: self.install([k])); h.addWidget(b)
+            self.tool_box.addWidget(w)
+        miss = self._missing(); self.inst_all.setVisible(info["available"] and len(miss) > 1)
+        self.inst_why.setText(info["reason"] if not info["available"] and any(not self._have(k) for k in self._shown_tools()) else "")
+        self.inst_why.setVisible(bool(self.inst_why.text()))
+
+    def install(self, names):
+        if not names: return
+        def after():
+            self.tools = detect_tools()
+            if "Seurat" in names or "Rscript" in names: threading.Thread(target=self._check_seurat, daemon=True).start()
+            self.refresh_tools()
+        self.bg("Install " + ", ".join(names), lambda log: install_tools(names, log=log), after=after)
+        self.refresh_tools()
+
+    def open_web(self):
+        from ..web.server import create_app
+        from werkzeug.serving import make_server
+        if not hasattr(self, "_web"):
+            import socket
+            with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+            self._web = make_server("127.0.0.1", port, create_app(None), threaded=True); threading.Thread(target=self._web.serve_forever, daemon=True).start()
+        QDesktopServices.openUrl(QUrl(f"http://127.0.0.1:{self._web.server_port}/"))
+
+    def about(self):
+        from .. import __version__ as v
+        QMessageBox.about(self, "About ursoDATA", f"<b>ursoDATA</b> {v}<br>FASTQ / pipeline output → Seurat v5 .rds + AnnData .h5ad<br><br>© 2026 Ursus (@ursomics)")
+
+
+def reveal(path, folder=False):
+    p = Path(path).expanduser()
+    if folder: p.mkdir(parents=True, exist_ok=True)
+    if MAC: subprocess.Popen(["open", str(p)] if folder or p.is_dir() else ["open", "-R", str(p)])
+    elif WIN: subprocess.Popen(["explorer", str(p)] if folder or p.is_dir() else ["explorer", "/select,", str(p)])
+    else: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p if folder or p.is_dir() else p.parent)))
+
+
+def notify(title, msg):
+    if MAC:
+        try: subprocess.Popen(["osascript", "-e", f'display notification "{msg}" with title "{title}"'])
+        except OSError: pass
+    QApplication.alert(QApplication.activeWindow() or QWidget(), 0) if QApplication.activeWindow() else None
+
+
+def _login_path():
+    """Apps started from Finder / a desktop launcher get a bare PATH; borrow the login shell's so STAR, Rscript, conda … are found."""
+    if WIN: return
+    extra = []
+    try:
+        sh = os.environ.get("SHELL") or ("/bin/zsh" if MAC else "/bin/bash")
+        r = subprocess.run([sh, "-ilc", 'printf "%s" "$PATH"'], capture_output=True, text=True, timeout=15)
+        if r.stdout.strip(): extra += [p for p in r.stdout.strip().splitlines()[-1].split(":") if p]
+    except Exception:
+        pass
+    h = Path.home()
+    extra += [str(h / d / "bin") for d in ("miniforge3/envs/ursodata", "mambaforge/envs/ursodata", "miniconda3/envs/ursodata", "anaconda3/envs/ursodata", "miniforge3/envs/ursoobject", "miniconda3/envs/ursoobject",
+                                           "miniforge3", "mambaforge", "miniconda3")]
+    extra += ["/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/R.framework/Resources/bin"]
+    cur = os.environ.get("PATH", "").split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(dict.fromkeys([p for p in cur if p] + [p for p in extra if Path(p).is_dir()]))
+
+
+def default_font_size():
+    """Default text size: clearly larger than the system's (macOS 13 pt -> 17 pt)."""
+    sys_pt = QFontDatabase.systemFont(QFontDatabase.GeneralFont).pointSizeF()
+    if sys_pt <= 0: sys_pt = 13.0
+    return round(sys_pt + 4, 1)
+
+
+def main(argv=None):
+    if getattr(sys, "frozen", False): _login_path()
+    QApplication.setApplicationName("ursoDATA"); QApplication.setOrganizationName("ursoSOFT")
+    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
+        QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication.instance() or QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
+    ic = STATIC / "logo.png"
+    if ic.exists(): app.setWindowIcon(QIcon(str(ic)))
+    s = QSettings("ursoSOFT", "ursoDATA")
+    f = app.font(); f.setPointSizeF(float(s.value("font_size_v2", default_font_size()))); app.setFont(f)
+    apply_appearance(app, s.value("appearance", "dark"))
+    w = Main(); w.apply_scale(); app.installEventFilter(w); w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

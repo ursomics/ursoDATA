@@ -1,0 +1,9 @@
+name: visium_hd
+outdir: results_hd
+assay: spatial
+source: spaceranger
+hd_bin: 8
+reference: human
+formats: [rds, h5ad]
+samples:
+  - {sample_id: tumor1, path: /data/spaceranger/tumor1, hd_bin_um: "8", tissue: tumor}

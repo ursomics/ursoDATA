@@ -1,0 +1,206 @@
+"""External-tool detection and subprocess running (logged, dry-run capable)."""
+from __future__ import annotations
+import os, shlex, shutil, subprocess, sys, time
+from pathlib import Path
+from typing import Callable, Optional, Sequence
+
+TOOLS = {
+    "fastqc": "FastQC quality reports",
+    "multiqc": "MultiQC summary of FastQC reports",
+    "STAR": "STAR aligner / STARsolo (single-cell)",
+    "hisat2": "HISAT2 aligner (bulk)",
+    "hisat2-build": "HISAT2 indexer",
+    "samtools": "BAM sorting/indexing",
+    "featureCounts": "subread featureCounts (bulk counting after HISAT2)",
+    "salmon": "Salmon quantification / alevin",
+    "kallisto": "Kallisto (bulk quant)",
+    "kb": "kb-python (Kallisto|bustools single-cell)",
+    "simpleaf": "simpleaf (Alevin-fry wrapper)",
+    "alevin-fry": "alevin-fry",
+    # "cellranger" / "spaceranger": not used by this package (10x licence); only their output files are read.
+    "gffread": "gffread (transcriptome FASTA from genome+GTF)",
+    "Rscript": "R (needed to write the Seurat .rds)",
+}
+
+
+FROZEN = bool(getattr(sys, "frozen", False))   # running from the packaged ursoDATA.app
+
+
+def tools_prefix() -> Path:
+    """Where Install puts tools: the conda env running ursoDATA, or (packaged app) ~/.ursodata/tools."""
+    if os.environ.get("URSO_TOOLS_PREFIX"):
+        return Path(os.environ["URSO_TOOLS_PREFIX"]).expanduser()
+    if not FROZEN and (Path(sys.prefix) / "conda-meta").is_dir():
+        return Path(sys.prefix)
+    from .paths import data_home
+    return data_home() / "tools"
+
+
+def _env_bin() -> Path:
+    return Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin")
+
+
+def _ensure_env_bin_on_path() -> None:
+    """Tools installed into the environment that runs ursoDATA (or the app's tools env) are found even if it was not 'activated'."""
+    for b in (str(_env_bin()), str(tools_prefix() / "bin")):
+        if Path(b).is_dir() and b not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
+
+
+def detect_tools() -> dict:
+    _ensure_env_bin_on_path()
+    return {t: shutil.which(t) for t in TOOLS}
+
+
+# ---------- one-click install of missing tools (conda/mamba, bioconda) ----------
+# tool name (as shown in the UI) -> conda packages that provide it
+CONDA_PKGS = {
+    "STAR": ["star"],
+    "kb": ["kb-python"],
+    "salmon": ["salmon"],
+    "simpleaf": ["simpleaf"],
+    "alevin-fry": ["alevin-fry"],
+    "fastqc": ["fastqc"],
+    "multiqc": ["multiqc"],
+    "hisat2": ["hisat2"], "hisat2-build": ["hisat2"],
+    "samtools": ["samtools"],
+    "featureCounts": ["subread"],
+    "kallisto": ["kallisto"],
+    "gffread": ["gffread"],
+    "Rscript": ["r-base>=4.3"],
+    "Seurat": ["r-seurat>=5", "r-hdf5r", "r-jsonlite", "r-matrix"],
+}
+
+
+
+def conda_exe() -> Optional[str]:
+    """mamba / micromamba / conda executable, if any."""
+    cands = [os.environ.get("MAMBA_EXE"), os.environ.get("CONDA_EXE")]
+    cands += [shutil.which(x) for x in ("mamba", "micromamba", "conda")]
+    root = Path(sys.prefix)
+    if root.parent.name == "envs":  # .../miniforge3/envs/<name>
+        root = root.parent.parent
+    for home in (root, Path.home() / "miniforge3", Path.home() / "mambaforge", Path.home() / "miniconda3", Path.home() / "anaconda3"):
+        cands += [str(home / "bin" / x) for x in ("mamba", "conda")] + [str(home / "condabin" / "conda")]
+    for c in cands:
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+def install_info() -> dict:
+    """What the UI needs to know before offering Install buttons."""
+    exe = conda_exe(); prefix = tools_prefix()
+    reason = ""
+    if os.name == "nt":
+        reason = "Bioconda tools are not available for Windows; use WSL or Docker (see README)."
+    elif not exe:
+        reason = "conda/mamba was not found. Install Miniforge, then create the ursodata environment (see README)."
+    pk = dict(CONDA_PKGS)
+    return dict(available=not reason, reason=reason, conda=exe, prefix=str(prefix), packages=pk)
+
+
+import threading as _threading
+_INSTALL_LOCK = _threading.Lock()
+
+
+def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
+    """Install tools into the environment running ursoDATA: <mamba|conda> install -p <prefix> -c conda-forge -c bioconda ..."""
+    log = log or _default_log
+    info = install_info()
+    if not info["available"]:
+        raise RuntimeError(info["reason"])
+    unknown = [n for n in names if n not in CONDA_PKGS]
+    if unknown:
+        raise KeyError(f"No install recipe for {unknown}")
+    pkgs = list(dict.fromkeys(p for n in names for p in CONDA_PKGS[n]))
+    if not _INSTALL_LOCK.acquire(blocking=False):
+        log("Another install is running; waiting for it to finish...")
+        _INSTALL_LOCK.acquire()
+    try:
+        prefix = info["prefix"]; new = not (Path(prefix) / "conda-meta").is_dir()
+        log(f"Installing {', '.join(names)} into {prefix} (this can take several minutes)")
+        cmd = [info["conda"], "create" if new else "install", "-y", "-p", prefix, "-c", "conda-forge", "-c", "bioconda", *pkgs]
+        try:
+            run(cmd, log=log)
+        except RuntimeError:
+            import platform
+            if sys.platform == "darwin" and platform.machine() == "arm64":
+                log("Hint: some bioconda tools have no Apple Silicon (osx-arm64) build. Try installing them one at a time, "
+                    "or use the Docker image / a Linux machine (see README).")
+            raise
+        _ensure_env_bin_on_path()
+        if "Seurat" in names or "Rscript" in names:
+            _SEURAT_CACHE.clear()
+        missing = [n for n in names if n != "Seurat" and not shutil.which(n)]
+        if missing:
+            raise RuntimeError(f"Install finished but these are still not found on PATH: {missing}")
+        log("Done.")
+    finally:
+        _INSTALL_LOCK.release()
+
+
+_SEURAT_CACHE: dict = {}
+
+
+def r_has_seurat(rscript: str = "Rscript", refresh: bool = False) -> bool:
+    """True if R has Seurat >= 5 installed (cached; uses packageVersion so the package is not loaded)."""
+    if rscript in _SEURAT_CACHE and not refresh:
+        return _SEURAT_CACHE[rscript]
+    ok = False
+    if shutil.which(rscript):
+        try:
+            r = subprocess.run([rscript, "-e", "cat(as.character(packageVersion('Seurat')))"],
+                               capture_output=True, text=True, timeout=60)
+            ver = r.stdout.strip().split("\n")[-1]
+            ok = r.returncode == 0 and bool(ver) and int(ver.split(".")[0]) >= 5
+        except Exception:
+            ok = False
+    _SEURAT_CACHE[rscript] = ok
+    return ok
+
+
+Logger = Callable[[str], None]
+
+
+def _default_log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
+        dry_run: bool = False, env: Optional[dict] = None, check: bool = True) -> int:
+    """Run a command, streaming output to `log`. In dry_run mode only log the command."""
+    log = log or _default_log
+    cmd = [str(c) for c in cmd]
+    log("$ " + " ".join(shlex.quote(c) for c in cmd))
+    if dry_run:
+        return 0
+    if not shutil.which(cmd[0]) and not Path(cmd[0]).exists():
+        raise FileNotFoundError(f"'{cmd[0]}' not found on PATH. Install it (conda/Docker, see README) or set its full path.")
+    e = os.environ.copy(); e.update(env or {})
+    p = subprocess.Popen(cmd, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    import threading, time
+    last = [time.time()]; t0 = time.time(); done = threading.Event()
+
+    def _beat():  # conda/mamba print nothing while downloading or linking when not on a terminal; show it is alive
+        while not done.wait(20):
+            if time.time() - last[0] >= 20:
+                log(f"… still working ({int(time.time() - t0) // 60} min {int(time.time() - t0) % 60:02d} s). Downloading/installing can be quiet for a few minutes.")
+                last[0] = time.time()
+    threading.Thread(target=_beat, daemon=True).start()
+    try:
+        for line in p.stdout:  # type: ignore
+            last[0] = time.time(); log(line.rstrip())
+        rc = p.wait()
+    finally:
+        done.set()
+    if check and rc != 0:
+        raise RuntimeError(f"Command failed (exit {rc}): {cmd[0]}")
+    return rc
+
+
+def need(tool: str) -> str:
+    p = shutil.which(tool)
+    if not p:
+        raise FileNotFoundError(f"Required tool '{tool}' ({TOOLS.get(tool, '')}) was not found on PATH.")
+    return p
