@@ -126,7 +126,11 @@ The sidebar shows the five steps with a short status under each (for example "4 
 
 The ticked samples become the rows of the sample sheet in step 3, where you add condition, batch and other details.
 
-**Project & outputs**: project name, output folder, and which files to write (Seurat v5 `.rds`, AnnData `.h5ad`, or both).
+**Project & outputs**
+
+* **Project name**: the name of the study. It is stored inside the objects (Seurat project name) and in the run summary.
+* **File name**: the name of the output files, without extension. A preview underneath shows exactly what you will get, for example `LPS_study_v1.rds, LPS_study_v1.h5ad`. Leave it empty to use the project name.
+* **Output folder**, and which files to write: Seurat v5 `.rds`, AnnData `.h5ad`, or both. The Seurat-only options in step 4 are greyed out when `.rds` is not ticked.
 
 Which quantification tool?
 
@@ -136,7 +140,9 @@ Which quantification tool?
 | Kallisto\|bustools | Very fast, low memory. Workflows: **nac** (mature / nascent / ambiguous), **lamanno** (spliced / unspliced), **standard** (total only). |
 | Alevin-fry (simpleaf) | Selective alignment, USA mode for spliced / unspliced / ambiguous. |
 
-![Web UI, step 1: data folder scanned, four FASTQ samples found](images/web-1-data.png)
+![Web UI, step 1: single-cell, starting from Cell Ranger output](images/web-1-data.png)
+
+![Desktop app, step 1](images/desktop-1-data.png)
 
 ### Step 2. Reference genome
 
@@ -150,7 +156,7 @@ The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque
 
 Genomes are stored in `~/.ursodata/references` (change it with the `URSO_REF_DIR` environment variable). The GTF is also used for **gene annotation**: gene symbols, Ensembl IDs, biotype, chromosome, and flags for mitochondrial, ribosomal and hemoglobin genes.
 
-![Web UI, step 2: human and mouse ticked for a mixed-species sample](images/web-2-reference.png)
+![Web UI, step 2: reference genome table](images/web-2-reference.png)
 
 ![Desktop app, step 2](images/desktop-2-reference.png)
 
@@ -165,7 +171,7 @@ An Excel-like table with one row per sample, filled in from step 1. Everything y
 | Edit a cell | Click it and type (desktop: double-click or F2 to edit existing text) |
 | Paste from Excel / Google Sheets | Click the top-left target cell and press Ctrl/Cmd+V |
 | Fill down | Ctrl/Cmd+D copies the cell above; right-click for *Fill whole column* (desktop) |
-| Move | Arrow keys, Tab, Enter |
+| Move | Arrow keys. **Tab** and **Enter** move down to the next row (Shift+Tab moves up); at the last row Tab jumps to the top of the next column |
 | Dropdown columns | Species, chemistry, strandedness, sex, capture area and others offer a list |
 | Add / delete rows | **+ Row**, the ✕ next to a row number (web), or right-click (desktop) |
 | Add / rename / delete columns | **+ Column**, or the ▾ menu on a column heading (web), or right-click (desktop). Add anything you like: donor, age, treatment… |
@@ -189,6 +195,8 @@ Red cells mean an error and amber a warning. The reason shows on hover (web) or 
 | `singlecell_processed` | Single-cell, starting from pipeline output | `sample_id`, `path` |
 | `spatial` | Spatial from Space Ranger, Xenium or CosMx output | `sample_id`, `path` (and `hd_bin_um` for Visium HD) |
 | `bulk` | Bulk from FASTQ | `sample_id`, `fastq_1`, `species` (`fastq_2` for paired-end) |
+
+The `vdj_bcr` / `vdj_tcr` columns only appear when you attach a BCR or TCR folder in step 1.
 
 Useful optional columns: `fastq_prefix` (the sample name in the FASTQ file names, if different from `sample_id`), `chemistry` (SC3Pv2, SC3Pv3, SC3Pv4, SC5P-PE…; blank or `auto` means SC3Pv3), `condition`, `batch`, `tissue`, `sex`, `replicate`, `notes`.
 
@@ -215,15 +223,15 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 
 | Option | What it does |
 |---|---|
-| Spliced / unspliced layers | Adds `spliced`, `unspliced`, `ambiguous` layers (for RNA velocity). STARsolo, Kallisto (nac / lamanno) and Alevin-fry. |
+| Spliced / unspliced layers | Adds `spliced`, `unspliced`, `ambiguous` layers (for RNA velocity). STARsolo, Kallisto (nac / lamanno) and Alevin-fry. **Only when you start from FASTQ files**: Cell Ranger output holds total counts only, so the option is replaced by a notice. Output that already has these layers (STARsolo with a Velocyto folder, kb nac / lamanno) keeps them automatically. |
 | Kallisto workflow, bustools filtering | nac, lamanno or standard; remove empty droplets |
 | Alevin-fry resolution and cell calling | cr-like, cr-like-em, parsimony, trivial; permit list, knee, expected or forced cells |
 | STARsolo BAM, barcode whitelist folder | Write a BAM (slower); where the 10x whitelist file lives |
 | Matrix to load | `filtered` (cells called by the pipeline) or `raw` (all barcodes) |
 | Visium HD bin | 2, 8 or 16 µm (0 for standard Visium) |
 | Bulk strandedness | unstranded, forward, reverse |
-| Seurat split layers per sample | One `counts.<sample>` layer per sample, ready for integration |
-| Seurat normalized layers | Runs `NormalizeData` so `data.<sample>` layers exist |
+| Seurat split layers per sample | One `counts.<sample>` layer per sample, ready for integration (only with `.rds` output) |
+| Seurat normalized layers | Runs `NormalizeData` so `data.<sample>` layers exist (only with `.rds` output) |
 | Annotate genes from GTF | Symbols, IDs, biotype, flags, `percent.mt` |
 | Gene IDs, Row names | Tick every gene ID to store in the gene metadata: *Gene symbol*, *Ensembl ID*, and *Other GTF IDs* (type attributes such as `entrez_id, gene_type`). Then pick one of them as the **Row names** in the .rds / .h5ad. Genes without that ID keep their symbol. Command line: `--gene-names ensembl,symbol,entrez_id` (the first one is the row names). |
 | Cell-type reference (.h5ad) | A labelled reference for correlation-based labels, written to `urso_celltype` |
@@ -239,9 +247,9 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 
 1. Read the summary. It warns you if the sample sheet has errors, a reference is missing, or Seurat 5 isn't installed.
 2. Press **Preview commands (dry run)** first. Nothing is executed; every command that would run is printed in the log so you can check it.
-3. Press **Run** (desktop: also Ctrl/Cmd+Enter). The log shows progress (desktop: the **Output** panel at the bottom). When it finishes, download the `.rds` and `.h5ad` (web) or press **Open output folder** (desktop).
+3. Press **Run** (desktop: also Ctrl/Cmd+Enter). A progress bar shows the current step and the time so far, for example *Step 2 of 4: Annotating · 1:12* (Quantifying FASTQ, Reading samples, Annotating, Writing .h5ad, Writing .rds). It turns green when the run finishes and red if it fails. The full log is below it (desktop: the **Output** panel at the bottom). When it finishes, download the `.rds` and `.h5ad` (web) or click the file links / **Open output folder** (desktop).
 
-![Web UI, step 5: dry run showing the commands](images/web-5-run.png)
+![Web UI, step 5: finished run with the progress bar and log](images/web-5-run.png)
 
 ![Desktop app, step 5](images/desktop-5-run.png)
 

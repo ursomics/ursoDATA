@@ -34,14 +34,14 @@ The apps contain everything for the "existing pipeline output" route and `.h5ad`
 
 | Step | Details |
 |---|---|
-| **Your data** | Pick one or more folders. ursoDATA finds the samples in them (FASTQ files grouped by sample, or one folder per sample of pipeline output), shows a file-type badge for each (FASTQ, H5, MTX, Solo.out…), and lets you untick any you don't want. VDJ/BCR/TCR folders are skipped and can be attached separately. |
+| **Your data** | Pick one or more folders (Cmd/Ctrl-click several at once, or click again to add more; each folder has a tick box). ursoDATA finds the samples in them (FASTQ files grouped by sample, or one folder per sample of pipeline output), shows a file-type badge for each (FASTQ, H5, MTX, Solo.out…), and lets you untick any you don't want. VDJ/BCR/TCR folders are skipped and can be attached separately. |
 | **Start from FASTQ** | Single-cell: **STARsolo**, **Kallisto\|bustools** (`kb`), **Alevin-fry** (`simpleaf`). Bulk: **STAR**, **HISAT2 + featureCounts**, **Salmon**, **Kallisto**. FastQC + MultiQC reports for every run. Spatial data starts from existing output. |
 | **Start from pipeline output** | Cell Ranger `count`/`multi` (folder or `.h5`, filtered or raw, Antibody Capture), STARsolo `Solo.out`, `kb count`, Alevin-fry/simpleaf, Space Ranger (Visium and Visium HD bins), **Xenium** bundles, **CosMx** flat files, bulk tables (STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, plain counts). |
 | **Reference genomes** | Human (GRCh38), rhesus macaque (Mmul_10), pig (Sscrofa11.1), mouse (GRCm39) and rat (mRatBN7.2). **Download** them (with progress; skipped if already installed) or **Upload files** you already have. Tick two or more species for xenograft / barnyard samples and ursoDATA builds a combined reference. Or add your own **FASTA + GTF**. Aligner indexes are built once and reused. |
-| **Spliced / unspliced** | One switch. STARsolo Velocyto, Kallisto\|bustools `nac` or `lamanno`, Alevin-fry USA mode. Stored as `spliced`, `unspliced`, `ambiguous` layers. |
-| **Annotation** | Gene symbols, Ensembl IDs, biotype, chromosome, MT / ribosomal / hemoglobin flags, `percent.mt`. Optional cell-type labels from a labelled `.h5ad` or a marker-gene JSON. |
-| **Sample sheet** | Excel-like editor: paste from Excel, fill down, dropdown columns, validation, add or rename columns. Import/export CSV, TSV, Excel. Every column is added to each cell's metadata. |
-| **Outputs** | `project.rds` (Seurat v5 Assay5, one `counts.<sample>` layer per sample, ready for `IntegrateLayers()`), `project.h5ad`, `sample_metadata.csv`, `job.json` (re-runnable), `qc/` reports. |
+| **Spliced / unspliced** | One switch when starting from FASTQ. STARsolo Velocyto, Kallisto\|bustools `nac` or `lamanno`, Alevin-fry USA mode. Stored as `spliced`, `unspliced`, `ambiguous` layers. (Cell Ranger output has total counts only.) |
+| **Annotation** | Gene symbols, Ensembl IDs, biotype, chromosome, MT / ribosomal / hemoglobin flags, `percent.mt`. Choose which gene IDs to store (symbol, Ensembl, any GTF attribute such as `entrez_id`) and which one names the rows. Optional cell-type labels from a labelled `.h5ad` or a marker-gene JSON. |
+| **Sample sheet** | Excel-like editor: paste from Excel, fill down, Tab/Enter move down, dropdown columns, validation, add or rename columns. Import/export CSV, TSV, Excel. Every column is added to each cell's metadata. |
+| **Outputs** | `<file name>.rds` (Seurat v5 Assay5, one `counts.<sample>` layer per sample, ready for `IntegrateLayers()`), `<file name>.h5ad` (file name set separately from the project name), `sample_metadata.csv`, `job.json` (re-runnable), `qc/` reports. |
 
 ## Install from source
 
