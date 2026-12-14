@@ -10,7 +10,7 @@ $Root = Resolve-Path "$PSScriptRoot\..\.."
 Set-Location $Root
 $Ver = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
 Write-Host "==> Installing build tools" -ForegroundColor Cyan
-python -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6" scanpy leidenalg igraph
+python -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6"
 python -m pip install -q -e .
 Write-Host "==> Building ursoDATA.exe (PyInstaller)" -ForegroundColor Cyan
 Remove-Item -Recurse -Force build\app, dist\app -ErrorAction SilentlyContinue

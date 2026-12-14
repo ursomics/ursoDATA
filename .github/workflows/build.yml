@@ -107,7 +107,8 @@ jobs:
           path: dist/*.AppImage
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Runs even if one platform failed, so the packages that did build still reach the Release.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
@@ -119,3 +120,4 @@ jobs:
         with:
           draft: true
           files: out/*
+          fail_on_unmatched_files: false

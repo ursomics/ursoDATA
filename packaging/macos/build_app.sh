@@ -41,7 +41,7 @@ fi
 [ $SIGN = 1 ] && echo "Signing as: $IDENTITY"
 
 step "Installing build tools into $("$PY" -c 'import sys;print(sys.prefix)')"
-"$PY" -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6" scanpy leidenalg igraph
+"$PY" -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6"
 "$PY" -m pip install -q -e "$ROOT"
 
 step "Building ursoDATA.app (PyInstaller)"

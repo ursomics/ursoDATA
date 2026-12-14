@@ -12,7 +12,7 @@ VER=$("$PY" -c "import re;print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('
 step(){ printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 if [ -z "${SKIP_PIP:-}" ]; then
   step "Installing build tools"
-  "$PY" -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6" scanpy leidenalg igraph
+  "$PY" -m pip install -q --upgrade "pyinstaller>=6" "PySide6>=6.6"
   "$PY" -m pip install -q -e "$ROOT"
 fi
 step "Building ursoDATA (PyInstaller)"
