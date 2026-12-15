@@ -75,9 +75,16 @@ if [ $SIGN = 1 ]; then
 fi
 
 step "Making $DMG"
-STAGE="$ROOT/build/dmg"; rm -rf "$STAGE" "$DMG"; mkdir -p "$STAGE"
-cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "ursoDATA $VER" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+rm -f "$DMG"
+# Installer window: bear background with an arrow from the app to Applications (packaging/macos/dmg_settings.py).
+if "$PY" -m pip install -q "dmgbuild>=1.6" && "$PY" -m dmgbuild -s "$HERE/dmg_settings.py" -D app="$APP" -D here="$HERE" "ursoDATA $VER" "$DMG"; then
+  echo "Styled installer window made with dmgbuild"
+else
+  echo "dmgbuild failed: making a plain dmg instead"
+  STAGE="$ROOT/build/dmg"; rm -rf "$STAGE" "$DMG"; mkdir -p "$STAGE"
+  cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
+  hdiutil create -volname "ursoDATA $VER" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+fi
 [ $SIGN = 1 ] && codesign --force --timestamp --sign "$IDENTITY" "$DMG"
 
 if [ $NOTARIZE = 1 ]; then

@@ -10,10 +10,10 @@ from pathlib import Path
 from PySide6.QtCore import (Qt, QEvent, QPoint, QRect, QAbstractTableModel, QModelIndex, QObject, QSettings, QSize, QTimer, Signal, QUrl)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontDatabase, QFontMetrics, QIcon, QKeySequence, QPalette, QPixmap, QGuiApplication)
 from PySide6.QtWidgets import (
-    QAbstractItemDelegate, QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog,
+    QAbstractItemDelegate, QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSizePolicy,
-    QSpinBox, QSplitter, QStackedWidget, QStyledItemDelegate, QTableView, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem,
+    QSpinBox, QSplitter, QStyle, QStackedWidget, QStyledItemDelegate, QTableView, QToolBar, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget, QStatusBar, QStyleFactory, QLayout)
 
 import pandas as pd
@@ -314,6 +314,30 @@ class SheetModel(QAbstractTableModel):
             self.set_data(self.cols + [name], [dict(r, **{name: ""}) for r in self.rows])
 
 
+class NavDelegate(QStyledItemDelegate):
+    """Sidebar step: a round number (filled with the accent colour for the current step), a bold title and a grey subtitle."""
+    def paint(self, p, opt, ix):
+        from PySide6.QtGui import QPainter, QPen, QBrush
+        p.save(); p.setRenderHint(QPainter.Antialiasing)
+        r = opt.rect.adjusted(2, 2, -2, -2); sel = bool(opt.state & QStyle.State_Selected); hov = bool(opt.state & QStyle.State_MouseOver)
+        if sel or hov:
+            p.setPen(Qt.NoPen); p.setBrush(QColor(128, 128, 128, 46 if sel else 22)); p.drawRoundedRect(r, 9, 9)
+        f = QFont(opt.font); fm = QFontMetrics(f); d = int(fm.height() * 1.45); x = r.left() + 10; cy = r.center().y()
+        circ = QRect(x, cy - d // 2, d, d); text = opt.palette.color(QPalette.Text); grey = QColor(text); grey.setAlpha(150)
+        if sel:
+            p.setPen(Qt.NoPen); p.setBrush(QColor(ACCENT)); p.drawEllipse(circ); p.setPen(QColor("white"))
+        else:
+            p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor(128, 128, 128, 150), 1.4)); p.drawEllipse(circ); p.setPen(grey)
+        nf = QFont(f); nf.setWeight(QFont.DemiBold); nf.setPointSizeF(f.pointSizeF() * 0.85); p.setFont(nf)
+        p.drawText(circ, Qt.AlignCenter, str(ix.row() + 1))
+        tx = circ.right() + 12; tw = r.right() - tx - 6
+        tf = QFont(f); tf.setWeight(QFont.DemiBold); sf = QFont(f); sf.setPointSizeF(f.pointSizeF() * 0.86)
+        th, sh = QFontMetrics(tf).height(), QFontMetrics(sf).height(); top = cy - (th + sh + 2) // 2
+        p.setFont(tf); p.setPen(text); p.drawText(QRect(tx, top, tw, th), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(tf).elidedText(ix.data(Qt.UserRole + 1) or "", Qt.ElideRight, tw))
+        p.setFont(sf); p.setPen(grey); p.drawText(QRect(tx, top + th + 2, tw, sh), Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(sf).elidedText(ix.data(Qt.UserRole + 2) or "", Qt.ElideRight, tw))
+        p.restore()
+
+
 class ChoiceDelegate(QStyledItemDelegate):
     def __init__(self, model, parent=None):
         super().__init__(parent); self.m = model
@@ -463,7 +487,7 @@ class Main(QMainWindow):
         self._style()
         root = QWidget(); hl = QHBoxLayout(root); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(0)
         # sidebar
-        side = QFrame(); side.setObjectName("side"); side.setMinimumWidth(270); self.side = side
+        side = QFrame(); side.setObjectName("side"); side.setMinimumWidth(220); self.side = side
         sv = QVBoxLayout(side); sv.setContentsMargins(14, 16, 14, 12); sv.setSpacing(10)
         br = QHBoxLayout(); logo = QLabel(); pm = QPixmap(str(STATIC / "logo.png"))
         if not pm.isNull(): logo.setPixmap(pm.scaled(34, 34, Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -471,13 +495,19 @@ class Main(QMainWindow):
         scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
         self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setIconSize(QSize(20, 20)); self.nav.setFocusPolicy(Qt.NoFocus)
         for i, (k, title, _, ic) in enumerate(STEPS):
-            it = QListWidgetItem(f"{i + 1}   {title}"); it.setData(Qt.UserRole, k); self.nav.addItem(it)
+            it = QListWidgetItem(f"{i + 1}   {title}"); it.setData(Qt.UserRole, k); it.setData(Qt.UserRole + 1, title); self.nav.addItem(it)
+        self.nav.setItemDelegate(NavDelegate(self.nav)); self.nav.setMouseTracking(True)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.nav.currentRowChanged.connect(lambda r: self.go(STEPS[r][0]) if r >= 0 else None)
         self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sv.addWidget(self.nav)
         self.run_side = QPushButton("▶  Run"); self.run_side.setObjectName("primary"); self.run_side.setMinimumHeight(36); self.run_side.clicked.connect(lambda: self.run_job(False))
         sv.addWidget(self.run_side)
         dry = QPushButton("Preview (dry run)"); dry.setToolTip("Show every command without running anything"); dry.clicked.connect(lambda: self.run_job(True)); sv.addWidget(dry)
         sv.addSpacing(6)
+        sv.addWidget(self._segmented([("A", "small"), ("A", "normal"), ("A", "large")], self._text_size_key(), self.set_text_size, "size"))
+        sv.addWidget(self._segmented([("☀  Light", "light"), ("Auto", "system"), ("☾  Dark", "dark")],
+                                     self.settings.value("appearance", "dark"), self.set_appearance, "theme"))
+        sv.addSpacing(4)
         mv = QVBoxLayout(); mv.setSpacing(6)
         tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); mv.addWidget(tl)
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(2); mv.addLayout(self.tool_box)
@@ -487,23 +517,38 @@ class Main(QMainWindow):
         # the whole sidebar scrolls when the text is zoomed far in, so nothing is ever squeezed or clipped
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); side.setObjectName("sidein"); ssc.setWidget(side); self.side_scroll = ssc
-        hl.addWidget(ssc)
+        self.split = QSplitter(Qt.Horizontal); self.split.setChildrenCollapsible(False); self.split.setHandleWidth(5)
+        self.split.setStyleSheet("QSplitter::handle { background: transparent; border-right: 1px solid rgba(128,128,128,0.35); }"
+                                 " QSplitter::handle:hover { border-right: 2px solid %s; }" % ACCENT)
+        self.split.addWidget(ssc); hl.addWidget(self.split)
+        # run log (shown on the Run page) and sample-sheet problems (shown under the sheet); created before the pages
+        self.out = QPlainTextEdit(readOnly=True); self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont)); self.out.setMaximumBlockCount(20000)
+        self.out.setMinimumHeight(180); self.out.setPlaceholderText("The run log appears here.")
+        self.problems = QListWidget(); self.problems.setMaximumHeight(130); self.problems.setVisible(False)
+        self.problems.itemDoubleClicked.connect(self._jump_problem)
         # pages
-        self.stack = QStackedWidget(); hl.addWidget(self.stack, 1)
+        self.stack = QStackedWidget(); self.split.addWidget(self.stack); self.split.setStretchFactor(1, 1)
+        sw = int(self.settings.value("side_width", 0) or 0)
+        self._side_w0 = sw or 310; self._split_done = False
+        self.split.splitterMoved.connect(lambda *_: self.settings.setValue("side_width", self.split.sizes()[0]))
         self.pages = {}
         for k, title, sub, _ in STEPS:
             self.pages[k] = getattr(self, f"_page_{k}")(title, sub); self.stack.addWidget(self.pages[k])
         self.setCentralWidget(root)
-        # bottom dock: output + problems
-        dock = QDockWidget("Output", self); dock.setObjectName("dock"); dock.setFeatures(QDockWidget.DockWidgetClosable | QDockWidget.DockWidgetMovable)
-        self.tabs = QTabWidget(); self.tabs.setDocumentMode(True)
-        self.out = QPlainTextEdit(readOnly=True); self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont)); self.out.setMaximumBlockCount(20000)
-        self.problems = QListWidget()
-        self.tabs.addTab(self.out, "Output"); self.tabs.addTab(self.problems, "Problems")
-        dock.setWidget(self.tabs); dock.setTitleBarWidget(QWidget()); self.addDockWidget(Qt.BottomDockWidgetArea, dock); self.dock = dock
-        QTimer.singleShot(0, lambda: self.resizeDocks([dock], [150], Qt.Vertical))
         self.status = QStatusBar(); self.setStatusBar(self.status)
         self._menus()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_split_done", True):
+            self._split_done = True
+            for ms in (0, 250):
+                QTimer.singleShot(ms, self._init_split)
+
+    def _init_split(self):
+        tot = sum(self.split.sizes()) or self.split.width()
+        left = max(self._side_w0, self.side_scroll.minimumWidth())
+        self.split.setSizes([left, max(300, tot - left)])
 
     def _style(self):
         pt = QApplication.font().pointSizeF(); rh = max(int(28 * max(1.0, pt / 13.0)), int(pt * 1.9) + 16)
@@ -513,7 +558,7 @@ class Main(QMainWindow):
             #side {{ border-right: 1px solid palette(mid); }}
             #nav {{ border: none; background: transparent; outline: 0; }}
             #nav::item {{ border-radius: 8px; padding: 4px 8px; margin: 1px 0; }}
-            #nav::item:selected {{ background: palette(highlight); color: palette(highlighted-text); }}
+            #nav::item:selected {{ background: transparent; }}
             #card {{ border: 1px solid palette(mid); border-radius: 10px; }}
             QTreeWidget::item {{ min-height: {rh}px; }} QListWidget#folders::item {{ min-height: {rh}px; padding: 4px 8px; }} QListWidget#folders {{ border: 1px solid palette(mid); border-radius: 6px; }} QTreeWidget {{ border: 1px solid palette(mid); border-radius: 6px; }}
             QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }}
@@ -560,7 +605,7 @@ class Main(QMainWindow):
         for i, s in enumerate(STEPS):
             a = v.addAction(s[1], lambda k=s[0]: self.go(k)); a.setShortcut(QKeySequence(f"Ctrl+{i + 1}"))
         v.addSeparator()
-        a = v.addAction("Show / hide output", lambda: self.dock.setVisible(not self.dock.isVisible())); a.setShortcut(QKeySequence("Ctrl+J"))
+        a = v.addAction("Show run log", lambda: self.go("run")); a.setShortcut(QKeySequence("Ctrl+J"))
         ap = v.addMenu("Appearance"); self.ap_actions = {}
         cur = self.settings.value("appearance", "dark")
         for m, lbl in (("system", "Match system"), ("light", "Light"), ("dark", "Dark")):
@@ -573,15 +618,42 @@ class Main(QMainWindow):
 
     def set_appearance(self, m):
         self.settings.setValue("appearance", m); apply_appearance(QApplication.instance(), m); self._style()
-        for k, a in self.ap_actions.items(): a.setChecked(k == m)
+        for k, a in getattr(self, "ap_actions", {}).items(): a.setChecked(k == m)
+        for b in getattr(self, "seg_theme", []): b.setChecked(b.property("key") == m)
+
+    def _segmented(self, items, current, on_pick, name):
+        """A rounded switch like the web UI's: the chosen option is filled, the others are plain text."""
+        fr = QFrame(); fr.setObjectName("seg"); h = QHBoxLayout(fr); h.setContentsMargins(3, 3, 3, 3); h.setSpacing(2)
+        grp = QButtonGroup(fr); grp.setExclusive(True); btns = []
+        for i, (lbl, key) in enumerate(items):
+            b = QPushButton(lbl); b.setCheckable(True); b.setChecked(key == current); b.setProperty("key", key); b.setObjectName("segbtn")
+            if name == "size": b.setProperty("fscale", (0.8, 1.0, 1.25)[i]); b.setProperty("fbold", True)
+            b.clicked.connect(lambda _=False, key=key: on_pick(key)); grp.addButton(b); h.addWidget(b, 1); btns.append(b)
+        fr.setStyleSheet("QFrame#seg { background: rgba(128,128,128,0.18); border-radius: 9px; }"
+                         " QPushButton#segbtn { border: 0; background: transparent; color: gray; padding: 6px 4px; border-radius: 7px; min-height: 0; }"
+                         " QPushButton#segbtn:checked { background: palette(base); color: palette(text); font-weight: 600; }")
+        setattr(self, f"seg_{name}", btns)
+        return fr
+
+    TEXT_SIZES = {"small": 0.9, "normal": 1.0, "large": 1.15}
+
+    def _text_size_key(self):
+        cur = float(self.settings.value("font_size_v3", default_font_size())) / default_font_size()
+        return min(self.TEXT_SIZES, key=lambda k: abs(self.TEXT_SIZES[k] - cur))
+
+    def set_text_size(self, key):
+        app = QApplication.instance(); f = QFont(app.font()); size = round(default_font_size() * self.TEXT_SIZES[key], 1)
+        f.setPointSizeF(size); app.setFont(f); self.settings.setValue("font_size_v3", size); self.apply_scale()
+        for b in getattr(self, "seg_size", []): b.setChecked(b.property("key") == key)
 
     def zoom(self, d):
         """d = +1 / -1 steps of ~10%, 0 = back to the default size. Everything scales: text, titles, badges, rows."""
         app = QApplication.instance(); f = QFont(app.font())
         size = default_font_size() if d == 0 else f.pointSizeF() * (1.1 if d > 0 else 1 / 1.1)
         size = round(max(10.0, min(40.0, size)), 1)
-        f.setPointSizeF(size); app.setFont(f); self.settings.setValue("font_size_v2", size)
+        f.setPointSizeF(size); app.setFont(f); self.settings.setValue("font_size_v3", size)
         self.apply_scale()
+        for b in getattr(self, "seg_size", []): b.setChecked(b.property("key") == self._text_size_key())
         self.statusBar().showMessage(f"Text size {round(100 * size / default_font_size())}%  (Cmd/Ctrl + and − to zoom, Cmd/Ctrl 0 to reset)", 2500)
 
     def apply_scale(self):
@@ -594,7 +666,7 @@ class Main(QMainWindow):
                 w.setFont(f)
         mono = QFontDatabase.systemFont(QFontDatabase.FixedFont); mono.setPointSizeF(base * 0.92); self.out.setFont(mono)
         r = base / 13.0                                   # 13 pt = the layout's design size
-        self.side.setMinimumWidth(int(270 * max(1.0, r))); self.side_scroll.setFixedWidth(int(270 * max(1.0, r)) + 14)
+        self.side.setMinimumWidth(int(250 * max(1.0, r))); self.side_scroll.setMinimumWidth(int(250 * max(1.0, r)) + 14); self.side_scroll.setMaximumWidth(int(560 * max(1.0, r)))
         ih = int(QFontMetrics(QApplication.font()).lineSpacing() * 2 + 18)
         for i in range(self.nav.count()): self.nav.item(i).setSizeHint(QSize(200, ih))
         self.nav.setFixedHeight(ih * self.nav.count() + 8)
@@ -666,7 +738,7 @@ class Main(QMainWindow):
                 "samples": f"{self.model.rowCount()} rows" + (f" · {e} errors" if e else ""),
                 "options": f"{self.threads.value()} threads · {self.mem.value()} GB", "run": " + ".join(self.formats()) or "no outputs"}
         for i, s in enumerate(STEPS):
-            self.nav.item(i).setText(f"{i + 1}   {s[1]}\n      {subs[s[0]]}")
+            self.nav.item(i).setText(f"{i + 1}   {s[1]}\n      {subs[s[0]]}"); self.nav.item(i).setData(Qt.UserRole + 2, subs[s[0]])
 
     # ------------------------------------------------------------ page 1: data & outputs
     def _page_data(self, title, sub):
@@ -1141,7 +1213,7 @@ class Main(QMainWindow):
     def _page_samples(self, title, sub):
         w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 16); v.setSpacing(10)
         v.addWidget(h1(title)); v.addWidget(dim(sub))
-        t = dim("Every column is copied to each cell's metadata, so you can colour and split by condition, batch, donor and so on later." + " Double-click a cell to edit, paste from Excel with Cmd/Ctrl+V, right-click for more (fill down, add / rename columns). Columns marked * are required; problems show in red and in the Problems panel.")
+        t = dim("Every column is copied to each cell's metadata, so you can colour and split by condition, batch, donor and so on later." + " Double-click a cell to edit, paste from Excel with Cmd/Ctrl+V, right-click for more (fill down, add / rename columns). Columns marked * are required; problems show in red and are listed under the table (double-click one to jump to its cell).")
         scaled(t, 0.9); v.addWidget(t)
         tb = QHBoxLayout()
         for lbl, fn in (("+ Row", lambda: self.model.add_row()), ("+ Column", lambda: self.sheet.add_column()),
@@ -1152,7 +1224,8 @@ class Main(QMainWindow):
         for e, lbl in (("csv", "CSV"), ("tsv", "TSV"), ("xlsx", "Excel (.xlsx)")): m.addAction(lbl, lambda e=e: self.export_sheet(e))
         ex.setMenu(m); tb.addWidget(ex); tb.addStretch(1); v.addLayout(tb)
         self.sheet = SheetView(self.model); v.addWidget(self.sheet, 1)
-        ft = QHBoxLayout(); ft.addWidget(dim("Double-click or type to edit · ⌘/Ctrl+V pastes a block from Excel · ⌘/Ctrl+D fills down · right-click for more", False)); ft.addStretch(1)
+        v.addWidget(self.problems)
+        ft = QHBoxLayout(); ft.addWidget(dim("Double-click or type to edit · ⌘/Ctrl+V pastes a block from Excel · ⌘/Ctrl+D fills down · right-click for more"), 1)
         b = QPushButton("←  Reference genome"); b.clicked.connect(lambda: self.go("refs")); ft.addWidget(b)
         b = QPushButton("Next: Options  →"); b.setObjectName("primary"); b.clicked.connect(lambda: self.go("options")); ft.addWidget(b)
         v.addLayout(ft)
@@ -1171,9 +1244,14 @@ class Main(QMainWindow):
         self.issues = iss; self.model.mark(iss); self.problems.clear()
         for x in iss:
             it = QListWidgetItem(f"{'⛔' if x['level'] == 'error' else '⚠'}  row {x['row'] + 1 if x['row'] is not None else '-'} · {x['column']}: {x['message']}")
-            it.setForeground(QColor("#f0716b" if x["level"] == "error" else "#e2b34d")); self.problems.addItem(it)
-        if not iss: self.problems.addItem("✓  No problems in the sample sheet.")
-        self.tabs.setTabText(1, f"Problems ({len(iss)})" if iss else "Problems"); self.update_nav()
+            it.setForeground(QColor("#f0716b" if x["level"] == "error" else "#e2b34d")); it.setData(Qt.UserRole, (x["row"], x["column"])); self.problems.addItem(it)
+        self.problems.setVisible(bool(iss)); self.update_nav()
+
+    def _jump_problem(self, it):
+        row, col = it.data(Qt.UserRole) or (None, None)
+        if row is None: return
+        self.go("samples"); c = self.model.cols.index(col) if col in self.model.cols else 0
+        ix = self.model.index(row, c); self.sheet.setCurrentIndex(ix); self.sheet.scrollTo(ix); self.sheet.setFocus()
 
     def import_sheet(self):
         p, _ = QFileDialog.getOpenFileName(self, "Import sample sheet", str(Path.home()), "Sheets (*.csv *.tsv *.txt *.xlsx);;All files (*)")
@@ -1262,13 +1340,15 @@ class Main(QMainWindow):
         x = QPushButton("Preview commands (dry run)"); x.clicked.connect(lambda: self.run_job(True)); bh.addWidget(x)
         x = QPushButton("Open output folder"); x.clicked.connect(lambda: reveal(self.outdir.text(), folder=True)); bh.addWidget(x); bh.addStretch(1); b.addLayout(bh)
         v.addWidget(box)
-        box, b = card("Results", H.CARDS["results"]); self.res = QLabel("Nothing run yet. Progress shows in the Output panel below."); self.res.setWordWrap(True)
+        box, b = card("Results", H.CARDS["results"]); self.res = QLabel("Nothing run yet. Progress and the log show here."); self.res.setWordWrap(True)
         self.res.setTextFormat(Qt.RichText); self.res.setOpenExternalLinks(False); self.res.linkActivated.connect(lambda u: reveal(u))
         from PySide6.QtWidgets import QProgressBar
         self.run_step = QLabel(""); scaled(self.run_step, 1.1, True); self.run_step.setVisible(False)
         self.run_bar = QProgressBar(); self.run_bar.setRange(0, 1000); self.run_bar.setTextVisible(False); self.run_bar.setVisible(False)
         b.addWidget(self.run_step); b.addWidget(self.run_bar)
         b.addWidget(self.res); v.addWidget(box)
+        box, b = card("Log", "Everything the run prints: tool commands, progress and any error messages. Tool installs from This machine are logged here too.")
+        b.addWidget(self.out); v.addWidget(box)
         self.nav_row(v, "options", None)
         return p
 
@@ -1323,7 +1403,7 @@ class Main(QMainWindow):
                              f"<tr><td><b>Samples</b></td><td>{len(j.samples)}</td></tr>"
                              f"<tr><td><b>Outputs</b></td><td>{' + '.join('.' + f for f in j.formats) or 'none'} → {j.outdir}</td></tr>" + "</table>")
         w = []
-        if n: w.append(f"⚠  {n} error(s) in the sample sheet (see Problems)")
+        if n: w.append(f"⚠  {n} error(s) in the sample sheet (listed under the sheet)")
         if not j.reference and len(self.pick) > 1: w.append("⚠  Build the combined reference first (Reference genome step)")
         if "rds" in j.formats and not self.seurat: w.append("⚠  Seurat v5 not detected: the .rds step will be skipped and staged files kept")
         self.summary_w.setText("\n".join(w)); self.summary_w.setVisible(bool(w))
@@ -1349,7 +1429,7 @@ class Main(QMainWindow):
         if not j.formats: return QMessageBox.warning(self, "Run", "Select at least one output (.rds / .h5ad).")
         if not j.reference and len(self.pick) > 1:
             self.go("refs"); return QMessageBox.warning(self, "Run", "Build the combined reference first: click Build in the Reference genome step.")
-        self.go("run"); self.dock.show(); self.tabs.setCurrentIndex(0); self.out.clear(); self.res.setText("Running…")
+        self.go("run"); self.out.clear(); self.res.setText("Running…")
         for b in (self.run_btn, self.run_side): b.setEnabled(False)
         self.job_rec = J.start(j); self.seen = 0; self.t0 = time.time(); self.run_prog = (0, 1, "Starting", 0.0)
         self.run_bar.setValue(0); self.run_bar.setVisible(True); self.run_step.setVisible(True); self._run_bar_style(None)
@@ -1373,7 +1453,9 @@ class Main(QMainWindow):
         k, n, name, frac = self.run_prog; e = int(time.time() - self.t0)
         self.run_bar.setValue(int(1000 * ((k - 1 + frac) / n if k else 0.02)))
         self.run_step.setText(f"Step {k} of {n}:  {name}    ·    {e // 60}:{e % 60:02d}" if k else f"Starting…    ·    {e // 60}:{e % 60:02d}")
-        self.status.showMessage(f"Running… {e // 60}:{e % 60:02d}")
+        if hasattr(self, "busy_bar") and "Run" in self.busy_t0:   # the bottom progress bar follows the run steps
+            self.busy_bar.setRange(0, 1000); self.busy_bar.setValue(self.run_bar.value())
+            self.busy_lbl.setText((f"Run · step {k} of {n}: {name}" if k else "Run · starting") + f"  ·  {e // 60}:{e % 60:02d}")
         if r["status"] in ("done", "failed"):
             self.poll_t.stop()
             if hasattr(self, "busy_t0"): self.busy_t0.pop("Run", None); self._busy_tick()
@@ -1382,7 +1464,7 @@ class Main(QMainWindow):
             self.run_step.setText(("✓ Finished" if ok else "✗ Failed") + f"  in {e // 60}:{e % 60:02d}")
             for b in (self.run_btn, self.run_side): b.setEnabled(True)
             if r["status"] == "done":
-                out = "".join(f"<p>✓ <b>.{k}</b>: <a href='{v}'>{v}</a></p>" for k, v in r["outputs"].items()) or "<p>✓ Finished (dry run: see the Output panel).</p>"
+                out = "".join(f"<p>✓ <b>.{k}</b>: <a href='{v}'>{v}</a></p>" for k, v in r["outputs"].items()) or "<p>✓ Finished (dry run: the commands are in the log below).</p>"
                 out += "".join(f"<p style='color:#e2b34d'>⚠ {w}</p>" for w in r["warnings"])
                 self.res.setText(out); self.status.showMessage("Finished", 8000); notify("ursoDATA", "Job finished")
             else:
@@ -1399,7 +1481,7 @@ class Main(QMainWindow):
         self.out.appendPlainText(str(m))
 
     def bg(self, title, fn, after=None):
-        self.dock.show(); self.tabs.setCurrentIndex(0); self.log(f"▸ {title}"); self.status.showMessage(f"{title}…")
+        self.log(f"▸ {title}"); self.status.showMessage(f"{title}…")
         self.tasks[title] = after; self._busy_start(title)
         def t():
             try: fn(lambda m: self.bridge.line.emit(str(m))); self.bridge.done.emit(title, True, "")
@@ -1415,11 +1497,14 @@ class Main(QMainWindow):
             self.busy_bar.setStyleSheet(f"QProgressBar {{ border: 1px solid palette(mid); border-radius: 7px; background: palette(base); }} QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}")
             self.status.addPermanentWidget(self.busy_lbl); self.status.addPermanentWidget(self.busy_bar)
             self.busy_timer = QTimer(self); self.busy_timer.timeout.connect(self._busy_tick); self.busy_t0 = {}
-        self.busy_t0[title] = time.time(); self._busy_tick(); self.busy_lbl.show(); self.busy_bar.show(); self.busy_timer.start(1000)
+        self.busy_t0[title] = time.time(); self.busy_bar.setRange(0, 1000 if title == "Run" else 0); self.busy_bar.setValue(0)
+        self._busy_tick(); self.busy_lbl.show(); self.busy_bar.show(); self.busy_timer.start(1000)
 
     def _busy_tick(self):
         if not self.busy_t0:
             self.busy_timer.stop(); self.busy_lbl.hide(); self.busy_bar.hide(); return
+        if "Run" in self.busy_t0: return   # poll() keeps the bar and its text up to date during a run
+        self.busy_bar.setRange(0, 0)       # other tasks (installs, downloads): moving bar
         title, t0 = next(iter(self.busy_t0.items())); e = int(time.time() - t0)
         more = f" (+{len(self.busy_t0) - 1} more)" if len(self.busy_t0) > 1 else ""
         self.busy_lbl.setText(f"{title}{more}  ·  {e // 60}:{e % 60:02d}")
@@ -1450,7 +1535,8 @@ class Main(QMainWindow):
             w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(2, 0, 0, 0); w.setProperty("toolrow", True)
             w.setFixedHeight(int(QApplication.font().pointSizeF() * 2.2))      # same height with or without an Install button
             dot = QLabel("●"); dot.setStyleSheet(f"color:{'#3fb950' if self._have(k) else '#f0716b'}"); scaled(dot, 0.7); h.addWidget(dot)
-            h.addWidget(QLabel({"Seurat": "Seurat v5 (R)"}.get(k, k)), 1)
+            nm = QLabel({"Seurat": "Seurat v5 (R)"}.get(k, k)); have = self._have(k)
+            nm.setStyleSheet("font-weight:600" if have else "color:gray"); h.addWidget(nm, 1)
             w.setToolTip(TOOLS.get(k, ""))
             if not self._have(k) and info["available"] and k in info["packages"]:
                 busy = any(k in t for t in getattr(self, "busy_t0", {}))
@@ -1518,22 +1604,72 @@ def _login_path():
 
 
 def default_font_size():
-    """Default text size: clearly larger than the system's (macOS 13 pt -> 17 pt)."""
+    """Default text size: a little larger than the system's (macOS 13 pt -> 15 pt), like ursoUMAP."""
     sys_pt = QFontDatabase.systemFont(QFontDatabase.GeneralFont).pointSizeF()
     if sys_pt <= 0: sys_pt = 13.0
-    return round(sys_pt + 4, 1)
+    return round(sys_pt + 2, 1)
+
+
+def _mac_menu_name(name="ursoDATA"):
+    """When started from Terminal (`ud desktop`) macOS names the app menu after the process ("python").
+    Set the bundle name before Qt starts so the menu bar says ursoDATA. The packaged .app already does."""
+    if sys.platform != "darwin" or getattr(sys, "frozen", False): return
+    try:
+        import ctypes, ctypes.util
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc")); ctypes.cdll.LoadLibrary(ctypes.util.find_library("Foundation"))
+        objc.objc_getClass.restype = ctypes.c_void_p; objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p; objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        P = ctypes.c_void_p; send = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        call0 = ctypes.CFUNCTYPE(P, P, P)(send); calls = ctypes.CFUNCTYPE(P, P, P, ctypes.c_char_p)(send)
+        call2 = ctypes.CFUNCTYPE(None, P, P, P, P)(send); sel = objc.sel_registerName
+        info = call0(call0(objc.objc_getClass(b"NSBundle"), sel(b"mainBundle")), sel(b"infoDictionary"))
+        nsstr = lambda t: calls(objc.objc_getClass(b"NSString"), sel(b"stringWithUTF8String:"), t.encode())
+        if info: call2(info, sel(b"setObject:forKey:"), nsstr(name), nsstr("CFBundleName"))
+    except Exception:
+        pass
+
+
+def _mac_bundle_relaunch(argv):
+    """`ud desktop` from Terminal: macOS labels the Dock icon with the program name ("python3.12").
+    Start again from a tiny ~/.ursodata/ursoDATA.app (its program is a link to this Python), so the Dock and the
+    menu bar say ursoDATA. The packaged .app does not need this. Turn it off with URSO_NO_BUNDLE=1."""
+    if sys.platform != "darwin" or getattr(sys, "frozen", False) or os.environ.get("URSO_BUNDLED") or os.environ.get("URSO_NO_BUNDLE"):
+        return
+    try:
+        app = Path(os.environ.get("URSO_HOME") or (Path.home() / ".ursodata")) / "ursoDATA.app"
+        macos = app / "Contents" / "MacOS"; macos.mkdir(parents=True, exist_ok=True)
+        exe = macos / "ursoDATA"; real = os.path.realpath(sys.executable)
+        if not (exe.is_symlink() and os.readlink(exe) == real):
+            if exe.is_symlink() or exe.exists(): exe.unlink()
+            exe.symlink_to(real)
+        (app / "Contents" / "Info.plist").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0"><dict>'
+            '<key>CFBundleName</key><string>ursoDATA</string><key>CFBundleDisplayName</key><string>ursoDATA</string>'
+            '<key>CFBundleIdentifier</key><string>com.ursosoft.ursodata.dev</string><key>CFBundleExecutable</key><string>ursoDATA</string>'
+            '<key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/>'
+            '</dict></plist>\n')
+        env = dict(os.environ, URSO_BUNDLED="1")
+        code = "import sys; from ursodata.qt.app import main; sys.exit(main(sys.argv[1:]))"
+        sys.stdout.flush(); sys.stderr.flush()
+        os.execve(str(exe), [str(exe), "-c", code, *(argv or [])], env)
+    except Exception:
+        return
 
 
 def main(argv=None):
     if getattr(sys, "frozen", False): _login_path()
+    _mac_bundle_relaunch(argv)
+    _mac_menu_name()
     QApplication.setApplicationName("ursoDATA"); QApplication.setOrganizationName("ursoSOFT")
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
-    ic = STATIC / "logo.png"
+    ic = STATIC / "app-icon.png"   # the app icon (dock / taskbar); the bear mark logo.png sits in the sidebar
+    if not ic.exists(): ic = STATIC / "logo.png"
     if ic.exists(): app.setWindowIcon(QIcon(str(ic)))
     s = QSettings("ursoSOFT", "ursoDATA")
-    f = app.font(); f.setPointSizeF(float(s.value("font_size_v2", default_font_size()))); app.setFont(f)
+    f = app.font(); f.setPointSizeF(float(s.value("font_size_v3", default_font_size()))); app.setFont(f)
     apply_appearance(app, s.value("appearance", "dark"))
     w = Main(); w.apply_scale(); app.installEventFilter(w); w.show()
     return app.exec()

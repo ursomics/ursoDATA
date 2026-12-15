@@ -12,7 +12,7 @@ CARDS = {
     "objects": "What goes into the Seurat and AnnData objects besides the raw counts.",
     "compute": "How much of this computer the aligners may use. More threads is faster; memory must fit the aligner (STAR needs about 32 GB for human).",
     "summary": "A last check before running. Preview commands first: it shows every command and runs nothing.",
-    "results": "When the run finishes, the files and a short report appear here. Progress shows in the Output panel.",
+    "results": "When the run finishes, the files and a short report appear here. Progress and the full log show on this page.",
 }
 
 # One-line hints under individual options

@@ -185,7 +185,7 @@ An Excel-like table with one row per sample, filled in from step 1. Everything y
 | Export | CSV, TSV or Excel |
 | Undo | Ctrl/Cmd+Z in the web table |
 
-Red cells mean an error and amber a warning. The reason shows on hover (web) or in the **Problems** panel (desktop).
+Red cells mean an error and amber a warning. The reason shows on hover (web) or in the list under the table (desktop; double-click a line to jump to its cell).
 
 **Rules checked for you**
 
@@ -253,7 +253,7 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 
 1. Read the summary. It warns you if the sample sheet has errors, a reference is missing, or Seurat 5 isn't installed.
 2. Press **Preview commands (dry run)** first. Nothing is executed; every command that would run is printed in the log so you can check it.
-3. Press **Run** (desktop: also Ctrl/Cmd+Enter). A progress bar shows the current step and the time so far, for example *Step 2 of 4: Annotating · 1:12* (Quantifying FASTQ, Reading samples, Annotating, Writing .h5ad, Writing .rds). It turns green when the run finishes and red if it fails. The full log is below it (desktop: the **Output** panel at the bottom). When it finishes, download the `.rds` and `.h5ad` (web) or click the file links / **Open output folder** (desktop).
+3. Press **Run** (desktop: also Ctrl/Cmd+Enter). A progress bar shows the current step and the time so far, for example *Step 2 of 4: Annotating · 1:12* (Quantifying FASTQ, Reading samples, Annotating, Writing .h5ad, Writing .rds). It turns green when the run finishes and red if it fails. The full log is below it, in the **Log** box. When it finishes, download the `.rds` and `.h5ad` (web) or click the file links / **Open output folder** (desktop).
 
 ![Web UI, step 5: finished run with the progress bar and log](images/web-5-run.png)
 
@@ -348,7 +348,7 @@ Folder pickers in the web UI show the **server's** folders. If your data is in S
 
 ## 8. The desktop app
 
-The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same flowchart at the top of *Data & outputs* and *Run* (Input → QC → Quantify → Metadata → Annotate → Process → Outputs, updated as you change options), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, and **This machine** (which tools are installed, with Install buttons). At the bottom: the **Output** panel (the run log) and **Problems** (sample sheet errors; double-click one to jump to the cell).
+The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same flowchart at the top of *Data & outputs* and *Run* (Input → QC → Quantify → Metadata → Annotate → Process → Outputs, updated as you change options), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, and **This machine** (which tools are installed, with Install buttons). The run log is in the **Log** box on the *Run* page, and sample sheet problems are listed under the table on *Sample info*.
 
 | Shortcut | Action |
 |---|---|
@@ -356,7 +356,7 @@ The desktop app is a native Qt application for Mac, Windows and Linux. It looks 
 | Ctrl/Cmd+S | Save job file |
 | Ctrl/Cmd+1 … 5 | Go to a step |
 | Ctrl/Cmd+Enter | Run |
-| Ctrl/Cmd+J | Show or hide the Output panel |
+| Ctrl/Cmd+J | Go to the Run page and its log |
 | Ctrl/Cmd and + / − (or Ctrl/Cmd + scroll) | Zoom in / out: all text, boxes and buttons scale |
 | Ctrl/Cmd+0 | Back to the default text size |
 

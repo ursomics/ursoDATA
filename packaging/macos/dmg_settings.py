@@ -1,0 +1,29 @@
+# dmgbuild settings for the ursoDATA installer window (used by build_app.sh).
+#   dmgbuild -s packaging/macos/dmg_settings.py -D app=dist/app/ursoDATA.app "ursoDATA 0.1.2" dist/ursoDATA.dmg
+# The window shows dmg-background.png (dmg-background@2x.png on Retina screens): the bear, and an arrow
+# from the app icon (left) to the Applications folder (right).
+import os.path
+
+app = defines.get("app", "dist/app/ursoDATA.app")  # noqa: F821  (dmgbuild provides `defines`)
+here = defines.get("here", "packaging/macos")  # noqa: F821
+appname = os.path.basename(app)
+
+format = "UDZO"
+filesystem = "HFS+"
+size = None
+files = [app]
+symlinks = {"Applications": "/Applications"}
+hide_extensions = [appname]
+icon_locations = {appname: (170, 290), "Applications": (490, 290)}
+
+background = defines.get("background", os.path.join(here, "dmg-background.png"))  # noqa: F821
+window_rect = ((200, 160), (660, 420))
+default_view = "icon-view"
+show_status_bar = False
+show_tab_view = False
+show_toolbar = False
+show_pathbar = False
+show_sidebar = False
+icon_size = 112
+text_size = 13
+arrange_by = None
