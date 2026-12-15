@@ -16,6 +16,11 @@ symlinks = {"Applications": "/Applications"}
 hide_extensions = [appname]
 icon_locations = {appname: (170, 290), "Applications": (490, 290)}
 
+# Icon of the mounted "ursoDATA x.y.z" disk (on the Desktop and in the Finder sidebar): the ursoDATA app icon.
+_icns = os.path.join(here, "ursoDATA.icns")
+if os.path.exists(_icns):
+    icon = _icns
+
 background = defines.get("background", os.path.join(here, "dmg-background.png"))  # noqa: F821
 window_rect = ((200, 160), (660, 420))
 default_view = "icon-view"

@@ -20,14 +20,14 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-**Version 0.1.2**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
+**Version 0.1.3**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.2-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.2/ursoDATA-0.1.2-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| macOS, Intel | [ursoDATA-0.1.2-x86_64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.2/ursoDATA-0.1.2-x86_64.dmg) | As above. |
-| Windows 10/11 | [ursoDATA-Setup-0.1.2.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.2/ursoDATA-Setup-0.1.2.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoDATA-0.1.2-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.2/ursoDATA-0.1.2-x86_64.AppImage) | `chmod +x ursoDATA-0.1.2-x86_64.AppImage`, then double-click it. |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.3-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.3/ursoDATA-0.1.3-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.1.3-x86_64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.3/ursoDATA-0.1.3-x86_64.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-Setup-0.1.3.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.3/ursoDATA-Setup-0.1.3.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.1.3-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.3/ursoDATA-0.1.3-x86_64.AppImage) | `chmod +x ursoDATA-0.1.3-x86_64.AppImage`, then double-click it. |
 
 The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool (it needs conda/Miniforge).
 
@@ -118,7 +118,7 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1   # Windows
 bash packaging/linux/build_appimage.sh                             # Linux: .AppImage
 ```
 
-Or push a version tag (`git tag v0.1.2 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+Or push a version tag (`git tag v0.1.3 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Notes on the Seurat object
 
