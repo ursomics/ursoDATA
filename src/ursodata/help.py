@@ -15,6 +15,44 @@ CARDS = {
     "results": "When the run finishes, the files and a short report appear here. Progress and the full log show on this page.",
 }
 
+# "About this step" box at the top of each page: input -> this step -> output, then why / what it does / what to check.
+# The input and output boxes get a short live detail from the app (e.g. "FASTQ files", ".rds + .h5ad").
+ABOUT = {
+    "data": dict(icon="📁", step="Find samples", inp="Your data", out="Samples + outputs",
+                 why="Everything starts from your raw data and what you want to get out of it.",
+                 does="Looks through the folders you pick, groups the files into samples, works out each sample's file type, and sets which objects to make.",
+                 check="Every sample you expect is listed with the right type badge, and the outputs you want are ticked.",
+                 more="FASTQ files are grouped by sample name (the part before _S1_L001_R1_001). Pipeline output is one folder per sample. "
+                      "VDJ / BCR / TCR folders are skipped. Untick a folder or a sample to leave it out. The project name labels the run; "
+                      "the file name is what the .rds and .h5ad files are called."),
+    "refs": dict(icon="🧬", step="Genome", inp="Species", out="Index + gene names",
+                 why="Reads are aligned to a genome, and every gene needs a name and flags such as mitochondrial or ribosomal.",
+                 does="Downloads (or takes your uploaded) genome FASTA and gene GTF, and builds the aligner index once so later runs reuse it.",
+                 check="The species matches your samples and the genome shows as installed. Tick two species only for xenograft or barnyard samples.",
+                 more="Starting from pipeline output only the GTF is used, to add gene names and flags. The STAR index for human needs about 32 GB of memory "
+                      "and takes a while to build; Kallisto and Salmon indexes are much quicker. Use your own FASTA + GTF "
+                      "for other species or versions; they must come from the same release."),
+    "samples": dict(icon="📋", step="Sample sheet", inp="Samples found", out="Cell metadata",
+                    why="Condition, batch and donor details are what make the data usable for comparisons later.",
+                    does="Copies every column of the sheet to each cell's metadata, in both the Seurat and AnnData objects.",
+                    check="No red cells, every sample ID is unique, and the same condition is always spelled the same way.",
+                    more="Paste a block straight from Excel, fill down with Cmd/Ctrl+D, and add or rename columns with right-click. "
+                         "Import or export CSV, TSV or Excel to keep the sheet with your lab notes. Problems are listed under the sheet; "
+                         "double-click one to jump to its cell."),
+    "options": dict(icon="⚙️", step="Settings", inp="Your choices", out="Run plan",
+                    why="The defaults suit most data, but a few choices change what ends up in the objects.",
+                    does="Sets spliced / unspliced layers, which gene IDs to keep, annotation, and how much of this computer to use.",
+                    check="Threads and memory fit this machine (STAR needs about 32 GB for human) and the gene name option is the one you use.",
+                    more="Only the settings that apply to your experiment and tool are shown. Spliced / unspliced layers are only made when "
+                         "starting from FASTQ. Seurat-only options are greyed out when the .rds output is not ticked."),
+    "run": dict(icon="▶", step="Run", inp="Plan", out="Your objects",
+                why="One click turns your data into ready-to-use objects.",
+                does="Runs QC, counting and annotation, then builds the objects. Progress and the full log show on this page.",
+                check="Preview the commands first. When it is done, check the cell and gene numbers in the report.",
+                more="Preview (dry run) prints every command and runs nothing, so you can check the plan first. The output folder gets "
+                     "the .rds / .h5ad files, sample_metadata.csv, the qc/ reports and job.json, which lets you re-run the same job later."),
+}
+
 # One-line hints under individual options
 OPTIONS = {
     "project_name": "Name of the study. Stored inside the objects (Seurat project name) and in the run summary.",
@@ -85,4 +123,4 @@ def tool_help(assay: str, fastq: bool, key: str) -> str:
 
 
 def as_dict() -> dict:
-    return dict(cards=CARDS, options=OPTIONS, assay=ASSAY, start=START, tools=TOOLS)
+    return dict(cards=CARDS, options=OPTIONS, assay=ASSAY, start=START, tools=TOOLS, about=ABOUT)

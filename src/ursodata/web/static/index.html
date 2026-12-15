@@ -135,6 +135,20 @@ main{max-width:1080px;padding:18px 36px 70px}
 input[type=checkbox],input[type=radio]{width:26px!important;height:26px!important;min-width:26px;accent-color:var(--accent);cursor:pointer;vertical-align:middle;flex:none}
 label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:center}
 #runProg .pbar{height:18px;border:1px solid var(--line);border-radius:9px;background:var(--bg);overflow:hidden}#runFill{height:100%;width:2%;background:var(--accent);border-radius:9px;transition:width .4s;background-image:linear-gradient(45deg,rgba(255,255,255,.18) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.18) 50%,rgba(255,255,255,.18) 75%,transparent 75%);background-size:28px 28px;animation:pbm 1s linear infinite}#runFill.ok{background-color:var(--ok);animation:none;background-image:none}#runFill.bad{background-color:var(--err);animation:none;background-image:none}@keyframes pbm{to{background-position:28px 0}}
+.sys .sysdesc{font-size:.78em;color:var(--mute);line-height:1.35;margin:-2px 0 8px}
+.about{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 18px 14px;margin:0 0 14px}
+.about>summary{cursor:pointer;font-weight:700;font-size:15px;list-style:none;padding:2px 0 8px}.about>summary::-webkit-details-marker{display:none}
+.about>summary:before{content:'\25B8  '}.about[open]>summary:before{content:'\25BE  '}
+.about .ab{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.about .af{display:flex;align-items:center;gap:6px;flex:none}
+.about .bx{width:124px;height:118px;border:1px solid var(--line);border-radius:8px;background:var(--bg);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:8px;gap:6px;box-sizing:border-box}
+.about .bx b{font-size:14px}.about .bx small{color:var(--accent);font-weight:600;font-size:11.5px}
+.about .bx.st{background:var(--accent);border-color:var(--accent);color:#fff}
+.about .aa{color:var(--mute);font-size:16px}
+.about .at{flex:1;min-width:260px;font-size:14px;line-height:1.4}.about .at p{margin:0 0 6px}.about .at p b{color:var(--accent);margin-right:6px}
+.about .at .mo{color:var(--mute);font-size:12px;text-decoration:underline;cursor:pointer;background:none;border:0;padding:0}
+.about .at .more{color:var(--mute);font-size:12.5px;margin-top:6px}
+.about .at .more.hide{display:none}
 </style>
 </head>
 <body>
@@ -148,7 +162,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
     <button data-s="s4"><span class="n">4</span><span><span class="t">Options</span><span class="s" id="ns4">Layers, annotation, compute</span></span></button>
     <button data-s="s5"><span class="n">5</span><span><span class="t">Run</span><span class="s" id="ns5">Preview &amp; build</span></span></button>
   </div>
-  <div class="sys"><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>This machine</h4><div id="sysList"></div><div class="copy">© 2026 Ursus (@ursomics)</div></div>
+  <div class="sys"><div class="theme" id="theme"><button data-th="light">☀︎ Light</button><button data-th="system">Auto</button><button data-th="dark">☾ Dark</button></div><h4>Packages in this machine</h4><div class="sysdesc">Software ursoDATA uses. Green = installed and ready. Red = not installed; you only need it for the option it belongs to. Hover a name to see which step uses it.</div><div id="sysList"></div><div class="copy">© 2026 J. Ursus (@ursomics)</div></div>
 </aside>
 <div class="content">
 <div class="topbar"><h2 id="stepTitle">Data &amp; outputs</h2><p id="stepSub"></p></div>
@@ -156,7 +170,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
 
 <!-- STEP 1 -->
 <section id="s1" class="on">
-  <div class="flow" id="flow1"></div>
+  <div class="about" data-k="data"></div>
   <div class="card"><h2>What kind of data?</h2><p class="d">Pick the experiment type.</p>
     <div class="seg" id="assaySeg">
       <label style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="bulk"><b>Bulk RNA-seq</b><span>Samples &times; genes object</span></label>
@@ -198,6 +212,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
 
 <!-- STEP 2 -->
 <section id="s2">
+  <div class="about" data-k="refs"></div>
   <div class="card"><h2>Reference genome &amp; annotation</h2>
     <p class="d">Built-in genomes download on demand (FASTA + GTF) into the local reference store. The GTF also supplies gene symbols, biotypes and mitochondrial / ribosomal flags for the objects.</p>
     <select id="reference" class="hide"></select>
@@ -220,6 +235,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
 
 <!-- STEP 3 -->
 <section id="s3">
+  <div class="about" data-k="samples"></div>
   <div class="card"><h2>Sample sheet (metadata)</h2>
     <p class="d">Fill it in like Excel. Paste from Excel / Google Sheets (Ctrl/Cmd+V), <b>Ctrl+D</b> fills down, dropdown columns are validated. Everything here is added to every cell's metadata (<code>obs</code> / <code>meta.data</code>) and can be exported as CSV, TSV or Excel.</p>
     <div class="sheetbar">
@@ -240,6 +256,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
 
 <!-- STEP 4 -->
 <section id="s4">
+  <div class="about" data-k="options"></div>
   <div class="card" id="o_unspl"><h2>Spliced / unspliced counts (RNA velocity)</h2>
     <div class="xhelp hide" id="unsplNote" style="border-left:3px solid var(--warn)">⚠ Velocity layers (spliced / unspliced) are not available when you start from existing pipeline output such as Cell Ranger: those files only hold total counts. To get them, choose <b>Start from: FASTQ files</b> and quantify with STARsolo, Kallisto | bustools (nac or lamanno) or Alevin-fry. If your output already contains them (STARsolo with a Velocyto folder, kb nac / lamanno output), they are kept automatically.</div>
     <label class="opt" id="unsplOpt"><input type="checkbox" id="include_unspliced" checked><div><b>Include spliced, unspliced and ambiguous layers</b><span>Adds layers <code>spliced</code>, <code>unspliced</code>, <code>ambiguous</code> to .h5ad and as extra Seurat v5 layers. STARsolo: Velocyto feature. Kallisto|bustools: nac or lamanno workflow. Alevin-fry: USA mode.</span></div></label>
@@ -293,7 +310,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
 
 <!-- STEP 5 -->
 <section id="s5">
-  <div class="flow" id="flow5"></div>
+  <div class="about" data-k="run"></div>
   <div class="card"><h2>Review &amp; run</h2>
     <div id="summary" class="hint" style="font-size:13px"></div>
     <div class="row" style="margin-top:12px">
@@ -347,7 +364,7 @@ async function jpost(u,b){return (await api(u,{method:'POST',headers:{'Content-T
 const TITLES={s1:['Data & outputs','What are you starting from, and what do you want out?'],s2:['Reference genome','Pick or upload the genome used for alignment and gene annotation.'],s3:['Sample info','One row per sample (from the data you chose in step 1). Add condition, batch and other details here. Everything here is attached to every cell.'],s4:['Options','Spliced/unspliced layers, annotation and compute.'],s5:['Review & run','Preview the exact commands, then build your objects.']};
 function go(s){$$('section').forEach(x=>x.classList.toggle('on',x.id===s));$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));$('#stepTitle').textContent=TITLES[s][0];$('#stepSub').textContent=TITLES[s][1];if(s==='s3')seen3=true;if(s==='s5')summary();flow();stepState();window.scrollTo(0,0)}
 let seen3=false;
-function stepState(){const errs=seen3?issues.filter(x=>x.level==='error').length:0,b=n=>$(`#nav button[data-s=${n}]`);
+function stepState(){try{about()}catch(e){};const errs=seen3?issues.filter(x=>x.level==='error').length:0,b=n=>$(`#nav button[data-s=${n}]`);
   const r=ST.refs?.find(x=>x.name===$('#reference').value);
   b('s2').classList.toggle('done',!!r&&r.ready);
   b('s3').classList.toggle('bad',errs>0);b('s3').classList.toggle('done',seen3&&errs===0&&rows.length>0);$('#ns3').textContent=rows.length?`${rows.length} sample${rows.length>1?'s':''}${errs?` · ${errs} error${errs>1?'s':''}`:''}`:'Metadata spreadsheet';
@@ -368,7 +385,26 @@ function addHints(){const H=ST&&ST.help;if(!H||document.body.dataset.hints)retur
   $$('.card>h2').forEach(h=>{const k=CARD_KEYS[h.textContent.trim()];if(!k||!H.cards[k])return;const n=h.nextElementSibling;
     if(n&&n.classList.contains('d')){if(k==='sheet'||k==='summary')return;n.textContent=n.textContent.trim()?n.textContent:H.cards[k];return}
     const p=document.createElement('p');p.className='d';p.textContent=H.cards[k];h.after(p)})}
-function flow(){expHelp();
+function about(){const H=ST&&ST.help&&ST.help.about;if(!H)return;
+  const fq=radio('start')==='fastq',bs=$('#backend'),b=bs&&bs.selectedOptions[0]?bs.selectedOptions[0].text:'';
+  const outs=[];if($('#f_rds').checked)outs.push('.rds');if($('#f_h5ad').checked)outs.push('.h5ad');const o=outs.join(' + ')||'none selected';
+  const n=scanned.length;
+  const io={data:[fq?'FASTQ files':'pipeline output',n?`${n} samples · ${o}`:o],refs:[pick.join(' + '),fq?'aligner index + GTF':'GTF genes'],
+    samples:[`${rows.length} rows`,'every cell'],options:[fq?b:'pipeline output','threads · memory · layers'],
+    run:[fq?`FASTQ files → ${b}`:'pipeline output',o]};
+  const open=localStorage.getItem('aboutOpen')!=='0';
+  $$('div.about').forEach(el=>{const k=el.dataset.k,a=H[k];if(!a)return;
+    el.outerHTML=`<details class="about" data-k="${k}" ${open?'open':''}><summary>About this step</summary><div class="ab">
+      <div class="af"><div class="bx"><b>${esc(a.inp)}</b><small class="ai"></small></div><span class="aa">→</span>
+      <div class="bx st"><b>${a.icon} ${esc(a.step)}</b></div><span class="aa">→</span>
+      <div class="bx"><b>${esc(a.out)}</b><small class="ao"></small></div></div>
+      <div class="at"><p><b>Why</b>${esc(a.why)}</p><p><b>What it does</b>${esc(a.does)}</p><p><b>What to check</b>${esc(a.check)}</p>
+      <button class="mo" type="button">More detail</button><div class="more hide">${esc(a.more)}</div></div></div></details>`});
+  $$('details.about').forEach(el=>{const [i,out]=io[el.dataset.k]||['',''];el.querySelector('.ai').textContent=i||'';el.querySelector('.ao').textContent=out||'';
+    if(!el.dataset.wired){el.dataset.wired=1;
+      el.addEventListener('toggle',()=>{localStorage.setItem('aboutOpen',el.open?'1':'0');$$('details.about').forEach(d=>{if(d!==el&&d.open!==el.open)d.open=el.open})});
+      const mb=el.querySelector('.mo'),mr=el.querySelector('.more');mb.onclick=()=>{mr.classList.toggle('hide');mb.textContent=mr.classList.contains('hide')?'More detail':'Less detail'}}})}
+function flow(){expHelp();about();
   const a=radio('assay'),fq=radio('start')==='fastq',b=$('#backend').value,s=$('#source').value;
   const nm={starsolo:'STARsolo',cellranger:'Cell Ranger',kallisto:'Kallisto | bustools',alevin:'Alevin-fry',spaceranger:'Space Ranger',star:'STAR',hisat2:'HISAT2 + featureCounts',salmon:'Salmon',xenium:'Xenium bundle',cosmx:'CosMx flat files',counts:'Counts table'};
   const nodes=[];

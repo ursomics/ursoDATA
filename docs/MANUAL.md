@@ -348,7 +348,7 @@ Folder pickers in the web UI show the **server's** folders. If your data is in S
 
 ## 8. The desktop app
 
-The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same flowchart at the top of *Data & outputs* and *Run* (Input → QC → Quantify → Metadata → Annotate → Process → Outputs, updated as you change options), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, and **This machine** (which tools are installed, with Install buttons). The run log is in the **Log** box on the *Run* page, and sample sheet problems are listed under the table on *Sample info*.
+The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same **About this step** box at the top of every step (what goes in → what the step does → what comes out, then *Why*, *What it does* and *What to check*, with **More detail**; click the title to fold it away on every page), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, **Packages in this machine** (which tools are installed, with Install buttons), the text size and Light / Auto / Dark switches. Drag the thin line beside the menu to make it wider or narrower. The run log is in the **Log** box on the *Run* page, and sample sheet problems are listed under the table on *Sample info*.
 
 | Shortcut | Action |
 |---|---|

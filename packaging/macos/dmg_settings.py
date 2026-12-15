@@ -14,7 +14,7 @@ size = None
 files = [app]
 symlinks = {"Applications": "/Applications"}
 hide_extensions = [appname]
-icon_locations = {appname: (170, 290), "Applications": (490, 290)}
+icon_locations = {appname: (170, 196), "Applications": (490, 196)}
 
 # Icon of the mounted "ursoDATA x.y.z" disk (on the Desktop and in the Finder sidebar): the ursoDATA app icon.
 _icns = os.path.join(here, "ursoDATA.icns")
@@ -22,13 +22,13 @@ if os.path.exists(_icns):
     icon = _icns
 
 background = defines.get("background", os.path.join(here, "dmg-background.png"))  # noqa: F821
-window_rect = ((200, 160), (660, 420))
+window_rect = ((200, 160), (660, 388))  # 360 px picture + the title bar; the caption stays visible even if Finder shows its status bar
 default_view = "icon-view"
 show_status_bar = False
 show_tab_view = False
 show_toolbar = False
 show_pathbar = False
 show_sidebar = False
-icon_size = 112
+icon_size = 100
 text_size = 13
 arrange_by = None

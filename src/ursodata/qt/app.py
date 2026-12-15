@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QAbstractItemDelegate, QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSizePolicy,
-    QSpinBox, QSplitter, QStyle, QStackedWidget, QStyledItemDelegate, QTableView, QToolBar, QTreeWidget, QTreeWidgetItem,
+    QSpinBox, QSplitter, QStyle, QStackedWidget, QStyledItemDelegate, QTableView, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget, QStatusBar, QStyleFactory, QLayout)
 
 import pandas as pd
@@ -191,6 +191,54 @@ class FlowLayout(QLayout):
             if not test: it.setGeometry(QRect(QPoint(x, y), h))
             x += h.width() + sp; line = max(line, h.height())
         return y + line - r.y()
+
+
+class AboutStep(QFrame):
+    """'About this step' box, like ursoUMAP: input -> this step -> output, then why / what it does / what to check."""
+    _all = []
+    def __init__(self, key, settings):
+        super().__init__(); self.setObjectName("about"); self.settings = settings; a = H.ABOUT[key]
+        v = QVBoxLayout(self); v.setContentsMargins(18, 10, 18, 14); v.setSpacing(8)
+        self.head = QToolButton(); self.head.setObjectName("abouthead"); self.head.setCursor(Qt.PointingHandCursor)
+        self.head.setToolButtonStyle(Qt.ToolButtonTextOnly); scaled(self.head, 1.05, True); v.addWidget(self.head)
+        self.body = QWidget(); bh = QHBoxLayout(self.body); bh.setContentsMargins(0, 0, 0, 0); bh.setSpacing(18); v.addWidget(self.body)
+        fl = QHBoxLayout(); fl.setSpacing(6)
+        self.inp_sub = QLabel(); self.out_sub = QLabel()
+        for i, (cls, title, sub) in enumerate((("abox", a["inp"], self.inp_sub), ("astep", f"{a['icon']}  {a['step']}", None), ("abox", a["out"], self.out_sub))):
+            f = QFrame(); f.setObjectName(cls); f.setFixedSize(132, 128); fv = QVBoxLayout(f); fv.setContentsMargins(8, 8, 8, 8); fv.setSpacing(6)
+            fv.addStretch(1)
+            t = QLabel(title); t.setWordWrap(True); t.setAlignment(Qt.AlignCenter); scaled(t, 1.0, True); fv.addWidget(t)
+            if sub is not None:
+                sub.setObjectName("aboutsub"); sub.setWordWrap(True); sub.setAlignment(Qt.AlignCenter); scaled(sub, 0.85, True); fv.addWidget(sub)
+            fv.addStretch(1); fl.addWidget(f)
+            if i < 2:
+                ar = QLabel("→"); ar.setObjectName("farrow"); scaled(ar, 1.3); fl.addWidget(ar)
+        bh.addLayout(fl)
+        tv = QVBoxLayout(); tv.setSpacing(6)
+        for lbl, key2 in (("Why", "why"), ("What it does", "does"), ("What to check", "check")):
+            l = QLabel(f'<span style="color:{ACCENT};font-weight:700">{lbl}</span>&nbsp;&nbsp;{a[key2]}'); l.setTextFormat(Qt.RichText); l.setWordWrap(True); tv.addWidget(l)
+        self.more = dim(a["more"]); self.more.setVisible(False); scaled(self.more, 0.92)
+        self.more_btn = QLabel('<a href="#" style="color:gray">More detail</a>'); self.more_btn.setTextFormat(Qt.RichText); scaled(self.more_btn, 0.85)
+        self.more_btn.linkActivated.connect(self._toggle_more); tv.addWidget(self.more_btn); tv.addWidget(self.more); tv.addStretch(1)
+        bh.addLayout(tv, 1)
+        AboutStep._all.append(self)
+        self.head.clicked.connect(self._flip)
+        self.set_open(str(settings.value("about_open", "true")).lower() != "false")
+
+    def _flip(self):
+        on = self.body.isHidden()
+        for x in AboutStep._all: x.set_open(on, x is self)
+
+    def set_open(self, on, save=False):
+        self.body.setVisible(on); self.head.setText(("▾" if on else "▸") + "  About this step")
+        if save: self.settings.setValue("about_open", "true" if on else "false")
+
+    def _toggle_more(self, *_):
+        on = not self.more.isVisible(); self.more.setVisible(on)
+        self.more_btn.setText(f'<a href="#" style="color:gray">{"Less detail" if on else "More detail"}</a>')
+
+    def set_io(self, inp, out):
+        self.inp_sub.setText(inp); self.inp_sub.setVisible(bool(inp)); self.out_sub.setText(out); self.out_sub.setVisible(bool(out))
 
 
 class FlowChart(QWidget):
@@ -509,11 +557,14 @@ class Main(QMainWindow):
                                      self.settings.value("appearance", "dark"), self.set_appearance, "theme"))
         sv.addSpacing(4)
         mv = QVBoxLayout(); mv.setSpacing(6)
-        tl = QLabel("THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); mv.addWidget(tl)
+        tl = QLabel("PACKAGES IN THIS MACHINE"); tl.setStyleSheet("color:gray;font-weight:600;letter-spacing:1px"); scaled(tl, 0.8); mv.addWidget(tl)
+        tdesc = dim("Software ursoDATA uses. Green = installed and ready. Red = not installed; you only need it for the "
+                    "option it belongs to. Hover a name to see which step uses it."); scaled(tdesc, 0.85); mv.addWidget(tdesc)
         self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(2); mv.addLayout(self.tool_box)
         self.inst_all = QPushButton("Install all missing"); self.inst_all.clicked.connect(lambda: self.install(self._missing())); mv.addWidget(self.inst_all)
         self.inst_why = dim(""); mv.addWidget(self.inst_why)
         sv.addLayout(mv); sv.addStretch(1)
+        cr = QLabel("© 2026 J. Ursus (@ursomics)"); cr.setStyleSheet("color:gray"); scaled(cr, 0.85); sv.addSpacing(8); sv.addWidget(cr)
         # the whole sidebar scrolls when the text is zoomed far in, so nothing is ever squeezed or clipped
         ssc = QScrollArea(); ssc.setWidgetResizable(True); ssc.setFrameShape(QFrame.NoFrame); ssc.setObjectName("side")
         ssc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); side.setObjectName("sidein"); ssc.setWidget(side); self.side_scroll = ssc
@@ -531,9 +582,12 @@ class Main(QMainWindow):
         sw = int(self.settings.value("side_width", 0) or 0)
         self._side_w0 = sw or 310; self._split_done = False
         self.split.splitterMoved.connect(lambda *_: self.settings.setValue("side_width", self.split.sizes()[0]))
-        self.pages = {}
+        self.pages = {}; self.abouts = {k: AboutStep(k, self.settings) for k, *_ in STEPS}
         for k, title, sub, _ in STEPS:
             self.pages[k] = getattr(self, f"_page_{k}")(title, sub); self.stack.addWidget(self.pages[k])
+            body = getattr(self.pages[k], "body", None)
+            if body is not None and self.abouts[k].parent() is None: body.insertWidget(2, self.abouts[k])
+        self.update_flow()
         self.setCentralWidget(root)
         self.status = QStatusBar(); self.setStatusBar(self.status)
         self._menus()
@@ -564,6 +618,11 @@ class Main(QMainWindow):
             QPushButton#primary {{ background: {ACCENT}; color: #1e1e1e; border: none; border-radius: 6px; padding: 6px 16px; font-weight: 600; }}
             QPushButton#primary:hover {{ background: #e0ad7c; }}
             QPushButton#primary:disabled {{ background: #6b5a48; color: #333; }}
+            QFrame#about {{ border: 1px solid palette(mid); border-left: 4px solid {ACCENT}; border-radius: 10px; background: palette(base); }}
+            QToolButton#abouthead {{ border: none; background: transparent; padding: 2px 0; }}
+            QFrame#abox {{ border: 1px solid palette(mid); border-radius: 8px; background: palette(window); }}
+            QFrame#astep {{ border: none; border-radius: 8px; background: {ACCENT}; }} QFrame#astep QLabel {{ color: white; }}
+            QLabel#aboutsub {{ color: {ACCENT}; }}
             #fnode, #fnodeio, #fnodeout {{ border: 1px solid palette(mid); border-radius: 10px; background: palette(base); }}
             #fnodeio {{ background: palette(alternate-base); }} #fnodeout {{ border: 1px solid {ACCENT}; }}
             QLabel#fcap {{ color: gray; letter-spacing: 1px; }} QLabel#farrow {{ color: gray; padding: 0 4px; }}
@@ -713,7 +772,7 @@ class Main(QMainWindow):
         self.update_flow()
 
     def update_flow(self):
-        if not hasattr(self, "flow5"): return
+        if not hasattr(self, "annotate_genes") or not hasattr(self, "f_rds"): return
         a, fq = self.assay(), self.fq()
         nm = {"starsolo": "STARsolo", "cellranger": "Cell Ranger", "kallisto": "Kallisto | bustools", "alevin": "Alevin-fry", "spaceranger": "Space Ranger",
               "star": "STAR", "hisat2": "HISAT2 + featureCounts", "salmon": "Salmon", "xenium": "Xenium bundle", "cosmx": "CosMx flat files", "counts": "Counts table"}
@@ -727,7 +786,22 @@ class Main(QMainWindow):
         nodes.append(("Metadata", "Sample sheet", 0))
         nodes.append(("Annotate", "GTF genes + QC" if self.annotate_genes.isChecked() else "QC metrics", 0))
         outs = (["Seurat v5 .rds"] if self.f_rds.isChecked() else []) + (["AnnData .h5ad"] if self.f_h5ad.isChecked() else [])
-        self.flow1.set_nodes(nodes, outs); self.flow5.set_nodes(nodes, outs)
+        self._plan = " → ".join(n[1] for n in nodes if n[0] in ("Input", "Quantify")); self._outs = outs
+        if hasattr(self, "abouts"): self.update_about()
+
+    def update_about(self):
+        if not hasattr(self, "_plan"): return
+        fq = self.fq(); outs = getattr(self, "_outs", [])
+        o = " + ".join(x.split()[-1] for x in outs) or "none selected"
+        n = len(self.scanned) if hasattr(self, "scanned") else 0
+        ref = self.reference() if hasattr(self, "pick") else ""
+        b = self.backend.currentText() if fq else ""
+        io = {"data": ("FASTQ files" if fq else "pipeline output", f"{n} samples · {o}" if n else o),
+              "refs": (" + ".join(getattr(self, "pick", [])) or ref, "aligner index + GTF" if fq else "GTF genes"),
+              "samples": (f"{self.model.rowCount()} rows" if hasattr(self, "model") else "", "every cell"),
+              "options": (b or "pipeline output", "threads · memory · layers"),
+              "run": (self._plan, o)}
+        for k, (i, out) in io.items(): self.abouts[k].set_io(i, out)
 
     def update_nav(self):
         n = len(self.scanned); live = {skey(r) for r in self.model.rows}; on = sum(1 for r in self.scanned if skey(r) in live)
@@ -739,11 +813,11 @@ class Main(QMainWindow):
                 "options": f"{self.threads.value()} threads · {self.mem.value()} GB", "run": " + ".join(self.formats()) or "no outputs"}
         for i, s in enumerate(STEPS):
             self.nav.item(i).setText(f"{i + 1}   {s[1]}\n      {subs[s[0]]}"); self.nav.item(i).setData(Qt.UserRole + 2, subs[s[0]])
+        if hasattr(self, "abouts"): self.update_about()
 
     # ------------------------------------------------------------ page 1: data & outputs
     def _page_data(self, title, sub):
         p = self.page(title, sub); v = p.body
-        self.flow1 = FlowChart(); v.addWidget(self.flow1)
         box, b = card("Experiment", H.CARDS["experiment"]); fl = FormLayout(); fl.setLabelAlignment(Qt.AlignLeft); b.addLayout(fl)
         self.assay_g = QButtonGroup(self); ah = QHBoxLayout()
         for val, lbl in (("bulk", "Bulk RNA-seq"), ("singlecell", "Single-cell"), ("spatial", "Spatial")):
@@ -1214,7 +1288,7 @@ class Main(QMainWindow):
         w = QWidget(); v = QVBoxLayout(w); v.setContentsMargins(36, 24, 36, 16); v.setSpacing(10)
         v.addWidget(h1(title)); v.addWidget(dim(sub))
         t = dim("Every column is copied to each cell's metadata, so you can colour and split by condition, batch, donor and so on later." + " Double-click a cell to edit, paste from Excel with Cmd/Ctrl+V, right-click for more (fill down, add / rename columns). Columns marked * are required; problems show in red and are listed under the table (double-click one to jump to its cell).")
-        scaled(t, 0.9); v.addWidget(t)
+        v.addWidget(self.abouts["samples"])
         tb = QHBoxLayout()
         for lbl, fn in (("+ Row", lambda: self.model.add_row()), ("+ Column", lambda: self.sheet.add_column()),
                         ("Delete rows", lambda: self.model.remove_rows([i.row() for i in self.sheet.selectedIndexes()])),
@@ -1332,7 +1406,6 @@ class Main(QMainWindow):
     # ------------------------------------------------------------ page 5: run
     def _page_run(self, title, sub):
         p = self.page(title, sub); v = p.body
-        self.flow5 = FlowChart(); v.addWidget(self.flow5)
         box, b = card("Summary", H.CARDS["summary"]); self.summary = QLabel(""); self.summary.setTextFormat(Qt.RichText); self.summary.setWordWrap(True); b.addWidget(self.summary)
         self.summary_w = QLabel(""); self.summary_w.setObjectName("warn"); self.summary_w.setWordWrap(True); b.addWidget(self.summary_w)
         bh = QHBoxLayout(); self.run_btn = QPushButton("▶  Run"); self.run_btn.setObjectName("primary"); self.run_btn.setMinimumHeight(34)
@@ -1534,7 +1607,7 @@ class Main(QMainWindow):
         for k in self._shown_tools():
             w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(2, 0, 0, 0); w.setProperty("toolrow", True)
             w.setFixedHeight(int(QApplication.font().pointSizeF() * 2.2))      # same height with or without an Install button
-            dot = QLabel("●"); dot.setStyleSheet(f"color:{'#3fb950' if self._have(k) else '#f0716b'}"); scaled(dot, 0.7); h.addWidget(dot)
+            dot = QLabel("●"); dot.setStyleSheet(f"color:{'#3fb950' if self._have(k) else '#f0716b'}"); scaled(dot, 0.95); h.addWidget(dot)
             nm = QLabel({"Seurat": "Seurat v5 (R)"}.get(k, k)); have = self._have(k)
             nm.setStyleSheet("font-weight:600" if have else "color:gray"); h.addWidget(nm, 1)
             w.setToolTip(TOOLS.get(k, ""))
