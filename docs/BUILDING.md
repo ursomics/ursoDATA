@@ -48,6 +48,26 @@ Later changes:
 git add -A && git commit -m "what changed" && git push
 ```
 
+### Working on another Mac
+
+GitHub is the shared copy, so any computer can pick up where the other left off.
+
+1. **Get the code** (once per computer):
+   ```bash
+   brew install gh && gh auth login        # sign in to GitHub
+   mkdir -p ~/Projects/ursoSOFT && cd ~/Projects/ursoSOFT
+   gh repo clone <your-account>/ursoDATA
+   cd ursoDATA
+   conda env create -f environment.yml && conda activate ursodata
+   ```
+2. **Every time**: `git pull` before you start, and `git add -A && git commit -m "…" && git push` when you finish. If you edited on both computers without pulling, `git pull` merges the changes; fix any file it reports as a conflict, then commit.
+3. **Signing certificate.** A Developer ID certificate only works on a Mac that has its private key. Either:
+   * **Move it**: on the old Mac, Keychain Access → *login* → *My Certificates* → right-click *Developer ID Application: …* → **Export** → save as `.p12` with a password. Copy it to the new Mac and double-click it.
+   * **Or make a new one** on the new Mac (section 2, step 1). If *Developer ID Application* is greyed out, your team role (for example Admin) is not allowed to create it: ask the team's Account Holder to create it or to give you access to cloud-managed Developer ID certificates.
+4. **Notarization login** is stored per Mac: run the `xcrun notarytool store-credentials` command from section 2, step 3 again.
+
+The GitHub build (section 5) needs none of this: it uses the `.p12` you stored as a secret.
+
 ---
 
 ## 2. Mac: signed and notarized `.dmg`
@@ -56,7 +76,7 @@ A signed and notarized dmg opens on any Mac without the "unidentified developer"
 
 ### One-time setup
 
-1. **Developer ID certificate.** Xcode → Settings → Accounts → select your Apple ID → Manage Certificates → **+** → *Developer ID Application*. (Or create it at developer.apple.com → Certificates, then double-click the downloaded file.) Check it is there:
+1. **Developer ID certificate.** Xcode → Settings → Apple Accounts → select your Apple ID → Manage Certificates → **+** → *Developer ID Application*. (Or create it at developer.apple.com → Certificates, then double-click the downloaded file.) Check it is there:
    ```bash
    security find-identity -v -p codesigning
    ```
@@ -149,7 +169,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-**Mac signing on GitHub.** Without secrets, the Mac build is unsigned (it opens only after right-click → Open). To sign and notarize, add these in GitHub → your repo → Settings → Secrets and variables → Actions → *New repository secret*:
+**Mac signing on GitHub.** Without secrets, the Mac build is unsigned: users must click **Open Anyway** in System Settings → Privacy & Security the first time (see the manual, section 2.2). To sign and notarize, add these in GitHub → your repo → Settings → Secrets and variables → Actions → *New repository secret*:
 
 | Secret | What to put in it |
 |---|---|

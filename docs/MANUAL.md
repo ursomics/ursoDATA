@@ -27,7 +27,7 @@ Along the way it can run quality control (FastQC and MultiQC), align and count r
 
 ### 2.1 The app (easiest)
 
-Download the file for your computer from the project's GitHub **Releases** page:
+Download the file for your computer from the project's GitHub **Releases** page (on the repository page, click **Releases** on the right, open the newest release, and look under **Assets**):
 
 * **Mac**: `ursoDATA-<version>-arm64.dmg` (Apple Silicon: M1 and later) or `-x86_64.dmg` (Intel). Open it and drag **ursoDATA** to **Applications**.
 * **Windows**: `ursoDATA-Setup-<version>.exe`. Run it and follow the installer.
@@ -35,7 +35,13 @@ Download the file for your computer from the project's GitHub **Releases** page:
 
 The app can read pipeline output and write `.h5ad` files straight away. For FASTQ processing and `.rds` files you also need the aligners and R/Seurat. The app lists them under **This machine** with an **Install** button next to each missing one. Installing needs [Miniforge](https://github.com/conda-forge/miniforge); the tools go into `~/.ursodata/tools`.
 
-### 2.2 From source with conda (Mac, Windows, Linux)
+### 2.2 First launch
+
+* **Mac**: if the app is not signed with a Developer ID, macOS says it *cannot verify* ursoDATA. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the ursoDATA message (or right-click the app in Applications → **Open**). You only do this once.
+* **Windows**: if SmartScreen shows *Windows protected your PC*, click **More info → Run anyway**.
+* **Linux**: if the AppImage won't start with a FUSE error, run it with `--appimage-extract-and-run` or install `libfuse2`.
+
+### 2.3 From source with conda (Mac, Windows, Linux)
 
 1. Install **Miniforge** from https://github.com/conda-forge/miniforge and open a new Terminal (on Windows, the *Miniforge Prompt*).
 2. Get the code (download the zip from GitHub and unzip it, or `git clone`), then go into the folder:
@@ -56,7 +62,7 @@ The app can read pipeline output and write `.h5ad` files straight away. For FAST
 
 To update later: get the new code, then `conda activate ursodata` and `pip install -e .` in the folder.
 
-### 2.3 Python only (pip)
+### 2.4 Python only (pip)
 
 ```
 pip install -e ".[desktop]"
@@ -64,11 +70,11 @@ pip install -e ".[desktop]"
 
 This gives you the app and all the "start from existing output" features, plus `.h5ad` files. Add `.[desktop]` for the desktop app. For `.rds` files you also need R with the **Seurat ≥ 5** package. For FASTQ processing you need the aligners on your PATH.
 
-### 2.4 Cell Ranger and Space Ranger
+### 2.5 Cell Ranger and Space Ranger
 
 These 10x Genomics programs are not run inside ursoDATA because of their licence. What does work is their **output**: a Cell Ranger `outs` folder (or `.h5`) and a Space Ranger `outs` folder are loaded like any other pipeline output (Step 1, *Existing pipeline output*).
 
-### 2.5 Docker
+### 2.6 Docker
 
 ```
 docker build -t ursodata .
@@ -77,7 +83,7 @@ docker run -p 8765:8765 -v $PWD:/data -v urso_refs:/refs ursodata
 
 Open the address printed in the log (it ends with `?token=...`). The image contains the full toolset (aligners, R, Seurat).
 
-### 2.6 Checking that it works
+### 2.7 Checking that it works
 
 ```
 ud demo
@@ -331,7 +337,7 @@ Example job files are in the `examples` folder. Any option in the app can also b
 
 ## 7. Using it on a server (AWS EC2)
 
-1. Install ursoDATA on the instance (section 2.2, with `environment-full.yml`).
+1. Install ursoDATA on the instance (section 2.3, with `environment-full.yml`).
 2. Start it there: `ud web`.
 3. On your own computer open a tunnel: `ssh -L 8765:localhost:8765 user@ec2-address`.
 4. Browse to http://localhost:8765.
