@@ -20,12 +20,12 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-Ready-made apps are on the [Releases](../../releases) page:
+Ready-made apps are on the [Releases](../../releases) page. Open the newest release (marked **Latest**) and download your file under **Assets**:
 
 | System | File | Notes |
 |---|---|---|
-| macOS (Apple Silicon / Intel) | `ursoDATA-<version>-arm64.dmg` / `-x86_64.dmg` | Signed and notarized. Open the dmg and drag ursoDATA to Applications. |
-| Windows 10/11 | `ursoDATA-Setup-<version>.exe` | Installer. |
+| macOS (Apple Silicon / Intel) | `ursoDATA-<version>-arm64.dmg` / `-x86_64.dmg` | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| Windows 10/11 | `ursoDATA-Setup-<version>.exe` | Installer. If SmartScreen appears: **More info → Run anyway**. |
 | Linux | `ursoDATA-<version>-x86_64.AppImage` | `chmod +x` it and double-click. |
 
 The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool (it needs conda/Miniforge).
@@ -59,6 +59,8 @@ ud tools                                 # shows which aligners / R / Seurat wer
 |---|---|---|
 | `environment.yml` | Python 3.12, desktop app (PySide6), web UI, every pipeline-output reader, `.h5ad` output. Missing tools can be installed later from the app. | Laptops (Mac, Windows, Linux) |
 | `environment-full.yml` | All of the above plus STAR, HISAT2, Salmon, Kallisto, kb, simpleaf, FastQC, MultiQC, R and Seurat 5. | Linux workstations and servers (AWS EC2) |
+
+**On another computer**: clone the repository there and repeat the steps above. Before you start work, run `git pull` to get the latest changes; when you finish, `git add -A && git commit -m "…" && git push`. See [docs/BUILDING.md](docs/BUILDING.md#working-on-another-mac) for moving the Apple signing certificate.
 
 Extras with pip, inside the environment: `pip install -e ".[dev]"` (tests).
 
