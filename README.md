@@ -144,3 +144,17 @@ pip install -e ".[dev]" && pytest -q
 Project layout: `src/ursodata/` (engine, `qt/` desktop app, `web/` web UI, `R/` Seurat script), `packaging/` (app builds), `docs/`, `examples/`, `tests/`.
 
 © 2026 Ursus (@ursomics) · MIT licence
+
+## Code signing policy
+
+Free code signing for the Windows installer is provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+**Team roles**
+- Committers and reviewers: [ursomics](https://github.com/ursomics)
+- Approvers: [ursomics](https://github.com/ursomics)
+
+The macOS apps are signed with an Apple Developer ID and notarized by Apple.
+
+## Privacy
+
+ursoDATA does not send any information to other networked systems unless you ask it to. The only network use is downloading reference genomes (GENCODE / Ensembl) and installing tools (conda-forge / bioconda) when you press **Download** or **Install**.
