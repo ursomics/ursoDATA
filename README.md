@@ -20,13 +20,14 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-Ready-made apps are on the [Releases](../../releases) page. Open the newest release (marked **Latest**) and download your file under **Assets**:
+**Version 0.1.0**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
-| System | File | Notes |
+| System | Download | Notes |
 |---|---|---|
-| macOS (Apple Silicon / Intel) | `ursoDATA-<version>-arm64.dmg` / `-x86_64.dmg` | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| Windows 10/11 | `ursoDATA-Setup-<version>.exe` | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux | `ursoDATA-<version>-x86_64.AppImage` | `chmod +x` it and double-click. |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.0-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.0/ursoDATA-0.1.0-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.1.0-x86_64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.0/ursoDATA-0.1.0-x86_64.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-Setup-0.1.0.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.0/ursoDATA-Setup-0.1.0.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.1.0-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.0/ursoDATA-0.1.0-x86_64.AppImage) | `chmod +x ursoDATA-0.1.0-x86_64.AppImage`, then double-click it. |
 
 The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool (it needs conda/Miniforge).
 
