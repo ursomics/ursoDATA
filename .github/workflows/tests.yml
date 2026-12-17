@@ -3,7 +3,9 @@ on: [push, pull_request]
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    strategy: { matrix: { python: ["3.10", "3.12"] } }
+    strategy:
+      fail-fast: false
+      matrix: { python: ["3.10", "3.12"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
