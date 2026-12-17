@@ -20,8 +20,8 @@ jobs:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Import Developer ID certificate
@@ -53,7 +53,7 @@ jobs:
         env:
           PYTHON: python
         run: bash packaging/macos/build_app.sh ${{ steps.cert.outputs.mode }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ursoDATA-macos-${{ runner.arch }}
           path: dist/*.dmg
@@ -61,8 +61,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Inno Setup
@@ -81,7 +81,7 @@ jobs:
           URSO_SIGN_PASS: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ursoDATA-windows
           path: |
@@ -91,8 +91,8 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Qt runtime libraries
@@ -105,7 +105,7 @@ jobs:
         env:
           PYTHON: python
         run: bash packaging/linux/build_deb_tar.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ursoDATA-linux
           path: |
@@ -119,18 +119,18 @@ jobs:
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: src
       - name: Release notes
         run: |
           VER="${GITHUB_REF_NAME#v}"
           sed "s/{VER}/$VER/g" src/packaging/release_notes.md > notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           name: ursoDATA ${{ github.ref_name }}
