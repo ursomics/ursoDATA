@@ -106,11 +106,25 @@ This makes tiny synthetic data and builds both files from it. Look in the `ursod
 
 `ud` is the short command; `ursodata`, and the old names `uo` and `ursoobject`, do the same thing.
 
-The desktop app and the web UI follow the same five steps. Both have a dark and a light look: in the desktop app use **View → Appearance** (Dark, Light, or System); in the web UI use the **Light / Auto / Dark** switch at the bottom of the sidebar.
+The desktop app and the web UI follow the same five steps and look the same.
 
-![Desktop app, dark](images/desktop-1-data.png?v=0.1.6)
+![The desktop app: numbered steps on the left, the page for the current step on the right](screenshots/desktop-01-data.png)
 
-![Desktop app, light](images/desktop-light.png?v=0.1.6)
+What you see:
+
+* **Left sidebar**: the five steps, each with a round number and a status line under it (for example "4 of 4 samples" or "human"). The current step has an orange number. Below them are the **Run** and **Preview (dry run)** buttons, the **A / A / A** text-size switch, the **Light / Auto / Dark** switch and **Packages in this machine** (green dot = installed, red = missing, with an **Install** button). Drag the thin line on the right edge of the sidebar to make it wider or narrower.
+* **About this step** (top of every page): what goes in → what this step does → what comes out, then *Why*, *What it does* and *What to check*. **More detail** opens a longer explanation. Click the title to fold the box away on every page; ursoDATA remembers it.
+* **Cards** below it hold the settings for the step. Grey text under each setting explains it.
+
+The light look (**Light** at the bottom of the sidebar; **Auto** follows your computer):
+
+![Desktop app, light](screenshots/desktop-12-light.png)
+
+The web UI (`ud web`) has the same layout in your browser:
+
+![Web UI, step 1](screenshots/web-01-data.png)
+
+![Web UI, light](screenshots/web-07-light.png)
 
 ---
 
@@ -149,9 +163,21 @@ Which quantification tool?
 | Kallisto\|bustools | Very fast, low memory. Workflows: **nac** (mature / nascent / ambiguous), **lamanno** (spliced / unspliced), **standard** (total only). |
 | Alevin-fry (simpleaf) | Selective alignment, USA mode for spliced / unspliced / ambiguous. |
 
-![Web UI, step 1: single-cell, starting from Cell Ranger output](images/web-1-data.png?v=0.1.6)
+**Step 1 in pictures.** Choose the experiment type and where you start (here: single-cell, Cell Ranger output):
 
-![Desktop app, step 1](images/desktop-1-data.png?v=0.1.6)
+![Step 1: experiment type and start point](screenshots/desktop-01-data.png)
+
+Press **Choose data folder…**. The folder gets a tick box, and every sample found is listed with its type badge (here MTX):
+
+![Step 1: Your data, with the folder and the 4 samples it found](screenshots/desktop-02-your-data.png)
+
+The same card in the web UI:
+
+![Web UI: Your data and Project & outputs](screenshots/web-02-your-data.png)
+
+Set the project name, the file name (the preview shows the files you will get) and the output folder, and tick the outputs:
+
+![Step 1: Project & outputs](screenshots/desktop-03-outputs.png)
 
 ### Step 2. Reference genome
 
@@ -165,9 +191,17 @@ The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque
 
 Genomes are stored in `~/.ursodata/references` (change it with the `URSO_REF_DIR` environment variable). The GTF is also used for **gene annotation**: gene symbols, Ensembl IDs, biotype, chromosome, and flags for mitochondrial, ribosomal and hemoglobin genes.
 
-![Web UI, step 2: reference genome table](images/web-2-reference.png?v=0.1.6)
+**Step 2 in pictures.** Tick the species. "Installed and ready" means nothing has to be downloaded; other rows have **Download** and **Upload files** buttons:
 
-![Desktop app, step 2](images/desktop-2-reference.png?v=0.1.6)
+![Step 2: the reference genome table](screenshots/desktop-04-reference.png)
+
+Lower on the page: **Build index** and **Add your own genome**:
+
+![Step 2: build an index, or add your own FASTA + GTF](screenshots/desktop-05-own-genome.png)
+
+The web UI:
+
+![Web UI, step 2](screenshots/web-03-reference.png)
 
 ### Step 3. Sample info (the metadata sheet)
 
@@ -224,9 +258,13 @@ What goes in `path`?
 
 You can also merge a **per-cell table** (CSV/TSV whose first column is the cell barcode) in step 4.
 
-![Web UI, step 3: sample sheet](images/web-3-samples.png?v=0.1.6)
+**Step 3 in pictures.** One row per sample, filled in from step 1. Here `condition`, `batch` and `tissue` were added; every column ends up in each cell's metadata:
 
-![Desktop app, step 3](images/desktop-3-samples.png?v=0.1.6)
+![Step 3: the sample sheet](screenshots/desktop-06-samples.png)
+
+The web UI, with a dropdown in every column heading:
+
+![Web UI, step 3](screenshots/web-04-samples.png)
 
 ### Step 4. Options
 
@@ -248,9 +286,17 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 | FastQC + MultiQC | Quality reports for FASTQ runs (in the `qc` folder) |
 | Threads, memory | Computer resources for the aligners |
 
-![Web UI, step 4: options](images/web-4-options.png?v=0.1.6)
+**Step 4 in pictures.** Only the options that apply to your data are shown. Starting from Cell Ranger output, the spliced / unspliced option is replaced by a notice, and **Matrix to load** and the Seurat layer options appear:
 
-![Desktop app, step 4](images/desktop-4-options.png?v=0.1.6)
+![Step 4: quantification and object options](screenshots/desktop-07-options.png)
+
+Further down: annotation, gene IDs, row names, cell-type labels, and **Compute** (threads and memory):
+
+![Step 4: annotation and compute](screenshots/desktop-08-compute.png)
+
+The web UI:
+
+![Web UI, step 4](screenshots/web-05-options.png)
 
 ### Step 5. Run
 
@@ -258,9 +304,21 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 2. Press **Preview commands (dry run)** first. Nothing is executed; every command that would run is printed in the log so you can check it.
 3. Press **Run** (desktop: also Ctrl/Cmd+Enter). A progress bar shows the current step and the time so far, for example *Step 2 of 4: Annotating · 1:12* (Quantifying FASTQ, Reading samples, Annotating, Writing .h5ad, Writing .rds). It turns green when the run finishes and red if it fails. The full log is below it, in the **Log** box. When it finishes, download the `.rds` and `.h5ad` (web) or click the file links / **Open output folder** (desktop).
 
-![Web UI, step 5: finished run with the progress bar and log](images/web-5-run.png?v=0.1.6)
+**Step 5 in pictures.** The summary before running:
 
-![Desktop app, step 5](images/desktop-5-run.png?v=0.1.6)
+![Step 5: the summary, with Run, Preview commands and Open output folder](screenshots/desktop-09-run-summary.png)
+
+After the run: a green bar, the time it took, and links to the `.h5ad` and `.rds` files:
+
+![Step 5: finished run](screenshots/desktop-10-run-finished.png)
+
+The **Log** box shows every step and file written:
+
+![Step 5: the log](screenshots/desktop-11-run-log.png)
+
+The web UI, after a finished run:
+
+![Web UI, step 5](screenshots/web-06-run.png)
 
 ---
 

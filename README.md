@@ -13,7 +13,7 @@ Reference genome (human, macaque, pig, mouse, rat, mixed species, or your own FA
 ```
 
 <p align="center">
-<img src="docs/images/desktop-1-data.png?v=0.1.6" alt="ursoDATA desktop app" width="49%"> <img src="docs/images/web-2-reference.png?v=0.1.6" alt="ursoDATA web UI" width="49%">
+<img src="docs/screenshots/desktop-01-data.png" alt="ursoDATA desktop app" width="49%"> <img src="docs/screenshots/web-01-data.png" alt="ursoDATA web UI" width="49%">
 </p>
 
 The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILDING.md](docs/BUILDING.md) explains how to build the Mac `.dmg`, Windows `.exe` and Linux AppImage, `.deb` and `.tar.gz`.
@@ -33,9 +33,21 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 On a Mac, opening the dmg shows this window. Drag **ursoDATA** onto **Applications**:
 
-<p align="center"><img src="docs/images/macos-installer.png" alt="ursoDATA dmg installer window" width="560"></p>
+<p align="center"><img src="docs/screenshots/mac-installer.png" alt="ursoDATA dmg installer window" width="560"></p>
 
 The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool (it needs conda/Miniforge).
+
+## A quick tour
+
+Five steps, the same in the desktop app and the web UI. Each page starts with an **About this step** box: what goes in, what the step does, what comes out, and what to check.
+
+| | |
+|---|---|
+| **1. Data & outputs**: pick the experiment type and your data folder(s); every sample found is listed with its file type. <br><img src="docs/screenshots/desktop-02-your-data.png" width="100%"> | **2. Reference genome**: tick the species; download or upload a genome, or add your own FASTA + GTF. <br><img src="docs/screenshots/desktop-04-reference.png" width="100%"> |
+| **3. Sample info**: an Excel-like sheet, one row per sample; every column goes into each cell's metadata. <br><img src="docs/screenshots/desktop-06-samples.png" width="100%"> | **4. Options**: only the options that apply to your data, with an explanation under each. <br><img src="docs/screenshots/desktop-07-options.png" width="100%"> |
+| **5. Run**: preview the commands, run, and follow the progress bar and log. <br><img src="docs/screenshots/desktop-10-run-finished.png" width="100%"> | **Light or dark**, three text sizes, and a sidebar you can drag wider. <br><img src="docs/screenshots/desktop-12-light.png" width="100%"> |
+
+The [user manual](docs/MANUAL.md) walks through every step with more screenshots.
 
 ## What it does
 
