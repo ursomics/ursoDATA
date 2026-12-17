@@ -16,18 +16,24 @@ Reference genome (human, macaque, pig, mouse, rat, mixed species, or your own FA
 <img src="docs/images/desktop-1-data.png" alt="ursoDATA desktop app" width="49%"> <img src="docs/images/web-2-reference.png" alt="ursoDATA web UI" width="49%">
 </p>
 
-The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILDING.md](docs/BUILDING.md) explains how to build the Mac `.dmg`, Windows `.exe` and Linux AppImage.
+The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILDING.md](docs/BUILDING.md) explains how to build the Mac `.dmg`, Windows `.exe` and Linux AppImage, `.deb` and `.tar.gz`.
 
 ## Download
 
-**Version 0.1.5**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
+**Version 0.1.6**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.5-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.5/ursoDATA-0.1.5-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| macOS, Intel | [ursoDATA-0.1.5-x86_64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.5/ursoDATA-0.1.5-x86_64.dmg) | As above. |
-| Windows 10/11 | [ursoDATA-Setup-0.1.5.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.5/ursoDATA-Setup-0.1.5.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoDATA-0.1.5-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.5/ursoDATA-0.1.5-x86_64.AppImage) | `chmod +x ursoDATA-0.1.5-x86_64.AppImage`, then double-click it. |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.6-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.6/ursoDATA-0.1.6-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.1.6-x86_64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.6/ursoDATA-0.1.6-x86_64.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-Setup-0.1.6.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.6/ursoDATA-Setup-0.1.6.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.1.6-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.6/ursoDATA-0.1.6-x86_64.AppImage) | `chmod +x ursoDATA-0.1.6-x86_64.AppImage`, then double-click it. |
+| Linux: Debian / Ubuntu (x86_64) | [ursodata_0.1.6_amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.1.6/ursodata_0.1.6_amd64.deb) | `sudo apt install ./ursodata_0.1.6_amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
+| Linux: any distro (x86_64) | [ursoDATA-0.1.6-x86_64-linux.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.1.6/ursoDATA-0.1.6-x86_64-linux.tar.gz) | `tar xzf ursoDATA-0.1.6-x86_64-linux.tar.gz`, then `./ursoDATA-0.1.6-x86_64-linux/install.sh` (no sudo; `--remove` uninstalls). |
+
+On a Mac, opening the dmg shows this window. Drag **ursoDATA** onto **Applications**:
+
+<p align="center"><img src="docs/images/macos-installer.png" alt="ursoDATA dmg installer window" width="560"></p>
 
 The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool (it needs conda/Miniforge).
 
@@ -116,9 +122,10 @@ Run `ud web` on the instance and tunnel: `ssh -L 8765:localhost:8765 user@ec2-ho
 bash packaging/macos/build_app.sh                                  # Mac: signed + notarized .dmg
 powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1   # Windows: Setup .exe
 bash packaging/linux/build_appimage.sh                             # Linux: .AppImage
+bash packaging/linux/build_deb_tar.sh                              # Linux: .deb and .tar.gz (after the AppImage)
 ```
 
-Or push a version tag (`git tag v0.1.5 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+Or push a version tag (`git tag v0.1.6 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Notes on the Seurat object
 

@@ -13,7 +13,7 @@ All builds use the same PyInstaller step (`packaging/pyinstaller_build.py`). It 
 |---|---|---|---|
 | macOS | `packaging/macos/build_app.sh` | `ursoDATA-<ver>-arm64.dmg` (or `-x86_64`) | a Mac |
 | Windows | `packaging/windows/build.ps1` | `ursoDATA-Setup-<ver>.exe` (or a `.zip` without Inno Setup) | a Windows PC |
-| Linux | `packaging/linux/build_appimage.sh` | `ursoDATA-<ver>-x86_64.AppImage` | Linux (the oldest distro you want to support) |
+| Linux | `packaging/linux/build_appimage.sh`, then `build_deb_tar.sh` | `ursoDATA-<ver>-x86_64.AppImage`, `ursodata_<ver>_amd64.deb`, `ursoDATA-<ver>-x86_64-linux.tar.gz` | Linux (the oldest distro you want to support) |
 | All three | `.github/workflows/build.yml` | attached to a GitHub Release | GitHub Actions |
 
 The version number comes from `version = "…"` in `pyproject.toml`. Change it there before a release.
@@ -143,7 +143,7 @@ Your Apple Developer account does not cover Windows signing.
 
 ---
 
-## 4. Linux: AppImage
+## 4. Linux: AppImage, .deb and .tar.gz
 
 ```bash
 conda activate ursodata
@@ -152,11 +152,19 @@ bash packaging/linux/build_appimage.sh
 
 It makes `dist/ursoDATA-<ver>-x86_64.AppImage` (about 180 MB). Users run `chmod +x ursoDATA-*.AppImage` and open it. glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice). The script downloads `appimagetool` from GitHub the first time.
 
+Then make the `.deb` and `.tar.gz` from the same build (needs `dpkg-deb`, which Debian and Ubuntu have):
+
+```bash
+bash packaging/linux/build_deb_tar.sh
+```
+
+It makes `dist/ursodata_<ver>_amd64.deb` (installs to `/opt/ursodata`, with a menu entry and the `ursodata` command) and `dist/ursoDATA-<ver>-x86_64-linux.tar.gz` (unpack and run `install.sh`, which installs into `~/.local` without sudo).
+
 ---
 
 ## 5. Let GitHub build all three (recommended)
 
-`.github/workflows/build.yml` builds the Mac dmg (Apple Silicon and Intel), the Windows installer and the Linux AppImage on GitHub's machines. You don't need a Windows PC or a Linux machine.
+`.github/workflows/build.yml` builds the Mac dmg (Apple Silicon and Intel), the Windows installer and the Linux AppImage, `.deb` and `.tar.gz` on GitHub's machines. You don't need a Windows PC or a Linux machine.
 
 **When it runs**
 

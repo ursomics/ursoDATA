@@ -101,10 +101,17 @@ jobs:
         env:
           PYTHON: python
         run: bash packaging/linux/build_appimage.sh
+      - name: Build .deb and .tar.gz
+        env:
+          PYTHON: python
+        run: bash packaging/linux/build_deb_tar.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ursoDATA-linux
-          path: dist/*.AppImage
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.tar.gz
 
   release:
     # Runs even if one platform failed, so the packages that did build still reach the Release.

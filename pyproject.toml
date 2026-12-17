@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ursodata"
-version = "0.1.5"
+version = "0.1.6"
 description = "FASTQ / CellRanger / Space Ranger / Kallisto / Alevin-fry -> Seurat v5 .rds + AnnData .h5ad, with metadata editor, web UI and desktop app"
 readme = "README.md"
 requires-python = ">=3.9"
