@@ -123,8 +123,17 @@ jobs:
         with:
           path: out
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Release notes
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          sed "s/{VER}/$VER/g" src/packaging/release_notes.md > notes.md
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
+          name: ursoDATA ${{ github.ref_name }}
+          body_path: notes.md
           files: out/*
           fail_on_unmatched_files: false
