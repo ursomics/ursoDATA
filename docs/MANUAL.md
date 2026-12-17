@@ -108,9 +108,9 @@ This makes tiny synthetic data and builds both files from it. Look in the `ursod
 
 The desktop app and the web UI follow the same five steps. Both have a dark and a light look: in the desktop app use **View → Appearance** (Dark, Light, or System); in the web UI use the **Light / Auto / Dark** switch at the bottom of the sidebar.
 
-![Desktop app, dark](images/desktop-1-data.png)
+![Desktop app, dark](images/desktop-1-data.png?v=0.1.6)
 
-![Desktop app, light](images/desktop-light.png)
+![Desktop app, light](images/desktop-light.png?v=0.1.6)
 
 ---
 
@@ -149,9 +149,9 @@ Which quantification tool?
 | Kallisto\|bustools | Very fast, low memory. Workflows: **nac** (mature / nascent / ambiguous), **lamanno** (spliced / unspliced), **standard** (total only). |
 | Alevin-fry (simpleaf) | Selective alignment, USA mode for spliced / unspliced / ambiguous. |
 
-![Web UI, step 1: single-cell, starting from Cell Ranger output](images/web-1-data.png)
+![Web UI, step 1: single-cell, starting from Cell Ranger output](images/web-1-data.png?v=0.1.6)
 
-![Desktop app, step 1](images/desktop-1-data.png)
+![Desktop app, step 1](images/desktop-1-data.png?v=0.1.6)
 
 ### Step 2. Reference genome
 
@@ -165,9 +165,9 @@ The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque
 
 Genomes are stored in `~/.ursodata/references` (change it with the `URSO_REF_DIR` environment variable). The GTF is also used for **gene annotation**: gene symbols, Ensembl IDs, biotype, chromosome, and flags for mitochondrial, ribosomal and hemoglobin genes.
 
-![Web UI, step 2: reference genome table](images/web-2-reference.png)
+![Web UI, step 2: reference genome table](images/web-2-reference.png?v=0.1.6)
 
-![Desktop app, step 2](images/desktop-2-reference.png)
+![Desktop app, step 2](images/desktop-2-reference.png?v=0.1.6)
 
 ### Step 3. Sample info (the metadata sheet)
 
@@ -224,9 +224,9 @@ What goes in `path`?
 
 You can also merge a **per-cell table** (CSV/TSV whose first column is the cell barcode) in step 4.
 
-![Web UI, step 3: sample sheet](images/web-3-samples.png)
+![Web UI, step 3: sample sheet](images/web-3-samples.png?v=0.1.6)
 
-![Desktop app, step 3](images/desktop-3-samples.png)
+![Desktop app, step 3](images/desktop-3-samples.png?v=0.1.6)
 
 ### Step 4. Options
 
@@ -248,9 +248,9 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 | FastQC + MultiQC | Quality reports for FASTQ runs (in the `qc` folder) |
 | Threads, memory | Computer resources for the aligners |
 
-![Web UI, step 4: options](images/web-4-options.png)
+![Web UI, step 4: options](images/web-4-options.png?v=0.1.6)
 
-![Desktop app, step 4](images/desktop-4-options.png)
+![Desktop app, step 4](images/desktop-4-options.png?v=0.1.6)
 
 ### Step 5. Run
 
@@ -258,9 +258,9 @@ You can also merge a **per-cell table** (CSV/TSV whose first column is the cell 
 2. Press **Preview commands (dry run)** first. Nothing is executed; every command that would run is printed in the log so you can check it.
 3. Press **Run** (desktop: also Ctrl/Cmd+Enter). A progress bar shows the current step and the time so far, for example *Step 2 of 4: Annotating · 1:12* (Quantifying FASTQ, Reading samples, Annotating, Writing .h5ad, Writing .rds). It turns green when the run finishes and red if it fails. The full log is below it, in the **Log** box. When it finishes, download the `.rds` and `.h5ad` (web) or click the file links / **Open output folder** (desktop).
 
-![Web UI, step 5: finished run with the progress bar and log](images/web-5-run.png)
+![Web UI, step 5: finished run with the progress bar and log](images/web-5-run.png?v=0.1.6)
 
-![Desktop app, step 5](images/desktop-5-run.png)
+![Desktop app, step 5](images/desktop-5-run.png?v=0.1.6)
 
 ---
 

@@ -13,7 +13,7 @@ Reference genome (human, macaque, pig, mouse, rat, mixed species, or your own FA
 ```
 
 <p align="center">
-<img src="docs/images/desktop-1-data.png" alt="ursoDATA desktop app" width="49%"> <img src="docs/images/web-2-reference.png" alt="ursoDATA web UI" width="49%">
+<img src="docs/images/desktop-1-data.png?v=0.1.6" alt="ursoDATA desktop app" width="49%"> <img src="docs/images/web-2-reference.png?v=0.1.6" alt="ursoDATA web UI" width="49%">
 </p>
 
 The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILDING.md](docs/BUILDING.md) explains how to build the Mac `.dmg`, Windows `.exe` and Linux AppImage, `.deb` and `.tar.gz`.
