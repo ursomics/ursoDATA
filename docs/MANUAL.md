@@ -29,12 +29,12 @@ Along the way it can run quality control (FastQC and MultiQC), align and count r
 
 Download the file for your computer from the project's GitHub **Releases** page (on the repository page, click **Releases** on the right, open the newest release, and look under **Assets**):
 
-* **Mac**: `ursoDATA-<version>-arm64.dmg` (Apple Silicon: M1 and later) or `-x86_64.dmg` (Intel). Open it and drag **ursoDATA** to **Applications**.
-* **Windows**: `ursoDATA-Setup-<version>.exe`. Run it and follow the installer.
+* **Mac**: `ursoDATA-<version>-mac-arm64.dmg` (Apple Silicon: M1 and later) or `ursoDATA-<version>-mac-intel.dmg` (Intel). Open it and drag **ursoDATA** to **Applications**.
+* **Windows**: `ursoDATA-<version>-windows-setup.exe`. Run it and follow the installer.
 * **Linux**, three choices:
-  * Debian / Ubuntu: `ursodata_<version>_amd64.deb`. Install it with `sudo apt install ./ursodata_<version>_amd64.deb`. ursoDATA then appears in the app menu, and `ursodata` starts it from a terminal. Remove it with `sudo apt remove ursodata`.
-  * Any distribution: `ursoDATA-<version>-x86_64-linux.tar.gz`. Unpack it (`tar xzf ursoDATA-*-linux.tar.gz`) and run `./ursoDATA-<version>-x86_64-linux/install.sh`. It installs for your user only (no sudo) into `~/.local`, with a menu entry and the `ursodata` command. `install.sh --remove` uninstalls it. You can also run `./ursoDATA` from the unpacked folder without installing.
-  * AppImage: `ursoDATA-<version>-x86_64.AppImage`. Make it executable (`chmod +x ursoDATA-*.AppImage`) and open it.
+  * Debian / Ubuntu: `ursoDATA-<version>-linux-amd64.deb`. Install it with `sudo apt install ./ursoDATA-<version>-linux-amd64.deb`. ursoDATA then appears in the app menu, and `ursodata` starts it from a terminal. Remove it with `sudo apt remove ursodata`.
+  * Any distribution: `ursoDATA-<version>-linux-x86_64.tar.gz`. Unpack it (`tar xzf ursoDATA-*-linux-x86_64.tar.gz`) and run `./ursoDATA-<version>-linux-x86_64/install.sh`. It installs for your user only (no sudo) into `~/.local`, with a menu entry and the `ursodata` command. `install.sh --remove` uninstalls it. You can also run `./ursoDATA` from the unpacked folder without installing.
+  * AppImage: `ursoDATA-<version>-linux-x86_64.AppImage`. Make it executable (`chmod +x ursoDATA-*.AppImage`) and open it.
 
 The app can read pipeline output and write `.h5ad` files straight away. For FASTQ processing and `.rds` files you also need the aligners and R/Seurat. The app lists them under **This machine** with an **Install** button next to each missing one. Installing needs [Miniforge](https://github.com/conda-forge/miniforge); the tools go into `~/.ursodata/tools`.
 

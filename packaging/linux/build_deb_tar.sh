@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Make the Linux .deb and .tar.gz from the PyInstaller build that build_appimage.sh leaves in dist/app/ursoDATA:
-#   dist/ursodata_<version>_<amd64|arm64>.deb       Debian / Ubuntu:  sudo apt install ./ursodata_<version>_amd64.deb
-#   dist/ursoDATA-<version>-<arch>-linux.tar.gz     any distro:       tar xzf ...; cd ursoDATA-...; ./install.sh
+#   dist/ursoDATA-<version>-linux-<amd64|arm64>.deb   Debian / Ubuntu:  sudo apt install ./ursoDATA-<version>-linux-amd64.deb
+#   dist/ursoDATA-<version>-linux-<arch>.tar.gz     any distro:       tar xzf ...; cd ursoDATA-...; ./install.sh
 #
 #   bash packaging/linux/build_appimage.sh      # first (builds dist/app/ursoDATA)
 #   bash packaging/linux/build_deb_tar.sh
@@ -59,13 +59,13 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
 POST
 cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"; chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
-DEB="$ROOT/dist/ursodata_${VER}_${DARCH}.deb"
+DEB="$ROOT/dist/ursoDATA-${VER}-linux-${DARCH}.deb"
 dpkg-deb --build --root-owner-group -Zxz "$PKG" "$DEB" >/dev/null
 echo "$DEB"
 
 # ------------------------------------------------------------------ .tar.gz
 step "Making the .tar.gz"
-NAME="ursoDATA-$VER-$ARCH-linux"; TD="$ROOT/build/tar/$NAME"; rm -rf "$ROOT/build/tar"; mkdir -p "$TD"
+NAME="ursoDATA-$VER-linux-$ARCH"; TD="$ROOT/build/tar/$NAME"; rm -rf "$ROOT/build/tar"; mkdir -p "$TD"
 cp -a "$APPSRC/." "$TD/"
 cp "$ROOT/packaging/linux/ursoDATA.png" "$TD/ursodata.png"
 cat > "$TD/install.sh" <<'INST'

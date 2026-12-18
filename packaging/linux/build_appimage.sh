@@ -42,6 +42,6 @@ TOOL="$ROOT/build/appimagetool-$ARCH.AppImage"
 if [ ! -x "$TOOL" ]; then
   curl -fsSL -o "$TOOL" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage"; chmod +x "$TOOL"
 fi
-OUT="$ROOT/dist/ursoDATA-$VER-$ARCH.AppImage"
+OUT="$ROOT/dist/ursoDATA-$VER-linux-$ARCH.AppImage"
 ARCH=$ARCH "$TOOL" --appimage-extract-and-run "$APPDIR" "$OUT"
 step "Done: $OUT"

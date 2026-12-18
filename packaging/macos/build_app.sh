@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build ursoDATA.app and a signed + notarized ursoDATA-<version>.dmg (macOS).
+# Build ursoDATA.app and a signed + notarized ursoDATA-<version>-mac-<arm64|intel>.dmg (macOS).
 #
 # Run from the ursodata conda environment (it is bundled into the app):
 #     conda activate ursodata      (or your older "ursoobject" env)
@@ -30,7 +30,8 @@ done
 PY="${PYTHON:-python}"
 VER=$("$PY" -c "import re;print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('pyproject.toml').read(), re.M).group(1))")
 ARCH=$(uname -m)
-APP="$ROOT/dist/app/ursoDATA.app"; DMG="$ROOT/dist/ursoDATA-$VER-$ARCH.dmg"
+APP="$ROOT/dist/app/ursoDATA.app"; case "$ARCH" in arm64) PLAT=mac-arm64;; *) PLAT=mac-intel;; esac
+DMG="$ROOT/dist/ursoDATA-$VER-$PLAT.dmg"
 step(){ printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 if [ $SIGN = 1 ] && [ -z "$IDENTITY" ]; then

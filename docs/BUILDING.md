@@ -11,9 +11,9 @@ All builds use the same PyInstaller step (`packaging/pyinstaller_build.py`). It 
 
 | Platform | Script | Output (in `dist/`) | Must run on |
 |---|---|---|---|
-| macOS | `packaging/macos/build_app.sh` | `ursoDATA-<ver>-arm64.dmg` (or `-x86_64`) | a Mac |
-| Windows | `packaging/windows/build.ps1` | `ursoDATA-Setup-<ver>.exe` (or a `.zip` without Inno Setup) | a Windows PC |
-| Linux | `packaging/linux/build_appimage.sh`, then `build_deb_tar.sh` | `ursoDATA-<ver>-x86_64.AppImage`, `ursodata_<ver>_amd64.deb`, `ursoDATA-<ver>-x86_64-linux.tar.gz` | Linux (the oldest distro you want to support) |
+| macOS | `packaging/macos/build_app.sh` | `ursoDATA-<ver>-mac-arm64.dmg` (or `-mac-intel.dmg`) | a Mac |
+| Windows | `packaging/windows/build.ps1` | `ursoDATA-<ver>-windows-setup.exe` (or a `.zip` without Inno Setup) | a Windows PC |
+| Linux | `packaging/linux/build_appimage.sh`, then `build_deb_tar.sh` | `ursoDATA-<ver>-linux-x86_64.AppImage`, `ursoDATA-<ver>-linux-amd64.deb`, `ursoDATA-<ver>-linux-x86_64.tar.gz` | Linux (the oldest distro you want to support) |
 | All three | `.github/workflows/build.yml` | attached to a GitHub Release | GitHub Actions |
 
 The version number comes from `version = "…"` in `pyproject.toml`. Change it there before a release.
@@ -130,7 +130,7 @@ On a Windows 10/11 PC:
    conda activate ursodata
    powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
    ```
-3. The installer is `dist\ursoDATA-Setup-<ver>.exe`. It installs to Program Files, adds a Start menu entry and an uninstaller. Without Inno Setup you get `dist\ursoDATA-<ver>-windows.zip` instead.
+3. The installer is `dist\ursoDATA-<ver>-windows-setup.exe`. It installs to Program Files, adds a Start menu entry and an uninstaller. Without Inno Setup you get `dist\ursoDATA-<ver>-windows.zip` instead.
 
 **Code signing (optional).** Unsigned installers work, but Windows SmartScreen shows "Windows protected your PC" (users click *More info → Run anyway*). To sign, buy a code-signing certificate (`.pfx`), install the Windows SDK (for `signtool`), then before building:
 
@@ -150,7 +150,7 @@ conda activate ursodata
 bash packaging/linux/build_appimage.sh
 ```
 
-It makes `dist/ursoDATA-<ver>-x86_64.AppImage` (about 180 MB). Users run `chmod +x ursoDATA-*.AppImage` and open it. glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice). The script downloads `appimagetool` from GitHub the first time.
+It makes `dist/ursoDATA-<ver>-linux-x86_64.AppImage` (about 180 MB). Users run `chmod +x ursoDATA-*.AppImage` and open it. glibc is not bundled, so build on the oldest distribution you want to support (Ubuntu 22.04 is a good choice). The script downloads `appimagetool` from GitHub the first time.
 
 Then make the `.deb` and `.tar.gz` from the same build (needs `dpkg-deb`, which Debian and Ubuntu have):
 
@@ -158,7 +158,7 @@ Then make the `.deb` and `.tar.gz` from the same build (needs `dpkg-deb`, which 
 bash packaging/linux/build_deb_tar.sh
 ```
 
-It makes `dist/ursodata_<ver>_amd64.deb` (installs to `/opt/ursodata`, with a menu entry and the `ursodata` command) and `dist/ursoDATA-<ver>-x86_64-linux.tar.gz` (unpack and run `install.sh`, which installs into `~/.local` without sudo).
+It makes `dist/ursoDATA-<ver>-linux-amd64.deb` (installs to `/opt/ursodata`, with a menu entry and the `ursodata` command) and `dist/ursoDATA-<ver>-linux-x86_64.tar.gz` (unpack and run `install.sh`, which installs into `~/.local` without sudo).
 
 ---
 
