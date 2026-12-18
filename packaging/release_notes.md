@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.8
+
+- **Transparent app icon:** the U-bear now sits in the Dock without a white tile.
+- **Genome downloads work on university, hospital and company networks.** The app now trusts the same security certificates as your web browser, which fixes "CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain".
+
 ## New in 0.1.7
 
 - **Download files are named by platform** (`linux-…`, `mac-…`, `windows-…`), so they sort together on this page.

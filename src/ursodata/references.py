@@ -5,6 +5,7 @@ import gzip, json, os, shutil, urllib.request
 from importlib import resources
 from pathlib import Path
 from .tools import run, need
+from .net import urlopen
 
 
 def ref_root() -> Path:
@@ -52,7 +53,7 @@ def _download(url, dest: Path, log, timeout: int = 120):
     connection stalls for `timeout` seconds."""
     log(f"Downloading {url}")
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:
+    with urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done, next_mark, step = 0, 0, max(total // 20, 100 << 20) if total else 100 << 20
         while True:
@@ -234,7 +235,7 @@ def check_urls(name=None) -> dict:
             url = v[kind].format(release=v["release"])
             try:
                 req = urllib.request.Request(url, method="HEAD")
-                with urllib.request.urlopen(req, timeout=20) as r:
+                with urlopen(req, timeout=20) as r:
                     res[f"{k}.{kind}"] = r.status
             except Exception as e:
                 res[f"{k}.{kind}"] = str(e)
