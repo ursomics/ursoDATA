@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.1 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.1.9 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI.
 
@@ -13,12 +13,12 @@ You give it either **FASTQ files** or the **output folders** you received from a
 * **`project.rds`**: a Seurat v5 object for R (layer-based, one set of layers per sample).
 * **`project.h5ad`**: an AnnData object for Python (Scanpy, scverse, Squidpy).
 
-Along the way it can run quality control (FastQC and MultiQC), align and count reads, add gene annotation from a reference genome, and attach your sample metadata to every cell.
+Along the way it can run quality control (FastQC and MultiQC), align and count reads, add gene annotation from a reference genome, and attach your sample metadata to every cell. Afterwards the desktop app's **Plot studio** makes QC figures of the run and **Report & export** turns them into a PowerPoint or Word report with a Methods paragraph and references.
 
 | Experiment | Start from FASTQ with | Start from existing output |
 |---|---|---|
 | Bulk RNA-seq | STAR, HISAT2 + featureCounts, Salmon, Kallisto | STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, a counts table |
-| Single-cell RNA-seq | STARsolo, Kallisto\|bustools, Alevin-fry | Cell Ranger, STARsolo, `kb count`, Alevin-fry / simpleaf |
+| Single-cell RNA-seq | STARsolo, Kallisto\|bustools, Alevin-fry | Cell Ranger, STARsolo, `kb count`, Alevin-fry / simpleaf, Parse Biosciences split-pipe |
 | Spatial: Visium, Visium HD, Xenium, CosMx | not available (run the vendor software first) | Space Ranger `outs` folder, Xenium bundle, CosMx flat files |
 
 ---
@@ -106,13 +106,13 @@ This makes tiny synthetic data and builds both files from it. Look in the `ursod
 
 `ud` is the short command; `ursodata`, and the old names `uo` and `ursoobject`, do the same thing.
 
-The desktop app and the web UI follow the same five steps and look the same.
+The desktop app and the web UI follow the same five steps and look the same. The desktop app also has two **Tools** for a finished run: the **Plot studio** and **Report & export** (section 4, after step 5).
 
 ![The desktop app: numbered steps on the left, the page for the current step on the right](screenshots/desktop-01-data.png)
 
 What you see:
 
-* **Left sidebar**: the five steps, each with a round number and a status line under it (for example "4 of 4 samples" or "human"). The current step has an orange number. Below them are the **Run** and **Preview (dry run)** buttons, the **A / A / A** text-size switch, the **Light / Auto / Dark** switch and **Packages in this machine** (green dot = installed, red = missing, with an **Install** button). Drag the thin line on the right edge of the sidebar to make it wider or narrower.
+* **Left sidebar**: the five steps, each with a round number and a status line under it (for example "4 of 4 samples" or "human"). The current step has an orange number. Below them are the **Run** and **Preview (dry run)** buttons, then **TOOLS** (**Plot studio** and **Report & export**), the **A / A / A** text-size switch, the **Light / Auto / Dark** switch and **Packages in this machine** (green dot = installed, red = missing, with an **Install** button). Drag the thin line on the right edge of the sidebar to make it wider or narrower.
 * **About this step** (top of every page): what goes in → what this step does → what comes out, then *Why*, *What it does* and *What to check*. **More detail** opens a longer explanation. Click the title to fold the box away on every page; ursoDATA remembers it.
 * **Cards** below it hold the settings for the step. Grey text under each setting explains it.
 
@@ -128,24 +128,32 @@ The web UI (`ud web`) has the same layout in your browser:
 
 ---
 
-## 4. The five steps
+## 4. The five steps and the tools
 
 The sidebar shows the five steps with a short status under each (for example "4 of 4 samples" or "human"). A warning sign means that step still needs something.
 
 ### Step 1. Data and outputs
 
-**Experiment type**: bulk, single-cell or spatial.
+**Your data** comes first. Pick the data, and ursoDATA sets the rest of the page from it.
 
-**Where do you start?**
-* *FASTQ files*: ursoDATA aligns and counts. Choose the **quantification tool**.
-* *Existing pipeline output*: choose the **output type** (for example Cell Ranger).
+1. Press **Choose data folder…** and pick the folder with your FASTQ files, or the folder that holds one output folder per sample (Cell Ranger, STARsolo, kb, alevin-fry, Parse split-pipe, Space Ranger…). A native folder window opens. Or **drag and drop** folders or files from Finder / Explorer anywhere onto the window: a folder is added like Choose data folder; a file (for example the R1 and R2 FASTQ of one sample, or a `.h5`) adds its folder with only the samples of those files ticked.
+2. ursoDATA looks at what is inside and sets the **Experiment** card below for you: *FASTQ files* or *Existing pipeline output*, and *Single-cell (GEX / VDJ)* (a short barcode read R1, or matrix.mtx / .h5 files), *Bulk* (long reads, or quant.sf / ReadsPerGene files) or *Spatial* (tissue_positions). A green line in the Experiment card says what it picked; change it there if it is wrong.
+3. Every sample found is listed with a badge for the file type: **FASTQ**, **H5**, **MTX**, **Solo.out**, **kb**, **alevin** and so on. FASTQ files are grouped by sample name, across lanes (`_L001`, `_L002`…).
+4. Samples in more than one place? In the folder window, Cmd-click (Ctrl-click on Windows/Linux) to pick several folders at once, or press **Choose data folder…** again: each click adds more folders, it never replaces the ones you have. Every folder gets a tick box: untick it to leave its samples out, tick it to bring them back. Remove a folder with its ✕ (web) or **Remove selected folder** (desktop). **Clear all** starts over.
+5. Untick any sample you don't want. **Select all** and **Unselect all** help with long lists. Drag the lines between the column headings to make the Sample or Path column wider.
+6. VDJ / BCR / TCR folders (Cell Ranger `vdj_b`, `vdj_t`) are skipped automatically, because they aren't gene-expression data. They are shown separately, and you can attach them to the matching sample.
 
-**Your data**
-1. Press **Choose data folder…** and pick the folder with your FASTQ files (or the folder that holds one output folder per sample). A native folder window opens.
-2. ursoDATA lists every sample it found, with a badge for the file type: **FASTQ**, **H5**, **MTX**, **Solo.out**, **kb**, **alevin** and so on. FASTQ files are grouped by sample name, across lanes (`_L001`, `_L002`…).
-3. Samples in more than one place? In the folder window, Cmd-click (Ctrl-click on Windows/Linux) to pick several folders at once, or press **Choose data folder…** again: each click adds more folders, it never replaces the ones you have. Every folder gets a tick box: untick it to leave its samples out, tick it to bring them back. Remove a folder with its ✕ (web) or **Remove selected folder** (desktop). **Clear all** starts over.
-4. Untick any sample you don't want. **Select all** and **Unselect all** help with long lists.
-5. VDJ / BCR / TCR folders (Cell Ranger `vdj_b`, `vdj_t`) are skipped automatically, because they aren't gene-expression data. They are shown separately, and you can attach them to the matching sample.
+**TCR / BCR FASTQ are found automatically.** In the same pass, ursoDATA reads a few thousand reads of each FASTQ sample: VDJ-enriched libraries carry the start of the T-cell receptor (TRAC / TRBC) or immunoglobulin constant genes in read 2 (typically 25–40 % of reads, against under 1 % in gene-expression libraries). Those samples get a **TCR** or **BCR** badge and are unticked, because the objects are built from gene-expression reads; run `cellranger vdj` on them and add its output to attach the clonotypes. Names such as `vdj_t`, `TCR`, `BCR` are used too. (The read check uses human constant regions; for mouse, name the folders so.)
+
+**Chemistry and barcode whitelist** (single-cell FASTQ). They appear right under the folder list once samples are listed:
+
+* **Chemistry**: detected from the reads of each sample: the length of R1, poly-T (3') or the template-switch oligo (5'), and which 10x barcode list the barcodes match (3' v2, 3' v3/v3.1, 3' v4, 5'). Until the 10x lists are on your computer it says *best guess*; after the download it is confirmed (for example "100% of barcodes are in 3M-february-2018.txt"). **Detect again** re-reads the files. A chemistry typed in the sample sheet (step 3) wins over detection.
+* **Barcode whitelist** (STARsolo, and alevin-fry with *unfiltered-pl*): the list that matches the detected chemistry is picked for you. If it isn't on your computer yet, a **Download** button for exactly that list appears (18 MB for 10x 3' v3); it is saved in `~/.ursodata/whitelists`, or in the folder you choose under it. kb (kallisto) brings its own list and doesn't need it.
+
+**Experiment** (set from your data; change it if needed)
+
+* **Experiment type**: bulk, single-cell or spatial.
+* **Start from**: *FASTQ files* (ursoDATA aligns and counts; choose the **quantification tool**) or *Existing pipeline output* (choose the **output type**, for example Cell Ranger).
 
 The ticked samples become the rows of the sample sheet in step 3, where you add condition, batch and other details.
 
@@ -159,17 +167,17 @@ Which quantification tool?
 
 | Tool | Notes |
 |---|---|
-| STARsolo | Free, fast, closest to Cell Ranger results. Spliced and unspliced counts through its Velocyto feature. Needs the barcode whitelist file for your chemistry: put it in a folder and set **Barcode whitelist folder** in step 4. |
+| STARsolo | Free, fast, closest to Cell Ranger results. Spliced and unspliced counts through its Velocyto feature. Needs the 10x barcode whitelist for your chemistry: picked and downloaded on step 1 (see above). |
 | Kallisto\|bustools | Very fast, low memory. Workflows: **nac** (mature / nascent / ambiguous), **lamanno** (spliced / unspliced), **standard** (total only). |
 | Alevin-fry (simpleaf) | Selective alignment, USA mode for spliced / unspliced / ambiguous. |
 
-**Step 1 in pictures.** Choose the experiment type and where you start (here: single-cell, Cell Ranger output):
+**Step 1 in pictures.** Before you choose data: **Your data** is at the top, the **Experiment** card under it:
 
-![Step 1: experiment type and start point](screenshots/desktop-01-data.png)
+![Step 1: Your data first, then the experiment](screenshots/desktop-01-data.png)
 
-Press **Choose data folder…**. The folder gets a tick box, and every sample found is listed with its type badge (here MTX):
+After **Choose data folder…** (here the human demo FASTQ): the folder with its tick box, the detected chemistry (10x 3' v3, confirmed by the barcodes), the matching whitelist, and the 4 samples with their FASTQ badges:
 
-![Step 1: Your data, with the folder and the 4 samples it found](screenshots/desktop-02-your-data.png)
+![Step 1: Your data, chemistry, barcode whitelist and the 4 samples](screenshots/desktop-02-your-data.png)
 
 The same card in the web UI:
 
@@ -178,6 +186,8 @@ The same card in the web UI:
 Set the project name, the file name (the preview shows the files you will get) and the output folder, and tick the outputs:
 
 ![Step 1: Project & outputs](screenshots/desktop-03-outputs.png)
+
+**Parse Biosciences (Evercode WT) output.** Choose the split-pipe output folder. Every sample folder with `DGE_filtered/` (`count_matrix.mtx`, `all_genes.csv`, `cell_metadata.csv`) becomes one sample; `all-sample/` is used only when there are no per-sample folders. ursoDATA sets *Existing pipeline output → Parse Biosciences* for you and shows a **Parse** badge. Each cell is named by its Parse barcode combination (`bc_wells`, for example `01_37_80`), and all of `cell_metadata.csv` goes into the cell metadata as `parse_*` columns: the well of each barcoding round (`parse_bc1_well`, `parse_bc2_well`, `parse_bc3_well`), species, gene and transcript counts. *Matrix to load: raw* in step 4 reads `DGE_unfiltered/` instead. (Parse FASTQ files need Parse's own split-pipe first.)
 
 ### Step 2. Reference genome
 
@@ -215,7 +225,7 @@ An Excel-like table with one row per sample, filled in from step 1. Everything y
 | Paste from Excel / Google Sheets | Click the top-left target cell and press Ctrl/Cmd+V |
 | Fill down | Ctrl/Cmd+D copies the cell above; right-click for *Fill whole column* (desktop) |
 | Move | Arrow keys. **Tab** and **Enter** move down to the next row (Shift+Tab moves up); at the last row Tab jumps to the top of the next column |
-| Dropdown columns | Species, chemistry, strandedness, sex, capture area and others offer a list |
+| Dropdown columns | Species, chemistry, strandedness, capture area and others offer a list |
 | Add / delete rows | **+ Row**, the ✕ next to a row number (web), or right-click (desktop) |
 | Add / rename / delete columns | **+ Column**, or the ▾ menu on a column heading (web), or right-click (desktop). Add anything you like: donor, age, treatment… |
 | Import | CSV, TSV or Excel file |
@@ -241,7 +251,7 @@ Red cells mean an error and amber a warning. The reason shows on hover (web) or 
 
 The `vdj_bcr` / `vdj_tcr` columns only appear when you attach a BCR or TCR folder in step 1.
 
-Useful optional columns: `fastq_prefix` (the sample name in the FASTQ file names, if different from `sample_id`), `chemistry` (SC3Pv2, SC3Pv3, SC3Pv4, SC5P-PE…; blank or `auto` means SC3Pv3), `condition`, `batch`, `tissue`, `sex`, `replicate`, `notes`.
+Useful optional columns: `fastq_prefix` (the sample name in the FASTQ file names, if different from `sample_id`), `chemistry` (SC3Pv2, SC3Pv3, SC3Pv4, SC5P-PE…; blank or `auto` means SC3Pv3), `condition`, `batch`, `tissue`, `replicate`, `notes`.
 
 What goes in `path`?
 
@@ -273,7 +283,7 @@ The web UI, with a dropdown in every column heading:
 | Spliced / unspliced layers | Adds `spliced`, `unspliced`, `ambiguous` layers (for RNA velocity). STARsolo, Kallisto (nac / lamanno) and Alevin-fry. **Only when you start from FASTQ files**: Cell Ranger output holds total counts only, so the option is replaced by a notice. Output that already has these layers (STARsolo with a Velocyto folder, kb nac / lamanno) keeps them automatically. |
 | Kallisto workflow, bustools filtering | nac, lamanno or standard; remove empty droplets |
 | Alevin-fry resolution and cell calling | cr-like, cr-like-em, parsimony, trivial; permit list, knee, expected or forced cells |
-| STARsolo BAM, barcode whitelist folder | Write a BAM (slower); where the 10x whitelist file lives |
+| STARsolo BAM | Write a BAM (slower). The barcode whitelist is on step 1, under your samples |
 | Matrix to load | `filtered` (cells called by the pipeline) or `raw` (all barcodes) |
 | Visium HD bin | 2, 8 or 16 µm (0 for standard Visium) |
 | Bulk strandedness | unstranded, forward, reverse |
@@ -320,6 +330,33 @@ The web UI, after a finished run:
 
 ![Web UI, step 5](screenshots/web-06-run.png)
 
+### Tools: Plot studio
+
+Under **TOOLS** in the sidebar (desktop app). It works on a finished run: the last run is loaded automatically, or press **Choose…** under *Results folder* and pick the output folder of any earlier run. The links under it open the **QC report (MultiQC)** (`qc/multiqc_report.html`) and the FastQC files.
+
+1. Pick a **Figure**:
+   * *Per-sample summary table*: cells, median UMIs, genes and % mt per sample.
+   * *Cells per sample*, colored by condition (or any sample-sheet column).
+   * *QC violin*: UMIs, genes, % mt, % ribosomal or % hemoglobin per cell, grouped by sample, condition, batch…; optional lower / upper lines to mark cut-offs.
+   * *QC scatter*: UMIs vs genes, colored by % mt (or any column).
+   * *UMIs per cell, ranked*: one line per sample.
+   * *Top expressed genes*: the genes that take the largest share of each cell's counts (mitochondrial and ribosomal genes high here is a warning sign).
+   * *Reads per sample* and *FastQC summary table* (FASTQ runs with FastQC on): read numbers, length, % GC, % duplicates and the FastQC modules that warned or failed, read straight from the FastQC files.
+2. Change the look on the left; the preview on the right updates as you go. **Output**: format (PNG, PDF, SVG; PDF and SVG keep the text editable), resolution (300 DPI for most journals), width and height in inches (one column ≈ 3.5 in, full page ≈ 7 in), transparent background, font and font size. **Colors**: palette (ursus, Okabe-Ito colorblind-safe, Scanpy, tab10, Set2, Dark2, Paired) and color map. **Points**, **Axes** (titles, labels, log scale, rotated labels, grid) and **Labels** (legend, cell counts, median line). The look is remembered for next time; **Reset look to defaults** goes back.
+3. **Save figure** writes it to `<output folder>/figures/` and adds it to *Saved figures*. Give it a file name and a slide title, or leave them empty for automatic ones. **Make the standard QC set** saves all the figures above in one click. **Copy image** puts the preview on the clipboard.
+4. Double-click a saved figure to load its settings again and change it.
+
+![Tools: Plot studio](screenshots/desktop-13-plot-studio.png)
+
+### Tools: Report & export
+
+1. **Figures in the report**: every saved figure, ticked. Untick the ones you don't want and drag them into the order you want.
+2. **Report**: title, subtitle, author and file name (empty boxes use the grey text), and what to include: title slide, data summary, Methods + references, figure captions.
+3. **Make PowerPoint** (16:9) or **Make Word**. The files go to `<output folder>/report/`; the links open them.
+4. **Methods text**: a paragraph that says what was run (FastQC / MultiQC, the aligner and reference, the detected chemistry, the objects made) with numbered references checked against PubMed. **Copy text** to paste it into a paper; **Save references** writes a `.ris` file for EndNote, Zotero or Mendeley.
+
+![Tools: Report & export](screenshots/desktop-14-report.png)
+
 ---
 
 ## 5. What you get
@@ -334,6 +371,8 @@ job.json                 every setting (re-run with: ud build --job job.json)
 run_summary.json         cells, genes, layers, warnings
 quant/                   per-sample aligner output (FASTQ runs)
 qc/                      FastQC and MultiQC HTML reports (FASTQ runs)
+figures/                 figures saved in the Plot studio (PNG / PDF / SVG)
+report/                  PowerPoint / Word reports, references.ris, figures.json
 ```
 
 ### 5.1 Opening the Seurat object (R)
@@ -409,13 +448,13 @@ Folder pickers in the web UI show the **server's** folders. If your data is in S
 
 ## 8. The desktop app
 
-The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same **About this step** box at the top of every step (what goes in → what the step does → what comes out, then *Why*, *What it does* and *What to check*, with **More detail**; click the title to fold it away on every page), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, **Packages in this machine** (which tools are installed, with Install buttons), the text size and Light / Auto / Dark switches. Drag the thin line beside the menu to make it wider or narrower. The run log is in the **Log** box on the *Run* page, and sample sheet problems are listed under the table on *Sample info*.
+The desktop app is a native Qt application for Mac, Windows and Linux. It looks and works like the web UI: the same five steps, the same **About this step** box at the top of every step (what goes in → what the step does → what comes out, then *Why*, *What it does* and *What to check*, with **More detail**; click the title to fold it away on every page), and Download / Upload files buttons on each genome in the reference table. On the left: the five steps with their status, a **Run** button, **Preview commands (dry run)**, **TOOLS** (Plot studio and Report & export), **Packages in this machine** (which tools are installed, with Install buttons), the text size and Light / Auto / Dark switches. Drag the thin line beside the menu to make it wider or narrower. The run log is in the **Log** box on the *Run* page, and sample sheet problems are listed under the table on *Sample info*.
 
 | Shortcut | Action |
 |---|---|
 | Ctrl/Cmd+O | Choose data folder |
 | Ctrl/Cmd+S | Save job file |
-| Ctrl/Cmd+1 … 5 | Go to a step |
+| Ctrl/Cmd+1 … 5 | Go to a step (6 and 7: Plot studio, Report & export) |
 | Ctrl/Cmd+Enter | Run |
 | Ctrl/Cmd+J | Go to the Run page and its log |
 | Ctrl/Cmd and + / − (or Ctrl/Cmd + scroll) | Zoom in / out: all text, boxes and buttons scale |
@@ -434,7 +473,7 @@ The desktop app is a native Qt application for Mac, Windows and Linux. It looks 
 | `Reference 'human' is not installed` | Step 2: press Download or Upload files, or run `ud ref fetch human`. |
 | Two species ticked but Run complains | Install every ticked species, then build the combined reference (step 2). |
 | Download fails or stops | Run `ud ref check`. The release may have changed; use `--release`, or use **Upload files** with your own FASTA + GTF. |
-| `Barcode whitelist ... not found` | Set **Barcode whitelist folder** to a folder with the 10x whitelist file (for example `3M-february-2018.txt.gz`). |
+| `Barcode whitelist ... not found` | On step 1, press **Download** next to *Barcode whitelist*, or choose a folder that has the 10x list (for example `3M-february-2018.txt.gz`). `ud whitelist` downloads it from the command line. |
 | No samples found in a folder | For FASTQ, file names should look like `name_S1_L001_R1_001.fastq.gz` or `name_1.fastq.gz`. For pipeline output, pick the folder that holds one sub-folder per sample. |
 | `No cell_feature_matrix.h5` (Xenium) or `CosMx flat files not found` | Point `path` at the folder that directly contains those files. |
 | FASTA and GTF share no chromosome names | They come from different sources (for example `chr1` vs `1`). Use a matching pair. |

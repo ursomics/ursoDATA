@@ -15,6 +15,21 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.9
+
+- **Plot studio** (Tools): QC figures of a finished run (cells per sample, UMI / gene / % mt violins, QC scatter, UMIs per cell ranked, top genes, FastQC summary) with journal settings, saved as PNG / PDF / SVG at **600 DPI** by default. A sharp live preview.
+- **Report & export** (Tools): PowerPoint and Word reports with a data summary, your figures with captions, and a Methods paragraph with checked references and a link to ursoDATA (.ris for EndNote / Zotero). The MultiQC report opens from a link.
+- **Your data first**: pick a folder, or **drag folders or files** onto the window, and the experiment (single-cell / bulk / spatial, FASTQ or pipeline output) is set for you.
+- **Parse Biosciences** split-pipe output (DGE_filtered) is read directly, with its cell metadata.
+- **GEX vs TCR / BCR FASTQ** are told apart automatically; VDJ samples get a badge and are left out of the gene-expression run. BCR / TCR clonotypes from Cell Ranger VDJ output are added to each cell.
+- **Chemistry "auto" really detects it** from the FASTQ (R1 length, poly-T vs 5' TSO, and which 10x barcode list the reads match). Also `ud chemistry <fastq folder>`.
+- **Barcode whitelist** right under your samples, with a **Download** button for the matching list (saved in `~/.ursodata/whitelists`, checked after download). Also `ud whitelist`.
+- **Threads and memory are set from your computer** (all cores but one, about 85% of memory).
+- **Clearer reference page**: why an index is needed, how long it takes, and the right index tool picked for you. Choose the genome folder (for example an external drive).
+- **Sample sheet**: + Row / − Row / + Column / − Column; "sex" is no longer a default column.
+- Number boxes have their own up / down buttons and no longer change when you scroll past them. Files on OneDrive / iCloud that are not downloaded yet are reported instead of hanging.
+- **Downloads resume** after a dropped connection instead of failing.
+
 ## New in 0.1.8
 
 - **Transparent app icon:** the U-bear now sits in the Dock without a white tile.

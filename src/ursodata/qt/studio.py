@@ -1,0 +1,374 @@
+"""Plot studio and Report & export pages of the desktop app (mixed into Main)."""
+from __future__ import annotations
+import json
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QSettings, QSize, QTimer
+from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
+                               QSplitter, QVBoxLayout, QWidget, QFrame, QMessageBox)
+
+
+class Preview(QLabel):
+    """Shows a PNG scaled to fit, keeping its shape."""
+    def __init__(self):
+        super().__init__(); self._pm = None; self.setAlignment(Qt.AlignCenter); self.setMinimumSize(320, 260)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setStyleSheet("background: white; border-radius: 8px; color: #555;")
+
+    def set_png(self, data):
+        pm = QPixmap(); pm.loadFromData(data); self._pm = pm; self._fit()
+
+    def set_msg(self, t):
+        self._pm = None; self.setPixmap(QPixmap()); self.setText(t)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e); self._fit()
+        if self._pm and abs(e.size().width() - e.oldSize().width()) > 40 and callable(getattr(self, "on_resize", None)): self.on_resize()
+
+    def _fit(self):
+        if self._pm and not self._pm.isNull():
+            r = self.devicePixelRatioF() or 1.0
+            pm = self._pm.scaled((self.size() - QSize(16, 16)) * r, Qt.KeepAspectRatio, Qt.SmoothTransformation); pm.setDevicePixelRatio(r)
+            self.setPixmap(pm)
+
+
+class StudioMixin:
+    # ---------------------------------------------------------------- shared: which output folder
+    def _res_row(self, v, which):
+        from .app import card
+        box, b = card("Results folder", "The output folder of a finished run (it holds job.json and the .h5ad). A run you finish here opens automatically.")
+        h = QHBoxLayout(); e = QLineEdit(); e.setPlaceholderText("output folder of a run"); h.addWidget(e, 1)
+        ch = QPushButton("Choose…"); ld = QPushButton("Load"); ld.setObjectName("primary"); h.addWidget(ch); h.addWidget(ld); b.addLayout(h)
+        info = QLabel(""); info.setWordWrap(True); info.setTextFormat(Qt.RichText); info.linkActivated.connect(self._open_link); b.addWidget(info)
+        def pick():
+            from PySide6.QtWidgets import QFileDialog
+            p = QFileDialog.getExistingDirectory(self, "Output folder of a run", e.text() or str(Path.home()))
+            if p: e.setText(p); self.load_results(p)
+        ch.clicked.connect(pick); ld.clicked.connect(lambda: self.load_results(e.text())); e.returnPressed.connect(lambda: self.load_results(e.text()))
+        setattr(self, f"res_edit_{which}", e); setattr(self, f"res_info_{which}", info)
+        v.addWidget(box)
+
+    def _res_empty(self):
+        """Start empty; offer the last results folder as a link instead of loading it behind your back."""
+        if self.R: return
+        last = QSettings("ursoSOFT", "ursoDATA").value("results_dir") or ""
+        msg = "No results loaded. Choose the output folder of a finished run, or run a job: its results open here when it finishes."
+        if last and Path(last).is_dir(): msg += f"<br><a href='last:{last}'>Open your last results ({Path(last).name})</a>"
+        for w in ("plots", "report"): getattr(self, f"res_info_{w}").setText(msg)
+        if hasattr(self, "preview"): self.preview.set_msg("Choose a results folder above to see figures.")
+
+    def _open_link(self, u):
+        if u.startswith("last:"): return self.load_results(u[5:])
+        from .app import reveal
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        if u.startswith("folder:"): return reveal(u[7:], folder=True)
+        if u.endswith(".html"): return QDesktopServices.openUrl(QUrl.fromLocalFile(u))
+        reveal(u)
+
+    def load_results(self, path=None, quiet=False):
+        from ..report import Results
+        path = (path or "").strip() or (self.outdir.text() if hasattr(self, "outdir") else "")
+        try:
+            self.R = Results(path)
+            if not self.R.job and not self.R.h5ad: raise FileNotFoundError("This folder has no job.json or .h5ad from ursoDATA.")
+        except Exception as e:
+            self.R = None
+            if not quiet: QMessageBox.warning(self, "Results folder", str(e))
+            for w in ("plots", "report"):
+                getattr(self, f"res_info_{w}").setText(f"<span style='color:#e2b34d'>{e}</span>" if not quiet else "No finished run loaded yet. Run a job, or choose the output folder of an earlier run.")
+            if quiet: self._res_empty()
+            return
+        QSettings("ursoSOFT", "ursoDATA").setValue("results_dir", str(self.R.outdir))
+        f = self.R.facts(); bits = [f"<b>{self.R.name}</b>"]
+        if f.get("n_cells"): bits.append(f"{f['n_cells']:,} cells")
+        if f.get("n_samples"): bits.append(f"{f['n_samples']} samples")
+        links = []
+        if self.R.multiqc: links.append(f"<a href='{self.R.multiqc}'>Open QC report (MultiQC)</a>")
+        if self.R.fastqc_html(): links.append(f"<a href='folder:{self.R.outdir / 'qc'}'>FastQC files ({len(self.R.fastqc_html())})</a>")
+        elif f.get("source") == "fastq": links.append("<span style='color:gray'>no FastQC files (FastQC was off)</span>")
+        links.append(f"<a href='folder:{self.R.outdir}'>Open folder</a>")
+        txt = " · ".join(bits) + "<br>" + "&nbsp;&nbsp;·&nbsp;&nbsp;".join(links)
+        for w in ("plots", "report"):
+            getattr(self, f"res_edit_{w}").setText(str(self.R.outdir)); getattr(self, f"res_info_{w}").setText(txt)
+        self._studio_fill(); self._gallery_fill(); self._report_fill()
+
+    # ---------------------------------------------------------------- Plot studio
+    def _page_plots(self, title, sub):
+        from .app import card, dim
+        p = self.page(title, sub); v = p.body; self.R = None
+        self._res_row(v, "plots")
+        box, b = card("Figure", "Pick a figure, change how it looks on the left; the preview updates as you go. Save it to add it to the report.")
+        sp = QSplitter(Qt.Horizontal); sp.setChildrenCollapsible(False)
+        left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 8, 0); left.setMinimumWidth(470)
+        top = QFormLayout(); self.fig_kind = QComboBox(); top.addRow("Figure", self.fig_kind); lv.addLayout(top)
+        self.fig_args_box = QWidget(); self.fig_args_form = QFormLayout(self.fig_args_box); self.fig_args_form.setContentsMargins(0, 0, 0, 0); lv.addWidget(self.fig_args_box)
+        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); sc.setMinimumHeight(420); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sw = QWidget(); self.style_v = QVBoxLayout(sw); self.style_v.setContentsMargins(0, 0, 6, 0); sc.setWidget(sw); lv.addWidget(sc, 1)
+        self._build_style_form()
+        rs = QPushButton("Reset look to defaults"); rs.clicked.connect(self._style_reset); lv.addWidget(rs)
+        right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(8, 0, 0, 0)
+        self.preview = Preview(); self.preview.set_msg("Load a results folder to see figures."); self.preview.on_resize = lambda: getattr(self, "_pv_timer", None) and self._pv_timer.start(); rv.addWidget(self.preview, 1)
+        g = QGridLayout(); self.fig_name = QLineEdit(); self.fig_name.setPlaceholderText("automatic, e.g. qc_violin_nCount_RNA")
+        self.fig_title = QLineEdit(); self.fig_title.setPlaceholderText("automatic, from the figure")
+        g.addWidget(QLabel("File name"), 0, 0); g.addWidget(self.fig_name, 0, 1); g.addWidget(QLabel("Slide title"), 1, 0); g.addWidget(self.fig_title, 1, 1); rv.addLayout(g)
+        bh = QHBoxLayout(); sv = QPushButton("Save figure"); sv.setObjectName("primary"); sv.clicked.connect(self._fig_save)
+        st = QPushButton("Make the standard QC set"); st.setToolTip("Summary table, cells per sample, UMI / gene / % mt violins, QC scatter, UMI rank, top genes, FastQC")
+        st.clicked.connect(self._fig_standard); cp = QPushButton("Copy image"); cp.clicked.connect(self._fig_copy)
+        for x in (sv, st, cp): bh.addWidget(x)
+        bh.addStretch(1); rv.addLayout(bh)
+        sp.addWidget(left); sp.addWidget(right); sp.setSizes([500, 700]); b.addWidget(sp, 1); sp.setMinimumHeight(620)
+        v.addWidget(box)
+        box, b = card("Saved figures", "Saved as PNG / PDF / SVG in <output folder>/figures. Double-click one to load its settings again.")
+        self.gallery = QListWidget(); self.gallery.setViewMode(QListWidget.IconMode); self.gallery.setIconSize(QSize(180, 130)); self.gallery.setResizeMode(QListWidget.Adjust)
+        self.gallery.setMinimumHeight(190); self.gallery.setWordWrap(True); self.gallery.setSpacing(8); self.gallery.itemDoubleClicked.connect(self._fig_load)
+        b.addWidget(self.gallery)
+        gh = QHBoxLayout(); rm = QPushButton("Remove from list"); rm.clicked.connect(self._fig_remove); of = QPushButton("Open figures folder")
+        of.clicked.connect(lambda: self.R and self._open_link(f"folder:{self.R.outdir / 'figures'}")); nx = QPushButton("Next: Report & export  →"); nx.setObjectName("primary")
+        nx.clicked.connect(lambda: self.go("report"))
+        for x in (rm, of): gh.addWidget(x)
+        gh.addStretch(1); b.addLayout(gh); v.addWidget(box)
+        self.fig_kind.currentIndexChanged.connect(self._kind_changed)
+        self._pv_timer = QTimer(self, singleShot=True, interval=350); self._pv_timer.timeout.connect(self._fig_preview)
+        v.addStretch(1)
+        QTimer.singleShot(300, self._res_empty)   # nothing is loaded until you pick a folder (or a run finishes)
+        return p
+
+    def _build_style_form(self):
+        from ..report.plots import STYLE_FIELDS, STYLE_DEFAULTS
+        from .app import card
+        saved = QSettings("ursoSOFT", "ursoDATA").value("plot_style") or "{}"
+        try: self.fig_style = dict(STYLE_DEFAULTS, **json.loads(saved))
+        except Exception: self.fig_style = dict(STYLE_DEFAULTS)
+        if not self.fig_style.get("_dpi600"):   # one-time move from the old 300 DPI default to 600
+            self.fig_style["dpi"] = max(600, int(self.fig_style.get("dpi") or 600)); self.fig_style["_dpi600"] = True
+        self.style_w = {}; groups = {}
+        for f in STYLE_FIELDS:
+            if f["group"] not in groups:
+                box, bl = card(f["group"]); fl = QFormLayout(); bl.addLayout(fl); self.style_v.addWidget(box); groups[f["group"]] = fl
+            k, t, val = f["key"], f["type"], self.fig_style.get(f["key"], f["default"])
+            if t == "bool":
+                w = QCheckBox(f["label"]); w.setChecked(bool(val)); w.toggled.connect(self._style_changed); groups[f["group"]].addRow("", w)
+            elif t in ("int", "float"):
+                w = QSpinBox() if t == "int" else QDoubleSpinBox()
+                if t == "float": w.setDecimals(2)
+                w.setRange(f.get("min", 0), f.get("max", 1000)); w.setSingleStep(f.get("step", 1)); w.setValue(val); w.valueChanged.connect(self._style_changed)
+                groups[f["group"]].addRow(f["label"], w)
+            elif t == "choice":
+                w = QComboBox()
+                for c, lbl in f["choices"]: w.addItem(lbl, c)
+                w.setCurrentIndex(max(0, w.findData(val))); w.currentIndexChanged.connect(self._style_changed); groups[f["group"]].addRow(f["label"], w)
+            elif t == "multi":
+                w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); w.boxes = {}
+                for c, lbl in f["choices"]:
+                    cb = QCheckBox(lbl); cb.setChecked(c in val); cb.toggled.connect(self._style_changed); hl.addWidget(cb); w.boxes[c] = cb
+                hl.addStretch(1); groups[f["group"]].addRow(f["label"], w)
+            else:
+                w = QLineEdit(str(val)); w.setPlaceholderText(f.get("placeholder", "")); w.textChanged.connect(self._style_changed); groups[f["group"]].addRow(f["label"], w)
+            if f.get("help"): w.setToolTip(f["help"])
+            self.style_w[k] = (t, w)
+
+    def _style_read(self):
+        out = {}
+        for k, (t, w) in self.style_w.items():
+            out[k] = (w.isChecked() if t == "bool" else w.value() if t in ("int", "float") else w.currentData() if t == "choice"
+                      else [c for c, cb in w.boxes.items() if cb.isChecked()] if t == "multi" else w.text())
+        return out
+
+    def _style_set(self, st):
+        for k, (t, w) in self.style_w.items():
+            if k not in st: continue
+            w.blockSignals(True); val = st[k]
+            if t == "bool": w.setChecked(bool(val))
+            elif t in ("int", "float"): w.setValue(val)
+            elif t == "choice": w.setCurrentIndex(max(0, w.findData(val)))
+            elif t == "multi":
+                for c, cb in w.boxes.items(): cb.blockSignals(True); cb.setChecked(c in val); cb.blockSignals(False)
+            else: w.setText(str(val))
+            w.blockSignals(False)
+        self._style_changed()
+
+    def _style_reset(self):
+        from ..report.plots import STYLE_DEFAULTS
+        self._style_set(STYLE_DEFAULTS)
+
+    def _style_changed(self, *_):
+        self.fig_style = self._style_read()
+        st = {k: v for k, v in self.fig_style.items() if k not in ("title", "xlabel", "ylabel")}; st["_dpi600"] = True   # labels are per figure
+        QSettings("ursoSOFT", "ursoDATA").setValue("plot_style", json.dumps(st)); self._pv_timer.start()
+
+    def _studio_fill(self):
+        from ..report import plots
+        cur = self.fig_kind.currentData(); self.fig_kind.blockSignals(True); self.fig_kind.clear()
+        for k in plots.available(self.R): self.fig_kind.addItem(plots.KINDS[k]["label"], k)
+        i = self.fig_kind.findData(cur); self.fig_kind.setCurrentIndex(i if i >= 0 else 0); self.fig_kind.blockSignals(False)
+        self._kind_changed()
+
+    def _kind_changed(self, *_):
+        from ..report import plots
+        from ..report.results import QC_LABEL
+        f = self.fig_args_form
+        while f.rowCount(): f.removeRow(0)
+        self._arg_w = {}; k = self.fig_kind.currentData()
+        if not k or not self.R: return self.preview.set_msg("Nothing to show." if self.R else "Load a results folder to see figures.")
+        dfl = plots.ARG_DEFAULTS.get(k, {})
+        groups = self.R.group_cols() if self.R.has_cells else []; qcs = self.R.qc_cols() if self.R.has_cells else []
+        for key, label, typ in plots.KINDS[k]["args"]:
+            if typ in ("group", "qc", "qc+group", "per"):
+                w = QComboBox()
+                opts = ([(c, QC_LABEL[c]) for c in qcs] if typ in ("qc", "qc+group") else []) + ([(c, c) for c in groups] if typ in ("group", "qc+group") else [])
+                if typ == "per": opts = [("file", "FASTQ file"), ("sample", "Sample")]
+                for c, lbl in opts: w.addItem(lbl, c)
+                d = dfl.get(key) or ("condition" if key == "color_by" and "condition" in groups else None)
+                if d is not None: w.setCurrentIndex(max(0, w.findData(d)))
+                w.currentIndexChanged.connect(lambda *_: self._pv_timer.start())
+            elif typ == "int":
+                w = QSpinBox(); w.setRange(5, 50); w.setValue(int(dfl.get(key, 20))); w.valueChanged.connect(lambda *_: self._pv_timer.start())
+            else:
+                w = QLineEdit(); w.setPlaceholderText("none"); w.textChanged.connect(lambda *_: self._pv_timer.start())
+            f.addRow(label, w); self._arg_w[key] = w
+        self.fig_name.clear(); self.fig_title.clear(); self._pv_timer.start()
+        if hasattr(self, "_wrap_spins"): self._wrap_spins()
+
+    def _fig_args(self):
+        out = {}
+        for k, w in getattr(self, "_arg_w", {}).items():
+            out[k] = w.currentData() if isinstance(w, QComboBox) else w.value() if isinstance(w, QSpinBox) else w.text().strip()
+        return out
+
+    def _fig_preview(self):
+        if not getattr(self, "R", None) or not self.fig_kind.currentData(): return
+        from ..report import plots
+        try:
+            QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+            self.preview.set_png(plots.preview_png(self.R, self.fig_kind.currentData(), self._fig_args(), self.fig_style,
+                                                  target_px=int((self.preview.width() - 16) * (self.preview.devicePixelRatioF() or 1.0))))
+        except Exception as e:
+            self.preview.set_msg(f"Can't draw this figure: {e}")
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+
+    def _fig_save(self):
+        if not getattr(self, "R", None): return
+        from ..report import plots
+        try:
+            r = plots.save_figure(self.R, self.fig_kind.currentData(), self._fig_args(), self.fig_style, self.fig_name.text().strip() or None,
+                                  self.fig_title.text().strip() or None)
+        except Exception as e:
+            return QMessageBox.warning(self, "Save figure", str(e))
+        self.status.showMessage("Saved " + ", ".join(Path(x).name for x in r["files"].values()), 6000); self._gallery_fill(); self._report_fill()
+
+    def _fig_standard(self):
+        if not getattr(self, "R", None): return
+        from ..report import plots
+        R, st = self.R, dict(self.fig_style, title="", xlabel="", ylabel="")
+        self.bg("Make standard figures", lambda log: plots.standard_figures(R, st, log=log), after=lambda: (self._gallery_fill(), self._report_fill()))
+
+    def _fig_copy(self):
+        if self.preview._pm: QGuiApplication.clipboard().setPixmap(self.preview._pm); self.status.showMessage("Figure copied", 4000)
+
+    def _gallery_fill(self):
+        if not hasattr(self, "gallery"): return
+        from ..report import plots
+        self.gallery.clear()
+        for r in (plots.figures(self.R) if getattr(self, "R", None) else []):
+            it = QListWidgetItem(QIcon(r["files"]["png"]), r["title"]); it.setData(Qt.UserRole, r)
+            it.setToolTip(f"{r['id']}\n" + "\n".join(r["files"].values())); self.gallery.addItem(it)
+
+    def _fig_load(self, it):
+        r = it.data(Qt.UserRole); i = self.fig_kind.findData(r["kind"])
+        if i < 0: return
+        self.fig_kind.setCurrentIndex(i); self._kind_changed()
+        for k, w in self._arg_w.items():
+            val = r["args"].get(k)
+            if val is None: continue
+            if isinstance(w, QComboBox): w.setCurrentIndex(max(0, w.findData(val)))
+            elif isinstance(w, QSpinBox): w.setValue(int(val))
+            else: w.setText(str(val))
+        self._style_set(r["style"]); self.fig_name.setText(r["id"]); self.fig_title.setText(r["title"])
+
+    def _fig_remove(self):
+        it = self.gallery.currentItem()
+        if it and self.R:
+            from ..report import plots
+            plots.remove_figure(self.R, it.data(Qt.UserRole)["id"]); self._gallery_fill(); self._report_fill()
+
+    # ---------------------------------------------------------------- Report & export
+    def _page_report(self, title, sub):
+        from .app import card, dim
+        p = self.page(title, sub); v = p.body
+        self._res_row(v, "report")
+        box, b = card("Figures in the report", "Tick the figures to include; drag to change their order. Make more in the Plot studio.")
+        self.rep_list = QListWidget(); self.rep_list.setIconSize(QSize(90, 64)); self.rep_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.rep_list.setMinimumHeight(260); b.addWidget(self.rep_list)
+        h = QHBoxLayout(); a1 = QPushButton("Select all"); a2 = QPushButton("Unselect all"); a3 = QPushButton("Go to Plot studio")
+        a1.clicked.connect(lambda: self._rep_all(True)); a2.clicked.connect(lambda: self._rep_all(False)); a3.clicked.connect(lambda: self.go("plots"))
+        for x in (a1, a2, a3): h.addWidget(x)
+        h.addStretch(1); b.addLayout(h); v.addWidget(box)
+        box, b = card("Report", "PowerPoint (16:9) and Word. Empty boxes use the grey text. Files go to <output folder>/report.")
+        fl = QFormLayout(); b.addLayout(fl); self.rep = {}
+        for k, lbl in (("title", "Title"), ("subtitle", "Subtitle"), ("author", "Author"), ("file_name", "File name")):
+            e = QLineEdit(); fl.addRow(lbl, e); self.rep[k] = e
+        self.rep["author"].setPlaceholderText("optional, e.g. your name")
+        ch = QHBoxLayout()
+        for k, lbl in (("title_slide", "Title slide"), ("summary_slide", "Data summary"), ("methods_slide", "Methods + references"), ("captions", "Figure captions")):
+            c = QCheckBox(lbl); c.setChecked(True); ch.addWidget(c); self.rep[k] = c
+        ch.addStretch(1); fl.addRow("Include", ch)
+        bh = QHBoxLayout(); m1 = QPushButton("Make PowerPoint"); m1.setObjectName("primary"); m2 = QPushButton("Make Word"); m3 = QPushButton("Open report folder")
+        m1.clicked.connect(lambda: self._rep_make("pptx")); m2.clicked.connect(lambda: self._rep_make("docx"))
+        m3.clicked.connect(lambda: self.R and self._open_link(f"folder:{self.R.report_dir()}"))
+        for x in (m1, m2, m3): bh.addWidget(x)
+        bh.addStretch(1); b.addLayout(bh)
+        self.rep_out = QLabel(""); self.rep_out.setTextFormat(Qt.RichText); self.rep_out.setWordWrap(True); self.rep_out.linkActivated.connect(self._open_link); b.addWidget(self.rep_out)
+        v.addWidget(box)
+        box, b = card("Methods text", "Ready to paste into a paper: what was run, with versions where known and numbered references.")
+        self.rep_methods = QPlainTextEdit(readOnly=True); self.rep_methods.setMinimumHeight(200); b.addWidget(self.rep_methods)
+        h = QHBoxLayout(); c1 = QPushButton("Copy text"); c2 = QPushButton("Save references (.ris for EndNote / Zotero)")
+        c1.clicked.connect(lambda: (QGuiApplication.clipboard().setText(self.rep_methods.toPlainText()), self.status.showMessage("Methods copied", 4000)))
+        c2.clicked.connect(self._rep_ris)
+        h.addWidget(c1); h.addWidget(c2); h.addStretch(1); b.addLayout(h); v.addWidget(box)
+        self.nav_row(v, "plots", None)
+        return p
+
+    def _rep_all(self, on):
+        for i in range(self.rep_list.count()): self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def _report_fill(self):
+        if not hasattr(self, "rep_list"): return
+        from ..report import plots, defaults, methods
+        keep = {self.rep_list.item(i).data(Qt.UserRole): self.rep_list.item(i).checkState() for i in range(self.rep_list.count())}
+        self.rep_list.clear()
+        if not getattr(self, "R", None): return
+        for r in plots.figures(self.R):
+            it = QListWidgetItem(QIcon(r["files"]["png"]), f"{r['title']}    ({r['id']})"); it.setData(Qt.UserRole, r["id"])
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(keep.get(r["id"], Qt.Checked)); self.rep_list.addItem(it)
+        d = defaults(self.R)
+        for k in ("title", "subtitle", "file_name"): self.rep[k].setPlaceholderText(d[k])
+        try:
+            from ..report import _version
+            para, refs = methods.methods(self.R, _version()); self._refs = refs
+            self.rep_methods.setPlainText(para + "\n\nReferences\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(refs, 1)))
+        except Exception as e:
+            self.rep_methods.setPlainText(f"(methods not available: {e})")
+
+    def _rep_opts(self):
+        return {k: (w.isChecked() if isinstance(w, QCheckBox) else w.text().strip()) for k, w in self.rep.items()}
+
+    def _rep_make(self, kind):
+        if not getattr(self, "R", None): return QMessageBox.information(self, "Report", "Load a results folder first.")
+        from .. import report as RP
+        ids = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count()) if self.rep_list.item(i).checkState() == Qt.Checked]
+        R, o, done = self.R, self._rep_opts(), {}
+        fn = RP.build_pptx if kind == "pptx" else RP.build_docx
+        def job(log): done["p"] = fn(R, ids, o, log=log)
+        def after():
+            p = done.get("p")
+            if p: self.rep_out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp; ({len(ids)} figures) &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>")
+        self.bg("Make " + ("PowerPoint" if kind == "pptx" else "Word") + " report", job, after=after)
+
+    def _rep_ris(self):
+        if not getattr(self, "R", None) or not getattr(self, "_refs", None): return
+        from ..report import methods
+        p = self.R.report_dir() / "references.ris"; p.write_text(methods.ris(self._refs)); self._open_link(f"folder:{p.parent}")

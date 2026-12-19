@@ -54,7 +54,7 @@ def create_app(token: str | None = None) -> Flask:
             tools={k: bool(v) for k, v in detect_tools().items()}, tool_desc=TOOLS, seurat=r_has_seurat(), help=_help.as_dict(),
             refs=R.list_refs(), templates={k: {"label": M.TEMPLATE_LABELS[k], "columns": M.TEMPLATES[k]} for k in M.TEMPLATES},
             chemistries=list(CHEMISTRIES), home=str(Path.home()), cwd=os.getcwd(), job_defaults=Job().to_dict(),
-            installer=install_info(), native_pick=_native_pick_ok())
+            installer=install_info(), native_pick=_native_pick_ok(), system=__import__('ursodata.sysinfo', fromlist=['x']).summary())
 
     @app.get("/api/template/<kind>")
     def template(kind):

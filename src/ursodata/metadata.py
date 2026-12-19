@@ -22,7 +22,7 @@ TEMPLATES = {
         Col("chemistry", False, CHEMISTRY, "10x chemistry (auto = detect)", "auto"),
         Col("condition", False, desc="e.g. control / treated"),
         Col("batch", False, desc="Batch / run / donor"),
-        Col("tissue", False), Col("sex", False, SEX), Col("replicate", False), Col("notes", False),
+        Col("tissue", False), Col("replicate", False), Col("notes", False),
     ],
     "singlecell_processed": [
         Col("sample_id", True, desc="Unique name, no spaces"),
@@ -30,7 +30,7 @@ TEMPLATES = {
         Col("vdj_bcr", False, desc="Optional: Cell Ranger VDJ (BCR) folder for this sample; adds bcr_* clonotype columns"),
         Col("vdj_tcr", False, desc="Optional: Cell Ranger VDJ (TCR) folder for this sample; adds tcr_* clonotype columns"),
         Col("species", False, SPECIES, "", "human"),
-        Col("condition", False), Col("batch", False), Col("tissue", False), Col("sex", False, SEX),
+        Col("condition", False), Col("batch", False), Col("tissue", False),
         Col("replicate", False), Col("notes", False),
     ],
     "spatial": [
@@ -179,7 +179,11 @@ def scan_folder(template: str, folder, max_rows: int = 500) -> pd.DataFrame:
                 "sample_filtered_feature_bc_matrix", "Solo.out", "counts_filtered", "counts_unfiltered", "quants_mat.mtx",
                 "af_quant", "spatial", "binned_outputs", "outs", "cell_feature_matrix.h5", "cell_feature_matrix", "experiment.xenium")
         from .io.vdj import is_vdj_folder
-        cands = [d] + sorted(p for p in d.iterdir() if p.is_dir())
+        from .io.parse import scan_parse, is_parse
+        if template == "singlecell_processed" and (is_parse(d) or any(is_parse(p) for p in d.iterdir() if p.is_dir())):
+            rows = scan_parse(d); cands = []   # Parse split-pipe: per-sample folders, all-sample only if alone
+        else:
+            cands = [d] + sorted(p for p in d.iterdir() if p.is_dir())
         for p in cands:
             if template == "singlecell_processed" and is_vdj_folder(p):
                 continue  # VDJ (BCR/TCR) runs are listed separately by find_vdj()
@@ -228,6 +232,9 @@ def input_type(template: str, row: dict) -> str:
     if p.is_file():
         n = p.name.lower()
         return "H5" if n.endswith(".h5") else "H5AD" if n.endswith(".h5ad") else (p.suffix.lstrip(".").upper() or "FILE")
+    from .io.parse import is_parse
+    if is_parse(p):
+        return "Parse"
     bases = [p, p / "outs"]
     has = lambda *names: any((b / n).exists() for b in bases for n in names)
     if has("experiment.xenium", "cell_feature_matrix.h5"):

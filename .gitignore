@@ -16,3 +16,6 @@ ursoobject_demo/
 *.AppImage
 *.exe
 ursoOBJECT_App_Icons/
+ursoDATA_human_demo/
+.Rhistory
+/desktop-01-data.png

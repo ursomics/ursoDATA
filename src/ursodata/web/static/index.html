@@ -174,7 +174,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
   <div class="card"><h2>What kind of data?</h2><p class="d">Pick the experiment type.</p>
     <div class="seg" id="assaySeg">
       <label style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="bulk"><b>Bulk RNA-seq</b><span>Samples &times; genes object</span></label>
-      <label class="on" style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%273.2%27/%3E%3Ccircle cx=%2716.5%27 cy=%279%27 r=%272.4%27/%3E%3Ccircle cx=%2712%27 cy=%2716.5%27 r=%273.6%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="singlecell" checked><b>Single-cell RNA-seq</b><span>10x Chromium and similar</span></label>
+      <label class="on" style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%273.2%27/%3E%3Ccircle cx=%2716.5%27 cy=%279%27 r=%272.4%27/%3E%3Ccircle cx=%2712%27 cy=%2716.5%27 r=%273.6%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="singlecell" checked><b>Single-cell (GEX / VDJ)</b><span>10x Chromium and similar; BCR / TCR from Cell Ranger output</span></label>
       <label style="--ic:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z%27/%3E%3C/svg%3E')"><input type="radio" name="assay" value="spatial"><b>Spatial transcriptomics</b><span>Visium, Visium HD, Xenium, CosMx</span></label>
     </div>
   </div>
@@ -203,8 +203,8 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
       <label class="f">Output folder<span class="row"><input type="text" id="outdir" style="flex:1" value="ursodata_out"><button class="btn sm" data-pick="outdir" data-dir="1">Browse</button></span></label>
     </div>
     <div class="row" style="margin-top:10px">
-      <label class="opt"><input type="checkbox" id="f_rds" checked><div><b>Seurat v5 (.rds)</b><span>Layer-based assay, one counts layer per sample</span></div></label>
       <label class="opt"><input type="checkbox" id="f_h5ad" checked><div><b>AnnData (.h5ad)</b><span>For Python (scverse tools)</span></div></label>
+      <label class="opt"><input type="checkbox" id="f_rds" checked><div><b>Seurat v5 (.rds)</b><span>Layer-based assay, one counts layer per sample</span></div></label>
     </div>
   </div>
   <div class="row"><button class="btn pri" data-go="s2">Next: reference &rarr;</button></div>
@@ -219,6 +219,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
     <div class="refuse">Using <b id="refUsing">–</b> <span class="hint">· tick one species, or two or more if one sample has cells from several species (xenograft / barnyard)</span></div>
     <div class="hint" id="refHint"></div>
     <table class="ref" id="refTable" style="margin-top:12px"></table>
+    <p class="hint" style="margin-top:12px;line-height:1.5"><b>Why an index?</b> An aligner can't search a 3-billion-letter genome letter by letter for every read, so it first builds an <b>index</b>: a lookup table of the genome and its genes, made for that one tool (like the index at the back of a book). It is built <b>once per genome and tool</b>, saved next to the genome and reused by every later run. Run builds it automatically the first time it is needed; for a human genome that takes from about 10 minutes (Kallisto) to about 1 hour and 32 GB of memory (STAR). Starting from existing pipeline output needs no index.</p>
   </div>
   <div class="card"><h2>Add your own genome</h2>
     <p class="d">Upload a genome FASTA and a gene-level GTF (.gz accepted). Chromosome names must match between the two files. For big genomes on a server, give the server path instead of uploading.</p>
@@ -239,8 +240,9 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
   <div class="card"><h2>Sample sheet (metadata)</h2>
     <p class="d">Fill it in like Excel. Paste from Excel / Google Sheets (Ctrl/Cmd+V), <b>Ctrl+D</b> fills down, dropdown columns are validated. Everything here is added to every cell's metadata (<code>obs</code> / <code>meta.data</code>) and can be exported as CSV, TSV or Excel.</p>
     <div class="sheetbar">
-      <button class="btn sm" id="addRow">+ Row</button><button class="btn sm" id="add5">+ 5 rows</button>
-      <button class="btn sm" id="addCol">+ Column</button>
+      <button class="btn sm" id="addRow" title="Add a row at the end">+ Row</button><button class="btn sm" id="delRow" title="Delete the row of the selected cell (or the last row)">− Row</button>
+      <button class="btn sm" id="addCol" title="Add a column">+ Column</button><button class="btn sm" id="delCol" title="Delete the column of the selected cell">− Column</button>
+      <button class="btn sm" id="add5">+ 5 rows</button>
       <button class="btn sm" id="scan">Fill from folder…</button>
       <button class="btn sm" id="reset">Reset to template</button>
       <span style="flex:1"></span>
@@ -304,6 +306,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
       <label class="f">Memory (GB)<input type="number" id="mem_gb" value="32" min="4"></label>
       <label class="opt" style="align-self:end"><input type="checkbox" id="fastqc" checked><div><b>FastQC + MultiQC reports</b></div></label>
     </div>
+    <p class="hint" id="sysdet"></p>
   </div>
   <div class="row"><button class="btn" data-go="s3">&larr; Back</button><button class="btn pri" data-go="s5">Next: run &rarr;</button></div>
 </section>
@@ -374,7 +377,7 @@ function expHelp(){const H=ST&&ST.help;const e=$('#expHelp');if(!H||!e)return;
   let tool=fq?H.tools[a+'/'+k]:(a==='bulk'&&k==='kallisto'?'Kallisto abundance.tsv files, one per sample; transcripts are summed per gene.':H.tools['out/'+k]);
   const start=H.start[a==='spatial'?'spatial':(fq?'fastq':'processed')];
   e.innerHTML='<table>'+[['Experiment',H.assay[a]],['Start',start],[fq?'Tool':'Output',tool]].filter(r=>r[1]).map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join('')+'</table>'}
-const HELP_IDS={file_name:'file_name',gene_names:'gene_names',project_name:'name',outdir:'outdir',formats:'f_h5ad',include_unspliced:'include_unspliced',kb_workflow:'kb_workflow',kb_filter:'kb_filter',alevin_resolution:'alevin_resolution',alevin_cells:'alevin_cells',star_bam:'star_bam',whitelist_dir:'whitelist_dir',expect_cells:'expect_cells',matrix:'matrix',hd_bin:'hd_bin',bulk_strand:'bulk_strand',fastqc:'fastqc',split_layers:'split_layers',normalize:'normalize',annotate_genes:'annotate_genes',celltype_reference:'celltype_reference',celltype_label_key:'celltype_label_key',celltype_markers:'celltype_markers',cell_metadata:'cell_metadata',threads:'threads',mem:'mem_gb'};
+const HELP_IDS={file_name:'file_name',gene_names:'gene_names',project_name:'name',outdir:'outdir',formats:'f_rds',include_unspliced:'include_unspliced',kb_workflow:'kb_workflow',kb_filter:'kb_filter',alevin_resolution:'alevin_resolution',alevin_cells:'alevin_cells',star_bam:'star_bam',whitelist_dir:'whitelist_dir',expect_cells:'expect_cells',matrix:'matrix',hd_bin:'hd_bin',bulk_strand:'bulk_strand',fastqc:'fastqc',split_layers:'split_layers',normalize:'normalize',annotate_genes:'annotate_genes',celltype_reference:'celltype_reference',celltype_label_key:'celltype_label_key',celltype_markers:'celltype_markers',cell_metadata:'cell_metadata',threads:'threads',mem:'mem_gb'};
 const CARD_KEYS={'Project & outputs':'project','Add your own genome':'own_genome','Sample sheet (metadata)':'sheet','Spliced / unspliced counts (RNA velocity)':'quant','Object options':'objects','Compute':'compute','Review & run':'summary'};
 function addHints(){const H=ST&&ST.help;if(!H||document.body.dataset.hints)return;document.body.dataset.hints=1;
   for(const [k,id] of Object.entries(HELP_IDS)){const el=$('#'+id),t=H.options[k];if(!el||!t)continue;
@@ -387,7 +390,7 @@ function addHints(){const H=ST&&ST.help;if(!H||document.body.dataset.hints)retur
     const p=document.createElement('p');p.className='d';p.textContent=H.cards[k];h.after(p)})}
 function about(){const H=ST&&ST.help&&ST.help.about;if(!H)return;
   const fq=radio('start')==='fastq',bs=$('#backend'),b=bs&&bs.selectedOptions[0]?bs.selectedOptions[0].text:'';
-  const outs=[];if($('#f_rds').checked)outs.push('.rds');if($('#f_h5ad').checked)outs.push('.h5ad');const o=outs.join(' + ')||'none selected';
+  const outs=[];if($('#f_h5ad').checked)outs.push('.h5ad');if($('#f_rds').checked)outs.push('.rds');const o=outs.join(' + ')||'none selected';
   const n=scanned.length;
   const io={data:[fq?'FASTQ files':'pipeline output',n?`${n} samples · ${o}`:o],refs:[pick.join(' + '),fq?'aligner index + GTF':'GTF genes'],
     samples:[`${rows.length} rows`,'every cell'],options:[fq?b:'pipeline output','threads · memory · layers'],
@@ -488,6 +491,7 @@ async function buildMix(){const parts=pick.slice();mixBusy=true;mixMsg='Starting
       else if(r.status==='failed'){mixBusy=false;mixMsg='Failed: '+(r.error||'see log');refHint()}else setTimeout(tick,1500)};tick()}
   catch(e){mixBusy=false;mixMsg=e.message;refHint()}}
 function setRef(n){const r=ST.refs.find(x=>x.name===n);pick=r?(r.combined?(r.parts||[]).slice():[n]):[];refresh_refs()}
+function sysDefaults(){const s=ST.system;if(!s)return;$('#threads').value=s.threads;$('#mem_gb').value=s.mem;$('#sysdet').textContent=`Detected on this computer: ${s.cores} CPU cores, ${s.mem_gb||'?'} GB memory. Set to ${s.threads} threads (all cores but one) and ${s.mem} GB (about 85% of memory).`}
 async function reloadState(){ST=await jget('/api/state');refresh_refs();chips()}
 $('#cr_add').onclick=async()=>{
   const fd=new FormData();fd.append('name',$('#cr_name').value);fd.append('species',$('#cr_species').value);
@@ -568,6 +572,12 @@ function colMenu(j,e){
   m.style.left=Math.min(e.clientX,innerWidth-200)+'px';m.style.top=e.clientY+'px';document.body.appendChild(m);setTimeout(()=>document.addEventListener('click',()=>m.remove(),{once:true}),0)
 }
 $('#addRow').onclick=()=>{snap();rows.push(blankRow());renderSheet();validate()};
+let lastCell=null;$('#sheet').addEventListener('focusin',e=>{const t=e.target;if(t.dataset.i!=null)lastCell={i:+t.dataset.i,c:t.dataset.c}});
+$('#delRow').onclick=()=>{if(!rows.length)return;const i=lastCell&&lastCell.i<rows.length?lastCell.i:rows.length-1;snap();rows.splice(i,1);lastCell=null;renderSheet();validate()};
+$('#delCol').onclick=()=>{const c=lastCell?.c;if(!c||!cols.includes(c)){alert('Click a cell in the column first, then − Column.');return}
+  if(!confirm(`Delete column "${c}"?`+(spec()[c]?.required?'\n\nIt is a required column.':'')))return;snap();cols=cols.filter(x=>x!==c);rows.forEach(r=>delete r[c]);lastCell=null;renderSheet();validate()};
+// scrolling the page never changes a number box (use its arrows or type)
+document.addEventListener('wheel',e=>{const t=e.target;if(t&&t.type==='number'&&document.activeElement===t)t.blur()},{passive:true});
 $('#add5').onclick=()=>{snap();for(let k=0;k<5;k++)rows.push(blankRow());renderSheet();validate()};
 $('#addCol').onclick=()=>{const n=prompt('New column name (e.g. donor, age, treatment)');if(n&&!cols.includes(n)){snap();cols.push(n);rows.forEach(r=>r[n]='');renderSheet()}};
 $('#reset').onclick=()=>{if(confirm('Discard the sheet and start from the template?'))loadTemplate()};
@@ -727,7 +737,7 @@ async function done(r,id){
 $('#dry').onclick=()=>start(true);$('#run').onclick=()=>start(false);
 $('#saveJob').onclick=()=>{const b=new Blob([JSON.stringify(buildJob(),null,2)],{type:'application/json'});saveBlob(b,'job.json')};
 
-(async()=>{await reloadState();addHints();refreshMode();go('s1');await loadTemplate();setRef(ST.refs.find(r=>r.ready&&!r.combined)?.name||'human')})();
+(async()=>{await reloadState();sysDefaults();addHints();refreshMode();go('s1');await loadTemplate();setRef(ST.refs.find(r=>r.ready&&!r.combined)?.name||'human')})();
 </script>
 </body>
 </html>

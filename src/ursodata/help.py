@@ -20,7 +20,7 @@ CARDS = {
 ABOUT = {
     "data": dict(icon="📁", step="Find samples", inp="Your data", out="Samples + outputs",
                  why="Everything starts from your raw data and what you want to get out of it.",
-                 does="Looks through the folders you pick, groups the files into samples, works out each sample's file type, and sets which objects to make.",
+                 does="Looks through the folders you pick: FASTQ files, or existing pipeline output (Cell Ranger, STARsolo, kb, alevin-fry, Space Ranger…). It sees which one you have, sets the experiment, groups the files into samples and works out each sample's type.",
                  check="Every sample you expect is listed with the right type badge, and the outputs you want are ticked.",
                  more="FASTQ files are grouped by sample name (the part before _S1_L001_R1_001). Pipeline output is one folder per sample. "
                       "VDJ / BCR / TCR folders are skipped. Untick a folder or a sample to leave it out. The project name labels the run; "
@@ -51,6 +51,20 @@ ABOUT = {
                 check="Preview the commands first. When it is done, check the cell and gene numbers in the report.",
                 more="Preview (dry run) prints every command and runs nothing, so you can check the plan first. The output folder gets "
                      "the .rds / .h5ad files, sample_metadata.csv, the qc/ reports and job.json, which lets you re-run the same job later."),
+    "plots": dict(icon="📊", step="Plot studio", inp="Finished run", out="Figures",
+                  why="Check the data before analysis, and get QC figures ready for a paper or a lab meeting.",
+                  does="Draws cells per sample, UMI / gene / % mt violins, the QC scatter, UMIs per cell ranked, top expressed genes and the FastQC "
+                       "summary from the output folder, with journal settings (size, DPI, font, palette).",
+                  check="Low-quality cells (few genes, high % mt) and samples that look very different from the others.",
+                  more="Saved figures go to <output folder>/figures as PNG, PDF and/or SVG, with editable text in PDF and SVG. "
+                       "Double-click a saved figure to load its settings again. The look you pick is remembered for next time."),
+    "report": dict(icon="📄", step="Report", inp="Saved figures", out=".pptx + .docx",
+                   why="Share the results without opening R or Python.",
+                   does="Builds a 16:9 PowerPoint and a Word report: title, data summary, per-sample table, your figures with captions, "
+                        "and a Methods paragraph with numbered references.",
+                   check="The figure order, and the methods text before you paste it into a paper.",
+                   more="References were checked against PubMed. Save them as .ris to import into EndNote, Zotero or Mendeley. "
+                        "The QC report from MultiQC opens from the link at the top."),
 }
 
 # One-line hints under individual options
@@ -58,7 +72,7 @@ OPTIONS = {
     "project_name": "Name of the study. Stored inside the objects (Seurat project name) and in the run summary.",
     "file_name": "Name of the output files, without extension. Leave empty to use the project name.",
     "outdir": "A folder for the results. It is created if it doesn't exist.",
-    "formats": "Seurat .rds for R; AnnData .h5ad for Python (Scanpy). The .rds needs R with Seurat 5 installed.",
+    "formats": "AnnData .h5ad for Python (Scanpy); Seurat .rds for R. The .rds needs R with Seurat 5 installed.",
     "include_unspliced": "Extra spliced / unspliced count layers for RNA velocity (scVelo, velocyto), counted from the FASTQ files. Only for FASTQ runs: Cell Ranger output has no spliced / unspliced counts. Leave on unless you want smaller files.",
     "kb_workflow": "nac: mature + nascent counts (recommended). lamanno: classic spliced / unspliced. standard: total counts only (smallest index).",
     "kb_filter": "Drops barcodes that are empty droplets, keeping real cells.",
@@ -79,13 +93,13 @@ OPTIONS = {
     "celltype_label_key": "The column in that reference that holds the cell-type names.",
     "celltype_markers": "Optional. A .json of marker genes per cell type, for example {\"T cell\": [\"CD3E\", \"CD2\"]}. Each cell gets a score per type.",
     "cell_metadata": "Optional. A table with one row per cell (first column = barcode), for example demultiplexing or hashtag calls, merged into the metadata.",
-    "threads": "CPU cores for the aligners. The default leaves one free for the rest of the computer.",
-    "mem": "Memory for the aligners. Set it to what this computer has, minus a little.",
+    "threads": "CPU cores for the aligners. Set automatically to all cores of this computer but one, so it stays usable while it runs.",
+    "mem": "Memory for the aligners. Set automatically to about 85% of this computer's memory (at least 4 GB left for the system). STAR needs about 32 GB for human or mouse; with less, choose kb or alevin-fry.",
 }
 
 ASSAY = {
     "bulk": "Bulk RNA-seq: one expression profile per sample (tissue or sorted population). You get a samples × genes object.",
-    "singlecell": "Single-cell RNA-seq (10x Chromium and similar): thousands of cells per sample, each with its own barcode. You get a cells × genes object.",
+    "singlecell": "Single-cell RNA-seq (10x Chromium and similar): thousands of cells per sample, each with its own barcode. You get a cells × genes object from the gene-expression (GEX) library. BCR / TCR (VDJ) clonotypes from Cell Ranger VDJ output are added to each cell; VDJ FASTQ files are recognised but not assembled here.",
     "spatial": "Spatial transcriptomics: expression plus each spot's or cell's position in the tissue (Visium, Visium HD, Xenium, CosMx).",
 }
 START = {

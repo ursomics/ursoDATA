@@ -46,12 +46,28 @@ def main(argv=None):
     v = ms.add_parser("validate"); v.add_argument("kind"); v.add_argument("sheet"); v.add_argument("--check-paths", action="store_true")
 
     sub.add_parser("tools", help="show which external tools are installed")
+    ch = sub.add_parser("chemistry", help="detect the 10x chemistry of a FASTQ folder"); ch.add_argument("fastq_dir"); ch.add_argument("--prefix"); ch.add_argument("--whitelist-dir")
+    wl = sub.add_parser("whitelist", help="download 10x barcode whitelists (no name = list them)"); wl.add_argument("name", nargs="?"); wl.add_argument("-o", "--outdir")
     d = sub.add_parser("demo", help="create tiny synthetic example data and build both objects from it")
     d.add_argument("-o", "--outdir", default="ursodata_demo")
     w = sub.add_parser("web", help="start the web UI"); w.add_argument("--host", default="127.0.0.1"); w.add_argument("--port", type=int, default=8765)
     dk = sub.add_parser("desktop", help="start the desktop app (Qt; needs PySide6)"); dk.add_argument("--web", action="store_true", help="the web UI in its own window (pywebview) instead"); dk.add_argument("--classic", action="store_true", help="the Tkinter app instead")
 
     args = ap.parse_args(argv)
+    if args.cmd == "chemistry":
+        from .chemistry import detect
+        r = detect(args.fastq_dir, args.prefix, args.whitelist_dir)
+        print(f"{r['chem']}  ({r['label']})  R1 {r['r1_len']} bp  {r['end'] or ''}\n  whitelist: {r['whitelist']}\n  {r['note']}")
+        for k, v in r["hits"].items(): print(f"  {k}: {v:.1%} of barcodes")
+        return
+    if args.cmd == "whitelist":
+        from .chemistry import WHITELISTS, download_whitelist, find_whitelist
+        if not args.name:
+            for k, (mb, what) in WHITELISTS.items():
+                p = find_whitelist(k, args.outdir); print(f"{k:26s} {mb:3d} MB  {what:24s} {p or 'not downloaded'}")
+            return
+        name = args.name if args.name.endswith(".txt") else args.name.replace(".gz", "")
+        print(download_whitelist(name, args.outdir)); return
     if args.cmd == "tools":
         from .tools import detect_tools, TOOLS, r_has_seurat
         for k, v in detect_tools().items():

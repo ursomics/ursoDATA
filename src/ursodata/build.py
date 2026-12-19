@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
 from .config import Job
 from . import annotate as A, metadata as M, references as R
-from .io import read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
+from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
 from .io.bulk import read_bulk as _rb
 from .tools import detect_tools, r_has_seurat
 
@@ -20,6 +20,8 @@ def layer_names(a):
 
 def _read_one(kind: str, path: str, job: Job, row: dict):
     kind = kind.lower()
+    if kind == "parse" or (kind == "cellranger" and is_parse(path)):
+        return read_parse(path, job.matrix)
     if kind in ("cellranger", "spaceranger_matrix"):
         return read_cellranger(path, job.matrix)
     if kind == "spaceranger":

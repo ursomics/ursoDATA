@@ -35,8 +35,8 @@ class Job:
     gtf: str = ""                        # optional override annotation (GTF) for gene annotation
     fasta: str = ""                      # optional custom FASTA (with gtf) -> registered as custom reference
     # run
-    threads: int = 8
-    mem_gb: int = 32
+    threads: int = field(default_factory=lambda: __import__('ursodata.sysinfo', fromlist=['x']).default_threads())   # all cores but one
+    mem_gb: int = field(default_factory=lambda: __import__('ursodata.sysinfo', fromlist=['x']).default_mem_gb())     # ~85% of this computer's memory
     dry_run: bool = False
     fastqc: bool = True
     # processed-input options

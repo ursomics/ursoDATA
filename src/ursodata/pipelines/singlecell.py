@@ -14,9 +14,8 @@ def _join(files):
 
 def _whitelist(job: Job, chem: str, work: Path, log) -> Path:
     cb, umi, wl_name, _, _ = CHEMISTRIES[chem]
-    cands = []
-    if job.whitelist_dir:
-        cands.append(Path(job.whitelist_dir) / wl_name)
+    from ..chemistry import wl_dirs
+    cands = [d / wl_name for d in wl_dirs(job.whitelist_dir)]   # chosen folder, then ~/.ursodata/whitelists
     # (disabled) auto-detection of the whitelist inside a Cell Ranger install - not used, see note above.
     for c in cands:
         for cc in (c, Path(str(c) + ".gz")):
@@ -29,8 +28,8 @@ def _whitelist(job: Job, chem: str, work: Path, log) -> Path:
                 return cc
     if job.dry_run:
         return Path(wl_name)
-    raise FileNotFoundError(f"Barcode whitelist '{wl_name}' not found. Set 'whitelist_dir' to a folder containing it "
-                            f"(for 10x 3' v3 this is 3M-february-2018.txt; download it from the 10x support site or the STAR/simpleaf documentation).")
+    raise FileNotFoundError(f"Barcode whitelist '{wl_name}' not found. Click Download next to 'Barcode whitelist' on the Data step "
+                            f"(or run: ud whitelist {wl_name}), or choose a folder that contains it.")
 
 
 def _starsolo(job, s, outd, log):
@@ -137,6 +136,9 @@ def run_singlecell(job: Job, log=print) -> dict:
         outd = root / sid
         outd.mkdir(parents=True, exist_ok=True)
         log(f"=== {sid}: FASTQ -> {job.backend} ===")
+        if str(s.get("chemistry") or "").strip().lower() in ("", "auto", "detect"):
+            from ..chemistry import resolve
+            s = dict(s, chemistry=resolve(s, job.whitelist_dir, log=log))
         if job.fastqc:
             fq = find_fastqs(s["fastq_dir"], s.get("fastq_prefix") or sid)
             run_fastqc(sum(fq.values(), []), qc / sid, job.threads, log=log, dry_run=job.dry_run)

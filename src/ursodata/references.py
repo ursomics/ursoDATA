@@ -48,25 +48,72 @@ def get_ref(name: str) -> dict:
     r = json.load(open(m)); r["dir"] = str(m.parent); return r
 
 
-def _download(url, dest: Path, log, timeout: int = 120):
-    """Stream url to dest, logging progress (~every 5% or 100 MB). Fails instead of hanging if the
-    connection stalls for `timeout` seconds."""
+def _download(url, dest: Path, log, timeout: int = 120, tries: int = 20):
+    """Stream url to dest, logging progress (~every 5% or 100 MB). If the connection drops or stalls
+    for `timeout` seconds, it waits a little and continues from where it stopped (HTTP Range), up to
+    `tries` times. A leftover .part file from an earlier attempt is resumed too."""
+    import time, urllib.request
+    with _dest_lock(dest):          # the same file is never downloaded twice at once (e.g. a double-click)
+        if dest.exists():
+            log(f"{dest.name} is already downloaded"); return
+        _download_locked(url, dest, log, timeout, tries)
+
+
+_LOCKS = {}
+
+
+def _dest_lock(dest: Path):
+    import threading
+    return _LOCKS.setdefault(str(Path(dest).resolve()), threading.Lock())
+
+
+def _download_locked(url, dest: Path, log, timeout: int, tries: int):
+    import time, urllib.request
     log(f"Downloading {url}")
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with urlopen(url, timeout=timeout) as r, open(tmp, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done, next_mark, step = 0, 0, max(total // 20, 100 << 20) if total else 100 << 20
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk); done += len(chunk)
-            if done >= next_mark:
-                pct = f" ({done * 100 // total}%)" if total else ""
-                log(f"  {dest.name}: {done / 1e6:,.0f}{' / ' + format(total / 1e6, ',.0f') if total else ''} MB{pct}")
+    total, last_err = 0, None
+    for attempt in range(1, tries + 1):
+        done = tmp.stat().st_size if tmp.exists() else 0
+        if total and done >= total:
+            break
+        req = urllib.request.Request(url, headers={"User-Agent": "ursoDATA", **({"Range": f"bytes={done}-"} if done else {})})
+        try:
+            with urlopen(req, timeout=timeout) as r:
+                if done and r.status != 206:      # server ignored the Range header: start again
+                    done = 0
+                if r.status == 206:
+                    cr = r.headers.get("Content-Range", "")
+                    total = int(cr.rsplit("/", 1)[1]) if "/" in cr and cr.rsplit("/", 1)[1].isdigit() else total
+                else:
+                    total = int(r.headers.get("Content-Length") or 0)
+                if done:
+                    log(f"  continuing {dest.name} from {done / 1e6:,.0f} MB (attempt {attempt})")
+                step = max(total // 20, 100 << 20) if total else 100 << 20
                 next_mark = done + step
+                with open(tmp, "ab" if done else "wb") as f:
+                    while True:
+                        chunk = r.read(1 << 20)
+                        if not chunk:
+                            break
+                        f.write(chunk); done += len(chunk)
+                        if done >= next_mark:
+                            pct = f" ({done * 100 // total}%)" if total else ""
+                            log(f"  {dest.name}: {done / 1e6:,.0f}{' / ' + format(total / 1e6, ',.0f') if total else ''} MB{pct}")
+                            next_mark = done + step
+            if not total or done >= total:
+                break
+            last_err = IOError(f"connection closed at {done:,} of {total:,} bytes")
+        except Exception as e:                    # dropped / stalled connection, timeouts, resets
+            if "CERTIFICATE_VERIFY_FAILED" in str(e) or getattr(e, "code", 0) in (403, 404, 410):
+                raise
+            last_err = e
+        wait = min(60, 3 * attempt)
+        log(f"  connection lost ({last_err}); retrying in {wait} s …")
+        time.sleep(wait)
+    done = tmp.stat().st_size if tmp.exists() else 0
     if total and done < total:
-        raise IOError(f"Download of {url} ended early ({done} of {total} bytes)")
+        raise IOError(f"Download of {url} stopped at {done:,} of {total:,} bytes after {tries} tries "
+                      f"({last_err}). Click Download again to continue from there.")
     tmp.rename(dest)
 
 
