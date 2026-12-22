@@ -15,6 +15,10 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.12
+
+- **Genome table keeps its layout after downloads**: the Release, Status and button columns have fixed widths, every genome row stays visible, and downloaded genomes get an **Open folder** button.
+
 ## New in 0.1.11
 
 - **Seurat v5 (R) shown correctly**: the tools list kept Seurat red with an Install button even when it was installed, because the app's background check never reported back to the window. It now turns green, and when Seurat really is missing the log says why.
