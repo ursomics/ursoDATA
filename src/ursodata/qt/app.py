@@ -1512,27 +1512,45 @@ class Main(StudioMixin, QMainWindow):
         if first and not self.pick:
             r0 = next((r for r in singles if r["ready"]), None); self.pick = [r0["name"] if r0 else "human"]
         sel = self.ref_tree.currentItem().data(1, Qt.UserRole) if self.ref_tree.currentItem() else None
-        self._rendering = True; self.ref_tree.clear()
+        self._rendering = True; self.ref_tree.clear(); actw = acth = 0
+        if not hasattr(self, "_ref_actw"):   # widest button cell (Download + Upload files), measured once
+            probe = QWidget(); ph = QHBoxLayout(probe); ph.setContentsMargins(4, 2, 4, 2); ph.setSpacing(6)
+            for lbl in ("Download", "Upload files"): ph.addWidget(QPushButton(lbl))
+            self._ref_actw = probe.sizeHint().width(); probe.deleteLater()
         for r in singles:
             it = QTreeWidgetItem(["", r["label"], str(r["release"]), "✓ installed" if r["ready"] else "not downloaded"])
             it.setToolTip(1, f"name: {r['name']}   species: {r['species']}")
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(0, Qt.Checked if r["name"] in self.pick else Qt.Unchecked)
             it.setData(1, Qt.UserRole, r["name"]); it.setForeground(3, QColor("#3fb950" if r["ready"] else "#e2b34d"))
             self.ref_tree.addTopLevelItem(it)
-            if not r["ready"]:
-                cell = QWidget(); ch = QHBoxLayout(cell); ch.setContentsMargins(4, 2, 4, 2); ch.setSpacing(6)
-                for lbl, fn in (("Download", self.fetch_ref), ("Upload files", self.upload_ref)):
-                    x = QPushButton(lbl); x.setCursor(Qt.PointingHandCursor); x.clicked.connect(lambda _=False, fn=fn, n=r["name"]: fn(n)); ch.addWidget(x)
-                ch.addStretch(1); self.ref_tree.setItemWidget(it, 4, cell); actw = max(locals().get("actw", 0), cell.sizeHint().width()); acth = cell.sizeHint().height()
+            # every row gets a button cell, so the table keeps the same columns before and after a download
+            cell = QWidget(); ch = QHBoxLayout(cell); ch.setContentsMargins(4, 2, 4, 2); ch.setSpacing(6)
+            acts = ((("Download", self.fetch_ref), ("Upload files", self.upload_ref)) if not r["ready"]
+                    else (("Open folder", lambda n, d=r["dir"]: reveal(d)),))
+            for lbl, fn in acts:
+                x = QPushButton(lbl); x.setCursor(Qt.PointingHandCursor); x.clicked.connect(lambda _=False, fn=fn, n=r["name"]: fn(n)); ch.addWidget(x)
+            ch.addStretch(1); self.ref_tree.setItemWidget(it, 4, cell)
+            actw = max(actw, cell.sizeHint().width()); acth = max(acth, cell.sizeHint().height())
             if r["name"] == sel: self.ref_tree.setCurrentItem(it)
         self._rendering = False
-        hd = self.ref_tree.header(); hd.setStretchLastSection(False); hd.setSectionResizeMode(1, QHeaderView.Stretch)
-        for c in (0, 2, 3): self.ref_tree.resizeColumnToContents(c)
-        self.ref_tree.setColumnWidth(4, locals().get("actw", 0) + 8)
-        n = self.ref_tree.topLevelItemCount()          # show every genome without an inner scrollbar
-        rh = self.ref_tree.sizeHintForRow(0) if n else 30
-        self.ref_tree.setFixedHeight(hd.sizeHint().height() + n * max(rh, locals().get("acth", 0) + 2, 30) + 12)
+        hd = self.ref_tree.header(); hd.setStretchLastSection(False)
+        fm = self.ref_tree.fontMetrics(); pad = 28
+        widths = {0: max(hd.sectionSizeHint(0), self.ref_tree.sizeHintForColumn(0)) + 8,
+                  2: max(fm.horizontalAdvance("Release"), fm.horizontalAdvance("M38"), self.ref_tree.sizeHintForColumn(2)) + pad,
+                  3: max(fm.horizontalAdvance("not downloaded"), fm.horizontalAdvance("✓ installed")) + pad,
+                  4: max(actw, self._ref_actw) + 8}
+        self._ref_actw = widths[4] - 8           # never shrinks, so the table doesn't jump after a download
+        for c, w in widths.items(): hd.setSectionResizeMode(c, QHeaderView.Fixed); self.ref_tree.setColumnWidth(c, w)
+        hd.setSectionResizeMode(1, QHeaderView.Stretch)
+        self._ref_acth = acth
+        QTimer.singleShot(0, self._ref_fit)
         self.apply_pick()
+
+    def _ref_fit(self):
+        """Show every genome without an inner scrollbar, using the real row heights."""
+        t = self.ref_tree; n = t.topLevelItemCount()
+        rows = sum(max(t.visualItemRect(t.topLevelItem(i)).height(), self._ref_acth + 2, 30) for i in range(n))
+        t.setFixedHeight(t.header().sizeHint().height() + rows + 2 * t.frameWidth() + 6)
 
     def _ref_toggled(self, it, col):
         if col != 0 or self._rendering: return
