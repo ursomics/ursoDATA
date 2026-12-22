@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.1.12 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.1.13 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI.
 
@@ -197,7 +197,8 @@ The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque
 * **Download** fetches the FASTA and GTF from GENCODE / Ensembl with a progress bar. A genome that is already installed is not downloaded again.
 * **Upload files** uses a FASTA and GTF you already have for that species (for example from your institute's shared drive), so nothing is downloaded.
 * **Add your own genome** (below the table): give a name, a species label, a genome **FASTA** and a gene-level **GTF** (`.gz` is fine). ursoDATA checks that the chromosome names in the two files match.
-* Aligner **indexes** (STAR, HISAT2, Salmon, Kallisto, kb, simpleaf) are built automatically the first time a run needs them and then reused. To build one ahead of time, select the row, choose the aligner next to **Build index** and press **Build**, or run `ud ref index human star`.
+* Aligner **indexes** (STAR, HISAT2, Salmon, Kallisto, kb, simpleaf) are built automatically the first time a run needs them and then reused. The **Aligner indexes** table under the genome list shows, for the selected genome, which indexes are built and what each one costs; the one your run uses is marked ▶. Press **Build** (or **Install + build** if the tool is missing) to build one ahead of time, or run `ud ref index human star`. Indexes are stored in the genome's folder, under `index/<tool>`.
+* Starting from **pipeline output** (Cell Ranger, STARsolo, kb, alevin-fry, Parse, Space Ranger …) nothing is aligned, so no index is needed and the genome is **optional**: it only adds gene types and chromosomes from the GTF. Tick **Skip the reference genome** to go without it.
 
 Genomes are stored in `~/.ursodata/references` (change it with the `URSO_REF_DIR` environment variable). The GTF is also used for **gene annotation**: gene symbols, Ensembl IDs, biotype, chromosome, and flags for mitochondrial, ribosomal and hemoglobin genes.
 
@@ -205,7 +206,7 @@ Genomes are stored in `~/.ursodata/references` (change it with the `URSO_REF_DIR
 
 ![Step 2: the reference genome table](screenshots/desktop-04-reference.png)
 
-Lower on the page: **Build index** and **Add your own genome**:
+Lower on the page: the **Aligner indexes** table and **Add your own genome**:
 
 ![Step 2: build an index, or add your own FASTA + GTF](screenshots/desktop-05-own-genome.png)
 

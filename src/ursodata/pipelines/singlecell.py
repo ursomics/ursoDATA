@@ -103,6 +103,9 @@ def _alevin(job, s, outd, log):
     fq = find_fastqs(s["fastq_dir"], s.get("fastq_prefix") or s["sample_id"])
     variant = "nac" if job.include_unspliced else "standard"
     idx = R.build_index(job.reference, "simpleaf", job.threads, log=log, dry_run=job.dry_run, read_len=91, variant=variant)
+    if not job.dry_run:
+        from ..tools import simpleaf_ready
+        simpleaf_ready(log)
     cmd = ["simpleaf", "quant", "-i", idx / "index", "--t2g-map", idx / "ref" / "t2g_3col.tsv", "-c", sa_chem,
            "-r", job.alevin_resolution, "-o", outd, "-t", job.threads, "-1", _join(fq["R1"]), "-2", _join(fq["R2"])]
     if job.alevin_cells == "knee":

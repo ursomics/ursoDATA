@@ -295,6 +295,22 @@ def index_dir(ref: dict, tool: str, tag: str = "") -> Path:
     return p
 
 
+def built_indexes(ref_dir) -> list:
+    """Names of the finished indexes stored with a reference (e.g. ["kb", "star"])."""
+    root = Path(ref_dir) / "index"; out = []
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        if not d.is_dir() or d.name.startswith(".") or not any(d.iterdir()):
+            continue
+        if (root / f".{d.name}_building").exists() and not (d / ".ursodata_index_done").exists():
+            continue                                   # being built, or left unfinished by a failed attempt
+        if d.name == "star" and not ((d / ".ursodata_index_done").exists() or (d / "SAindex").exists()):
+            continue
+        out.append(d.name)
+    return out
+
+
 def build_index(ref_name: str, tool: str, threads: int = 8, read_len: int = 100, log=print, dry_run: bool = False,
                 variant: str = "standard") -> Path:
     """Build an aligner index for a stored reference.
@@ -304,47 +320,72 @@ def build_index(ref_name: str, tool: str, threads: int = 8, read_len: int = 100,
     fa, gtf = ref["fasta"], ref["gtf"]
     tool = tool.lower()
     out = index_dir(ref, tool, variant if tool in ("kb", "simpleaf") and variant != "standard" else "")
+    done = out / ".ursodata_index_done"; flag = out.parent / f".{out.name}_building"
     if out.exists() and any(out.iterdir()) and not dry_run:
-        log(f"Index already exists: {out}")
-        return out
+        # finished = our marker, or (indexes from older versions) no "building" flag and, for STAR, its last file SAindex
+        if done.exists() or (not flag.exists() and (tool != "star" or (out / "SAindex").exists())):
+            log(f"Index already exists: {out}")
+            return out
+        log(f"Removing an unfinished index from an earlier attempt: {out}")
+        import shutil as _sh
+        _sh.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
+    # Every tool runs inside the index folder: STAR, kb and simpleaf write log / temporary files into the current
+    # folder, which is "/" (read-only) for the installed app, so they failed there with exit 102 / 2 / 1.
+    if not dry_run:
+        flag.write_text("building")
     if tool == "star":
-        run(["STAR", "--runMode", "genomeGenerate", "--runThreadN", threads, "--genomeDir", out, "--genomeFastaFiles", fa,
-             "--sjdbGTFfile", gtf, "--sjdbOverhang", read_len - 1, "--genomeSAindexNbases", _sa_index_bases(fa)], log=log, dry_run=dry_run)
+        from .sysinfo import total_mem_gb
+        mem = total_mem_gb() or 32
+        ram = max(4, min(mem - 2, int(mem * 0.85)))   # STAR's own default (31 GB) is too small for human / mouse
+        cmd = ["STAR", "--runMode", "genomeGenerate", "--runThreadN", threads, "--genomeDir", out, "--genomeFastaFiles", fa,
+               "--sjdbGTFfile", gtf, "--sjdbOverhang", read_len - 1, "--genomeSAindexNbases", _sa_index_bases(fa),
+               "--limitGenomeGenerateRAM", ram * 1024 ** 3, "--outFileNamePrefix", str(out) + "/"]
+        if Path(fa).stat().st_size > 1e9 and mem < 48:
+            # A mammal genome needs about 32 GB for a full STAR index; a sparse suffix array needs about half,
+            # so it also builds on 16-32 GB computers (alignment is slightly slower, results are the same).
+            cmd += ["--genomeSAsparseD", 3 if mem < 24 else 2]
+            log(f"This computer has {mem} GB memory: building a sparse STAR index (--genomeSAsparseD) that needs less memory.")
+        run(cmd, log=log, dry_run=dry_run, cwd=str(out))
     elif tool == "hisat2":
-        run(["hisat2-build", "-p", threads, fa, out / "genome"], log=log, dry_run=dry_run)
+        run(["hisat2-build", "-p", threads, fa, out / "genome"], log=log, dry_run=dry_run, cwd=str(out))
     elif tool == "salmon":
         tx = out.parent / "transcripts.fa"
         if not tx.exists():
-            run(["gffread", "-w", tx, "-g", fa, gtf], log=log, dry_run=dry_run)
-        run(["salmon", "index", "-t", tx, "-i", out, "-p", threads, "-k", 31], log=log, dry_run=dry_run)
+            run(["gffread", "-w", tx, "-g", fa, gtf], log=log, dry_run=dry_run, cwd=str(out))
+        run(["salmon", "index", "-t", tx, "-i", out, "-p", threads, "-k", 31], log=log, dry_run=dry_run, cwd=str(out))
     elif tool == "kallisto":
         tx = out.parent / "transcripts.fa"
         if not tx.exists():
-            run(["gffread", "-w", tx, "-g", fa, gtf], log=log, dry_run=dry_run)
-        run(["kallisto", "index", "-i", out / "index.idx", tx], log=log, dry_run=dry_run)
+            run(["gffread", "-w", tx, "-g", fa, gtf], log=log, dry_run=dry_run, cwd=str(out))
+        run(["kallisto", "index", "-i", out / "index.idx", tx], log=log, dry_run=dry_run, cwd=str(out))
     elif tool == "kb":
-        cmd = ["kb", "ref", "-i", out / "index.idx", "-g", out / "t2g.txt", "-t", threads]
+        cmd = ["kb", "ref", "--tmp", out / "tmp", "-i", out / "index.idx", "-g", out / "t2g.txt", "-t", threads]
         if variant == "nac":
             cmd += ["--workflow", "nac", "-f1", out / "cdna.fa", "-f2", out / "nascent.fa", "-c1", out / "cdna_t2c.txt", "-c2", out / "nascent_t2c.txt"]
         elif variant == "lamanno":
             cmd += ["--workflow", "lamanno", "-f1", out / "cdna.fa", "-f2", out / "intron.fa", "-c1", out / "cdna_t2c.txt", "-c2", out / "intron_t2c.txt"]
         else:
             cmd += ["-f1", out / "cdna.fa"]
-        run(cmd + [fa, gtf], log=log, dry_run=dry_run)
+        run(cmd + [fa, gtf], log=log, dry_run=dry_run, cwd=str(out))
     elif tool == "simpleaf":
         reftype = "spliced+intronic" if variant == "nac" else "spliced+unspliced" if variant == "unspliced" else None
+        from .tools import simpleaf_ready
+        if not dry_run:
+            simpleaf_ready(log)
         cmd = ["simpleaf", "index", "-o", out, "-f", fa, "-g", gtf, "-t", threads, "-r", read_len]
         if reftype:
             cmd += ["--ref-type", reftype]
-        run(cmd, log=log, dry_run=dry_run)
+        run(cmd, log=log, dry_run=dry_run, cwd=str(out))
 #     elif tool in ("cellranger", "spaceranger"):
 #         exe = "cellranger" if tool == "cellranger" else "spaceranger"
 #         run([exe, "mkref", f"--genome={ref_name}", f"--fasta={fa}", f"--genes={gtf}", f"--nthreads={threads}",
-#              f"--output-dir={out / ref_name}"], log=log, dry_run=dry_run)
+#              f"--output-dir={out / ref_name}"], log=log, dry_run=dry_run, cwd=str(out))
 #         out = out / ref_name
     else:
         raise ValueError(f"Unknown tool '{tool}'")
+    if not dry_run:
+        done.write_text("ok"); flag.unlink(missing_ok=True)
     return out
 
 

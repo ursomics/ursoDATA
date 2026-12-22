@@ -181,6 +181,16 @@ def r_has_seurat(rscript: str = "Rscript", refresh: bool = False) -> bool:
     return ok
 
 
+def simpleaf_ready(log=None) -> None:
+    """simpleaf refuses to run (exit 1) until ALEVIN_FRY_HOME is set and `simpleaf set-paths` has run once."""
+    if not os.environ.get("ALEVIN_FRY_HOME"):
+        from .paths import data_home
+        os.environ["ALEVIN_FRY_HOME"] = str(data_home() / "alevin_fry_home")
+    home = Path(os.environ["ALEVIN_FRY_HOME"]); home.mkdir(parents=True, exist_ok=True)
+    if not (home / "simpleaf_info.json").exists() and shutil.which("simpleaf"):
+        run(["simpleaf", "set-paths"], log=log, cwd=str(home))
+
+
 Logger = Callable[[str], None]
 
 

@@ -4,7 +4,7 @@ Run:  ud desktop      (needs:  pip install PySide6  — bundled in the packaged 
 Uses the ursoDATA engine directly (no web server). Native file dialogs, system / light / dark appearance.
 """
 from __future__ import annotations
-import json, os, subprocess, sys, threading, time
+import json, os, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 from PySide6.QtCore import (Qt, QEvent, QPoint, QRect, QAbstractTableModel, QModelIndex, QObject, QSettings, QSize, QTimer, Signal, QUrl)
@@ -612,7 +612,7 @@ class Main(StudioMixin, QMainWindow):
         sv = QVBoxLayout(side); sv.setContentsMargins(14, 16, 14, 12); sv.setSpacing(10)
         br = QHBoxLayout(); logo = QLabel(); pm = QPixmap(str(STATIC / "logo.png"))
         if not pm.isNull(): logo.setPixmap(pm.scaled(34, 34, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        br.addWidget(logo); t = QLabel("<b>urso</b><b style='color:%s'>DATA</b><br><span style='color:gray'>FASTQ → .rds + .h5ad</span>" % ACCENT)
+        br.addWidget(logo); t = QLabel("<b>urso</b><b style='color:%s'>DATA</b><br><span style='color:gray'>FASTQ / pipeline output<br>→ .rds + .h5ad</span>" % ACCENT)
         scaled(t, 1.15); br.addWidget(t, 1); sv.addLayout(br)
         self.nav = QListWidget(); self.nav.setObjectName("nav"); self.nav.setIconSize(QSize(20, 20)); self.nav.setFocusPolicy(Qt.NoFocus)
         for i, (k, title, _, ic) in enumerate(STEPS[:NSTEP]):
@@ -935,7 +935,8 @@ class Main(StudioMixin, QMainWindow):
         e = sum(1 for x in self.issues if x["level"] == "error")
         ref = next((r for r in self.refs if r["name"] == self.reference()), None)
         subs = {"data": f"{on} of {n} samples" if n else ("FASTQ or pipeline output" if not getattr(self, "folders", None) else ("FASTQ" if self.fq() else "pipeline output")),
-                "refs": " + ".join(self.pick) + ("" if ref and ref["ready"] else "  ⚠"),
+                "refs": ("optional · skipped" if self.ref_skipped() else ("optional · " if not self.fq() else "") + " + ".join(self.pick)
+                         + ("" if ref and ref["ready"] else ("" if not self.fq() else "  ⚠"))),
                 "samples": f"{self.model.rowCount()} rows" + (f" · {e} errors" if e else ""),
                 "options": f"{self.threads.value()} threads · {self.mem.value()} GB", "run": " + ".join(self.formats()) or "no outputs",
                 "plots": self._studio_sub(), "report": "PPTX, DOCX, methods, packages"}
@@ -1451,8 +1452,18 @@ class Main(StudioMixin, QMainWindow):
     # ------------------------------------------------------------ page 2: reference
     def _page_refs(self, title, sub):
         p = self.page(title, sub); v = p.body
+        # Pipeline output (Cell Ranger, STARsolo, ...): the genome is optional, it only adds gene annotation
+        self.ref_opt = QFrame(); self.ref_opt.setObjectName("refopt")
+        self.ref_opt.setStyleSheet(f"QFrame#refopt {{ border: 1px solid palette(mid); border-left: 4px solid {ACCENT}; border-radius: 8px; }}"); ov = QVBoxLayout(self.ref_opt); ov.setContentsMargins(14, 10, 14, 10)
+        lab = QLabel("<b>Optional for pipeline output.</b> Cell Ranger and the other pipelines already stored each gene's symbol and ID, "
+                     "and mitochondrial / ribosomal flags (for % mt) come from the gene names. A genome's annotation (GTF) adds gene types "
+                     "(protein-coding, lncRNA …) and chromosomes. Nothing is aligned, so no index is needed.")
+        lab.setWordWrap(True); lab.setTextFormat(Qt.RichText); ov.addWidget(lab)
+        self.ref_skip = QCheckBox("Skip the reference genome (use the gene names already in the output)"); ov.addWidget(self.ref_skip)
+        self.ref_skip.toggled.connect(self._ref_skip_changed); v.addWidget(self.ref_opt); self.ref_opt.hide()
         box, b = card("Reference genome & annotation", "Tick one species, or two or more if one sample has cells from several species (xenograft / barnyard). "
                       "Built-in genomes download on demand (FASTA + GTF); the GTF also supplies gene symbols, biotypes and mitochondrial / ribosomal flags.")
+        self.ref_card = box
         uh = QHBoxLayout(); uh.addWidget(QLabel("Using")); self.ref_using = h2("–"); uh.addWidget(self.ref_using); uh.addStretch(1); b.addLayout(uh)
         gh = QHBoxLayout(); gh.addWidget(QLabel("Genome folder"))
         self.ref_dir_lbl = QLabel(""); self.ref_dir_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse); gh.addWidget(self.ref_dir_lbl, 1)
@@ -1463,12 +1474,18 @@ class Main(StudioMixin, QMainWindow):
         hh = QHBoxLayout(); self.ref_hint = QLabel(""); self.ref_hint.setWordWrap(True); hh.addWidget(self.ref_hint, 1)
         self.mix_btn = QPushButton("Build combined reference"); self.mix_btn.setObjectName("primary"); self.mix_btn.clicked.connect(self.build_mix); hh.addWidget(self.mix_btn)
         b.addLayout(hh)
-        self.ref_tree = QTreeWidget(); self.ref_tree.setHeaderLabels(["Use", "Genome", "Release", "Status", ""]); self.ref_tree.setRootIsDecorated(False)
+        self.ref_tree = QTreeWidget(); self.ref_tree.setHeaderLabels(["Use", "Genome", "Release", "Status", "", "Indexes"]); self.ref_tree.setRootIsDecorated(False)
         self.ref_tree.setMinimumHeight(190); self.ref_tree.header().setSectionResizeMode(1, QHeaderView.Stretch); self.ref_tree.setAlternatingRowColors(True)
         self.ref_tree.itemChanged.connect(self._ref_toggled); b.addWidget(self.ref_tree)
-        bh = QHBoxLayout()
-        bh.addWidget(QLabel("Build index for the selected genome:")); self.idx_tool = QComboBox(); self.idx_tool.addItems(["star", "hisat2", "salmon", "kallisto", "kb", "simpleaf"])
-        bh.addWidget(self.idx_tool); x = QPushButton("Build"); x.clicked.connect(self.build_idx); bh.addWidget(x); bh.addStretch(1); b.addLayout(bh)
+        # Aligner indexes of one genome: a small table with a status and a Build button per tool
+        self.idx_tool = QComboBox(); self.idx_tool.addItems(["star", "kb", "simpleaf", "salmon", "kallisto", "hisat2"]); self.idx_tool.hide()
+        self.idx_title = QLabel(""); self.idx_title.setTextFormat(Qt.RichText); b.addWidget(self.idx_title)
+        self.idx_table = QTreeWidget(); self.idx_table.setRootIsDecorated(False); self.idx_table.setAlternatingRowColors(True)
+        self.idx_table.setHeaderLabels(["Index", "Used for", "Status", "Human genome: time · memory", ""])
+        self.idx_table.setSelectionMode(QAbstractItemView.NoSelection); self.idx_table.setFocusPolicy(Qt.NoFocus)
+        b.addWidget(self.idx_table)
+        self.ref_tree.currentItemChanged.connect(lambda *_: self.refresh_idx_table())
+        self.idx_tool.currentTextChanged.connect(lambda *_: self.refresh_idx_table())
         self.idx_help = QLabel(""); self.idx_help.setObjectName("help"); self.idx_help.setWordWrap(True); self.idx_help.setTextFormat(Qt.RichText); b.addWidget(self.idx_help)
         self.idx_tool.currentTextChanged.connect(lambda *_: self._idx_explain()); self._idx_explain()
         b.addWidget(dim("Download fetches the genome from Ensembl / GENCODE. Upload files installs it from a FASTA + GTF you already have."))
@@ -1500,6 +1517,17 @@ class Main(StudioMixin, QMainWindow):
             s.setValue("ref_dir", d); os.environ["URSO_REF_DIR"] = d
         self._show_ref_dir(); self.refresh_refs()
 
+    def _ref_skip_changed(self, on=None):
+        on = self.ref_skip.isChecked() and not self.fq()
+        if hasattr(self, "ref_card"): self.ref_card.setEnabled(not on)
+        if hasattr(self, "annotate_genes") and on != getattr(self, "_skip_prev", False):   # only when skipping is switched
+            self.annotate_genes.setChecked(not on); self.annotate_genes.setEnabled(not on)
+        self._skip_prev = on
+        if hasattr(self, "threads"): self.update_nav()
+
+    def ref_skipped(self):
+        return hasattr(self, "ref_skip") and self.ref_skip.isChecked() and not self.fq()
+
     def reference(self):
         if len(self.pick) == 1: return self.pick[0]
         c = self.combo_of(self.pick); return c["name"] if c else ""
@@ -1518,7 +1546,10 @@ class Main(StudioMixin, QMainWindow):
             for lbl in ("Download", "Upload files"): ph.addWidget(QPushButton(lbl))
             self._ref_actw = probe.sizeHint().width(); probe.deleteLater()
         for r in singles:
-            it = QTreeWidgetItem(["", r["label"], str(r["release"]), "✓ installed" if r["ready"] else "not downloaded"])
+            idx = R.built_indexes(r["dir"]) if r["ready"] else []
+            it = QTreeWidgetItem(["", r["label"], str(r["release"]), "✓ installed" if r["ready"] else "not downloaded", "", ", ".join(idx) or ("none yet" if r["ready"] else "")])
+            it.setToolTip(5, ("Built indexes (reused by every run): " + ", ".join(idx)) if idx else "No aligner index built yet. Run builds the one it needs, or use Build below.")
+            it.setForeground(5, QColor("#3fb950" if idx else "#8b949e"))
             it.setToolTip(1, f"name: {r['name']}   species: {r['species']}")
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(0, Qt.Checked if r["name"] in self.pick else Qt.Unchecked)
             it.setData(1, Qt.UserRole, r["name"]); it.setForeground(3, QColor("#3fb950" if r["ready"] else "#e2b34d"))
@@ -1541,10 +1572,13 @@ class Main(StudioMixin, QMainWindow):
                   4: max(actw, self._ref_actw) + 8}
         self._ref_actw = widths[4] - 8           # never shrinks, so the table doesn't jump after a download
         for c, w in widths.items(): hd.setSectionResizeMode(c, QHeaderView.Fixed); self.ref_tree.setColumnWidth(c, w)
+        if hd.visualIndex(5) != 4: hd.moveSection(hd.visualIndex(5), 4)   # Indexes before the buttons
+        hd.setSectionResizeMode(5, QHeaderView.Fixed)
+        self.ref_tree.setColumnWidth(5, max(fm.horizontalAdvance("Indexes"), fm.horizontalAdvance("star, kb, simpleaf"), self.ref_tree.sizeHintForColumn(5)) + pad)
         hd.setSectionResizeMode(1, QHeaderView.Stretch)
         self._ref_acth = acth
         QTimer.singleShot(0, self._ref_fit)
-        self.apply_pick()
+        self.apply_pick(); self.refresh_idx_table()
 
     def _ref_fit(self):
         """Show every genome without an inner scrollbar, using the real row heights."""
@@ -1606,9 +1640,89 @@ class Main(StudioMixin, QMainWindow):
         f, g = fa.text(), gt.text()
         self.bg(f"Install {n} from your files", lambda log: R.install_builtin(n, f, g, log=log), after=lambda: self.set_ref(n))
 
-    def build_idx(self):
-        n = self._sel_ref(); t = self.idx_tool.currentText(); th = self.threads.value()
-        if n: self.bg(f"Index {n} ({t})", lambda log: R.build_index(n, t, th, log=log))
+    IDX_NEEDS = {"star": ["STAR"], "hisat2": ["hisat2-build"], "salmon": ["salmon", "gffread"],
+                 "kallisto": ["kallisto", "gffread"], "kb": ["kb"], "simpleaf": ["simpleaf"]}
+
+    IDX_FOR_ASSAY = {"singlecell": ["star", "kb", "simpleaf"], "bulk": ["star", "salmon", "kallisto", "hisat2"], "spatial": []}
+    IDX_USE = {"star": "STARsolo (single-cell), STAR (bulk)", "kb": "kallisto | bustools (single-cell)",
+               "simpleaf": "alevin-fry (single-cell)", "salmon": "Salmon (bulk)", "kallisto": "Kallisto (bulk)", "hisat2": "HISAT2 (bulk)"}
+
+    def _idx_genome(self):
+        """The genome the index table is about: the highlighted row, else the first ticked genome."""
+        p = getattr(self, "pick", None) or []
+        if len(p) > 1:   # several species: the run aligns to their combined reference, which has its own indexes
+            c = self.combo_of(p); return c["name"] if c else "__combo_missing__"
+        it = self.ref_tree.currentItem() if hasattr(self, "ref_tree") else None
+        return it.data(1, Qt.UserRole) if it else (p[0] if p else None)
+
+    def refresh_idx_table(self):
+        if not hasattr(self, "idx_table"): return
+        n = self._idx_genome(); r = next((x for x in getattr(self, "refs", []) if x["name"] == n), None)
+        t = self.idx_table; t.clear()
+        a = self.assay() if hasattr(self, "assay_g") else "singlecell"
+        kinds = self.IDX_FOR_ASSAY.get(a, [])
+        need = bool(kinds) and (self.fq() if hasattr(self, "assay_g") else True)
+        for w in (self.idx_title, self.idx_help): w.setVisible(need)
+        self.ref_tree.setColumnHidden(5, not need)
+        if not need:   # pipeline output or spatial data: nothing is aligned, so no index section at all
+            t.hide(); return
+        if n == "__combo_missing__":
+            self.idx_title.setText(f"<b>Aligner indexes for {' + '.join(self.pick)}</b>  <span style='color:#e2b34d'>"
+                                   "(build the combined reference above first; its indexes are listed here after that)</span>"); t.hide(); return
+        if not r:
+            self.idx_title.setText("<b>Aligner indexes</b>"); t.hide(); return
+        t.show(); label = r.get("label", n)
+        self.idx_title.setText(f"<b>Aligner indexes for {label}</b>" + ("" if r.get("ready") else "  <span style='color:#e2b34d'>(download the genome first)</span>"))
+        built = set(R.built_indexes(r["dir"])) if r.get("ready") else set()
+        building = {k[k.rfind("(") + 1:-1] for k in getattr(self, "tasks", {}) if f"ndex {n} (" in k}
+        want = self.idx_tool.currentText() if self.fq() else ""
+        bw = bh = 0
+        for k in kinds:
+            name, tm, mem, disk = self.IDX_INFO.get(k, (k, "", "", ""))
+            miss = [x for x in self.IDX_NEEDS.get(k, []) if not shutil.which(x)]
+            if k in built: st, col = "✓ built", "#3fb950"
+            elif k in building: st, col = "building…", ACCENT
+            elif miss: st, col = "not built (" + " + ".join(miss) + " not installed)", "#e2b34d"
+            else: st, col = "not built", "#8b949e"
+            use = {"singlecell": "STARsolo (single-cell)", "bulk": "STAR (bulk)"}.get(a) if k == "star" else self.IDX_USE.get(k, "")
+            if k == "star" and a == "bulk": name = "STAR"
+            it = QTreeWidgetItem([("▶ " if k == want else "") + name, use, st, f"{tm} · {mem.replace(' of memory', '')}"])
+            it.setForeground(2, QColor(col)); it.setToolTip(1, use); it.setToolTip(2, st)
+            if k == want:
+                f = it.font(0); f.setBold(True); it.setFont(0, f); it.setForeground(0, QColor(ACCENT)); it.setToolTip(0, "Your run uses this index")
+            t.addTopLevelItem(it)
+            cell = QWidget(); ch = QHBoxLayout(cell); ch.setContentsMargins(4, 2, 4, 2)
+            if k in built:
+                x = QPushButton("Open folder"); x.clicked.connect(lambda _=False, d=Path(r["dir"]) / "index" / k: reveal(d))
+            else:
+                x = QPushButton("Install + build" if miss else "Build"); x.setEnabled(bool(r.get("ready")) and k not in building)
+                x.clicked.connect(lambda _=False, k=k, n=n: self.build_idx(k, n))
+            x.setCursor(Qt.PointingHandCursor); ch.addWidget(x); ch.addStretch(1); t.setItemWidget(it, 4, cell)
+            bw = max(bw, cell.sizeHint().width()); bh = max(bh, cell.sizeHint().height())
+        hd = t.header(); hd.setStretchLastSection(False)
+        for c in (0, 2, 3): t.resizeColumnToContents(c); t.setColumnWidth(c, t.columnWidth(c) + 16)
+        hd.setSectionResizeMode(1, QHeaderView.Stretch)
+        probe = QPushButton("Install + build"); t.setColumnWidth(4, max(bw, probe.sizeHint().width() + 16) + 8); probe.deleteLater()
+        rh = max(t.sizeHintForRow(0), bh + 2, 30)
+        t.setFixedHeight(hd.sizeHint().height() + t.topLevelItemCount() * rh + 2 * t.frameWidth() + 6)
+
+    def build_idx(self, t=None, n=None):
+        t = t or self.idx_tool.currentText(); n = n or self._sel_ref(); th = self.threads.value()
+        if not n: return
+        self.tools = detect_tools()
+        miss = [x for x in self.IDX_NEEDS.get(t, []) if not shutil.which(x)]
+        if miss:
+            info = install_info()
+            if not info["available"]:
+                QMessageBox.warning(self, "Build index", f"Building a {t} index needs {' and '.join(miss)}, which {'is' if len(miss) == 1 else 'are'} not installed.\n\n{info['reason']}"); return
+            if QMessageBox.question(self, "Build index", f"Building a {t} index needs {' and '.join(miss)}, which {'is' if len(miss) == 1 else 'are'} not installed yet.\n\n"
+                                    "Install it now (a few minutes) and then build the index?") != QMessageBox.Yes: return
+            def fn(log):
+                install_tools(miss, log=log); R.build_index(n, t, th, log=log)
+            def after():
+                self.tools = detect_tools(); self.refresh_tools(); self.refresh_refs()
+            self.bg(f"Install {', '.join(miss)} + index {n} ({t})", fn, after=after); self.refresh_idx_table(); return
+        self.bg(f"Index {n} ({t})", lambda log: R.build_index(n, t, th, log=log), after=self.refresh_refs); self.refresh_idx_table()
 
     def build_mix(self):
         parts = list(self.pick); self.mix_busy = True; self.apply_pick()
@@ -1682,7 +1796,7 @@ class Main(StudioMixin, QMainWindow):
     # ------------------------------------------------------------ page 4: options
     def _page_options(self, title, sub):
         p = self.page(title, sub); v = p.body
-        box, b = card("Quantification", H.CARDS["quant"]); self.qform = fl = FormLayout(); b.addLayout(fl); self.opt_rows = {}
+        box, b = card("Quantification", H.CARDS["quant"]); self.quant_card = box; self.qform = fl = FormLayout(); b.addLayout(fl); self.opt_rows = {}
         def row(key, label, w, hint=None):
             box = with_hint(w, hint) if hint else w
             fl.addRow(label, box); self.opt_rows[key] = box; return w
@@ -1724,7 +1838,7 @@ class Main(StudioMixin, QMainWindow):
         w, self.celltype_markers = path_row(".json, optional", False, self); fl.addRow("Marker genes", with_hint(w, "celltype_markers"))
         w, self.cell_metadata = path_row(".csv / .tsv, first column = barcode", False, self); fl.addRow("Per-cell metadata", with_hint(w, "cell_metadata"))
         v.addWidget(box)
-        box, b = card("Compute", H.CARDS["compute"]); fl = FormLayout(); b.addLayout(fl)
+        box, b = card("Compute", H.CARDS["compute"]); self.compute_card = box; fl = FormLayout(); b.addLayout(fl)
         from .. import sysinfo; si = sysinfo.summary(); rows0 = fl.rowCount()
         self.threads = QSpinBox(); self.threads.setRange(1, 256); self.threads.setValue(si["threads"]); fl.addRow("Threads", with_hint(self.threads, "threads"))
         self.mem = QSpinBox(); self.mem.setRange(4, 2048); self.mem.setValue(si["mem"]); self.mem.setSuffix(" GB"); fl.addRow("Memory", with_hint(self.mem, "mem"))
@@ -1885,13 +1999,20 @@ class Main(StudioMixin, QMainWindow):
         if hasattr(self, "idx_tool") and self.fq():   # pick the index that matches the chosen quantification tool
             b0 = self.backend.currentData(); t0 = "kb" if (b0 == "kallisto" and self.assay() == "singlecell") else self.IDX_FOR.get(b0, b0)
             if t0 and self.idx_tool.findText(t0) >= 0: self.idx_tool.setCurrentText(t0)
+        if hasattr(self, "idx_table"): self.refresh_idx_table()   # the index list follows the experiment type
+        if hasattr(self, "ref_opt"): self.ref_opt.setVisible(not self.fq()); self._ref_skip_changed()
         a, fq, b = self.assay(), self.fq(), self.backend.currentData()
         sc = a == "singlecell"
-        vis = {"unspl": sc and fq, "unsplnote": sc and not fq, "kb": sc and fq and b == "kallisto", "kbf": sc and fq and b == "kallisto", "af1": sc and fq and b == "alevin", "af2": sc and fq and b == "alevin",
-               "star1": sc and fq and b == "starsolo", "star2": sc and fq and b == "starsolo", "exp": fq and b == "alevin", "matrix": not fq,
-               "hd": a == "spatial", "strand": a == "bulk", "fq": fq}
+        src = self.source.currentData() or ""
+        # Pipeline output: only the options that apply to the detected output type are shown
+        vis = {"unspl": sc and fq, "unsplnote": False, "kb": sc and fq and b == "kallisto", "kbf": sc and fq and b == "kallisto", "af1": sc and fq and b == "alevin", "af2": sc and fq and b == "alevin",
+               "star1": sc and fq and b == "starsolo", "star2": sc and fq and b == "starsolo", "exp": fq and b == "alevin",
+               "matrix": not fq and a != "bulk" and src in ("cellranger", "starsolo", "kallisto", "parse", "spaceranger"),
+               "hd": a == "spatial" and src == "spaceranger", "strand": a == "bulk" and fq, "fq": fq}
         for k, w in self.opt_rows.items():
             self.qform.setRowVisible(w, vis.get(k, True))
+        self.quant_card.setVisible(any(vis.get(k, True) for k in self.opt_rows))   # nothing to set: hide the whole card
+        self.compute_card.setVisible(fq)   # threads / memory only matter when FASTQ files are aligned
         self._wl_refresh()
         self.backend_lbl.setVisible(fq); self.backend.setVisible(fq); self.source_lbl.setVisible(not fq); self.source.setVisible(not fq)
         self.update_nav() if hasattr(self, "threads") else None

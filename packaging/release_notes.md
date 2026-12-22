@@ -15,6 +15,12 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.13
+
+- **Index table**: under the genome list, the aligner indexes of the chosen genome (or combined genome) are listed with what each is used for, whether it is built, and the time and memory it takes. Each row has **Build**, **Install + build** (when the tool is missing) or **Open folder**; the index your run uses is marked ▶. Only the indexes for your experiment are shown (single-cell or bulk). The genome table gets an **Indexes** column.
+- **Index builds fixed**: STAR gets enough memory (and a lower-memory index on 16-48 GB computers), kb no longer stops on a leftover `tmp` folder, simpleaf is set up automatically, and a half-built index from a failed attempt is cleaned up.
+- **Pipeline output (Cell Ranger, STARsolo, kb, alevin-fry, Parse, Space Ranger …)**: the reference genome is marked **optional** and can be skipped; index, threads / memory and other FASTQ-only options are hidden, and only the options for the detected output type are shown.
+
 ## New in 0.1.12
 
 - **Genome table keeps its layout after downloads**: the Release, Status and button columns have fixed widths, every genome row stays visible, and downloaded genomes get an **Open folder** button.
