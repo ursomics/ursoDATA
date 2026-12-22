@@ -46,6 +46,10 @@ def main(argv=None):
     v = ms.add_parser("validate"); v.add_argument("kind"); v.add_argument("sheet"); v.add_argument("--check-paths", action="store_true")
 
     sub.add_parser("tools", help="show which external tools are installed")
+    pk = sub.add_parser("packages", help="package report (sessionInfo style) for a results folder, as .docx or .pdf")
+    pk.add_argument("outdir", nargs="?", help="output folder of a run (omit for machine + packages only)")
+    pk.add_argument("--format", choices=["docx", "pdf"], default="pdf"); pk.add_argument("--all", action="store_true", help="list every package, not only the ones the run used")
+    pk.add_argument("-o", "--out", help="file to write")
     ch = sub.add_parser("chemistry", help="detect the 10x chemistry of a FASTQ folder"); ch.add_argument("fastq_dir"); ch.add_argument("--prefix"); ch.add_argument("--whitelist-dir")
     wl = sub.add_parser("whitelist", help="download 10x barcode whitelists (no name = list them)"); wl.add_argument("name", nargs="?"); wl.add_argument("-o", "--outdir")
     d = sub.add_parser("demo", help="create tiny synthetic example data and build both objects from it")
@@ -68,6 +72,10 @@ def main(argv=None):
             return
         name = args.name if args.name.endswith(".txt") else args.name.replace(".gz", "")
         print(download_whitelist(name, args.outdir)); return
+    if args.cmd == "packages":
+        from .report import session, Results
+        res = Results(args.outdir) if args.outdir else None
+        print(session.build(res, args.format, out=args.out, only_used=not args.all)); return
     if args.cmd == "tools":
         from .tools import detect_tools, TOOLS, r_has_seurat
         for k, v in detect_tools().items():

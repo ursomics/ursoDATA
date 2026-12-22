@@ -191,7 +191,7 @@ Set the project name, the file name (the preview shows the files you will get) a
 
 ### Step 2. Reference genome
 
-The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque (Mmul_10), pig (Sscrofa11.1), mouse (GRCm39), rat (mRatBN7.2)**, plus any you added.
+The reference table lists the built-in genomes: **human (GRCh38), rhesus macaque (Mmul_10), pig (Sscrofa11.1), mouse (GRCm39), rat (GRCr8)**, plus any you added.
 
 * **Use**: tick the species of your samples. Tick **two or more** if one sample has cells from several species (xenograft, barnyard / species-mixing). ursoDATA then needs a **combined reference**: install each species first, then press **Build** (web: the button in the hint above the table). Combined references appear in the table as, for example, `human+mouse`.
 * **Download** fetches the FASTA and GTF from GENCODE / Ensembl with a progress bar. A genome that is already installed is not downloaded again.
@@ -354,6 +354,7 @@ Under **TOOLS** in the sidebar (desktop app). It works on a finished run: the la
 2. **Report**: title, subtitle, author and file name (empty boxes use the grey text), and what to include: title slide, data summary, Methods + references, figure captions.
 3. **Make PowerPoint** (16:9) or **Make Word**. The files go to `<output folder>/report/`; the links open them.
 4. **Methods text**: a paragraph that says what was run (FastQC / MultiQC, the aligner and reference, the detected chemistry, the objects made) with numbered references checked against PubMed. **Copy text** to paste it into a paper; **Save references** writes a `.ris` file for EndNote, Zotero or Mendeley.
+5. **Package report**: a sessionInfo()-style record as Word or PDF: operating system, Python and R versions, and every Python package, R package and command-line tool (STAR, kb, FastQC …) this run used, with versions, plus the run's methods and settings. Tick the box to list everything ursoDATA can use instead. From the command line: `ud packages <output folder> --format pdf`.
 
 ![Tools: Report & export](screenshots/desktop-14-report.png)
 
@@ -372,7 +373,7 @@ run_summary.json         cells, genes, layers, warnings
 quant/                   per-sample aligner output (FASTQ runs)
 qc/                      FastQC and MultiQC HTML reports (FASTQ runs)
 figures/                 figures saved in the Plot studio (PNG / PDF / SVG)
-report/                  PowerPoint / Word reports, references.ris, figures.json
+report/                  PowerPoint / Word reports, package report, references.ris, figures.json
 ```
 
 ### 5.1 Opening the Seurat object (R)
@@ -487,7 +488,7 @@ The desktop app is a native Qt application for Mac, Windows and Linux. It looks 
 ## 10. Limits of version 0.1
 
 * Aligner command lines are tested as commands (dry run), not against real FASTQ data. Always preview them first.
-* The rat genome is mRatBN7.2; for the newer GRCr8 assembly add it yourself in step 2.
+* The rat genome is GRCr8 (Ensembl replaced mRatBN7.2 with it); for mRatBN7.2 add it yourself in step 2 from an older Ensembl release.
 * Built-in genome links use GENCODE (human 49, mouse M38) and Ensembl 115 (macaque, pig, rat).
 * Cell-type annotation is lightweight (reference correlation and marker scores).
 * Xenium and CosMx: the cell-by-gene matrix, centroids and per-cell metadata are imported; transcript tables, cell boundaries and images are not. CosMx coordinates stay in pixels (0.12028 µm per pixel). Both readers were tested with synthetic files that follow the documented layouts.

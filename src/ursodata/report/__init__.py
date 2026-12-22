@@ -17,11 +17,8 @@ def defaults(res):
 
 
 def _version():
-    try:
-        from importlib.metadata import version
-        return version("ursodata")
-    except Exception:
-        return ""
+    from .session import _ud_version
+    return _ud_version()
 
 
 def _opts(res, options):

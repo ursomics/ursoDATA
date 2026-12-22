@@ -33,11 +33,11 @@
     "gtf": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_{release}/gencode.v{release}.primary_assembly.annotation.gtf.gz"
   },
   "rat": {
-    "label": "Rat mRatBN7.2 (Ensembl)",
+    "label": "Rat GRCr8 (Ensembl)",
     "species": "rat",
-    "assembly": "mRatBN7.2",
+    "assembly": "GRCr8",
     "release": "115",
-    "fasta": "https://ftp.ensembl.org/pub/release-{release}/fasta/rattus_norvegicus/dna/Rattus_norvegicus.mRatBN7.2.dna.toplevel.fa.gz",
-    "gtf": "https://ftp.ensembl.org/pub/release-{release}/gtf/rattus_norvegicus/Rattus_norvegicus.mRatBN7.2.{release}.gtf.gz"
+    "fasta": "https://ftp.ensembl.org/pub/release-{release}/fasta/rattus_norvegicus/dna/Rattus_norvegicus.GRCr8.dna.toplevel.fa.gz",
+    "gtf": "https://ftp.ensembl.org/pub/release-{release}/gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.{release}.gtf.gz"
   }
 }

@@ -52,3 +52,16 @@ def test_parse_reader(tmp_path):
 def test_libtype_names():
     from ursodata.libtype import from_name
     assert from_name("PBMC_vdj_t") == "TCR" and from_name("s1_BCR") == "BCR" and from_name("A_rep1") is None
+
+
+def test_package_report(tmp_path):
+    from ursodata.report import Results, session
+    res = Results(_run(tmp_path))
+    info = session.collect(res, only_used=True)
+    names = {x["name"] for x in info["python"]}
+    assert {"anndata", "numpy"} <= names and "PySide6" not in names
+    out = session.build(res, "pdf", log=lambda m: None)
+    from pathlib import Path
+    assert out.endswith("_packages.pdf") and Path(out).exists()
+    assert {x["name"] for x in info["tools"]} == {"STAR", "FastQC", "MultiQC"}
+    assert len(session.collect(res, only_used=False)["python"]) == len(session.PY_PACKAGES)

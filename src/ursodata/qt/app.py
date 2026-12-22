@@ -62,7 +62,7 @@ STEPS = [("data", "Data & outputs", "What are you starting from, and what do you
          ("plots", "Plot studio", "QC figures of a finished run. Change the look, check the preview, and save them as PNG, PDF or SVG.", "chart"),
          ("report", "Report & export", "A PowerPoint or Word report from your saved figures, with a data summary, methods and references.", "doc")]
 NSTEP = 5   # numbered steps that make the data; the rest are Tools (use the results), listed under the Run button
-TOOL_ICON = {"plots": "▦", "report": "▤"}
+TOOL_ICON = {"plots": "✎", "report": "⇩"}   # same glyphs as ursoUMAP / ursoTYPE
 BADGE = {"Parse": "#c58af0", "VDJ": "#c58af0", "FASTQ": "#3fb950", "H5": "#e3893f", "H5AD": "#e3893f", "MTX": "#4fa3f7", "Visium": "#2fbfa5", "Xenium": "#2fbfa5", "CosMx": "#2fbfa5",
          "BCR": "#4fa3f7", "TCR": "#c58af0"}
 
@@ -922,9 +922,11 @@ class Main(StudioMixin, QMainWindow):
 
     def _studio_sub(self):
         R = getattr(self, "R", None)
-        if not R: return "after a run"
-        from ..report import plots
-        n = len(plots.figures(R)); return f"{n} saved figure{'s' if n != 1 else ''}"
+        n = 0
+        if R:
+            from ..report import plots
+            n = len(plots.figures(R))
+        return f"{n} figure{'s' if n != 1 else ''} saved"
 
     def update_nav(self):
         n = len(self.scanned); live = {skey(r) for r in self.model.rows}; on = sum(1 for r in self.scanned if skey(r) in live)
@@ -934,7 +936,7 @@ class Main(StudioMixin, QMainWindow):
                 "refs": " + ".join(self.pick) + ("" if ref and ref["ready"] else "  ⚠"),
                 "samples": f"{self.model.rowCount()} rows" + (f" · {e} errors" if e else ""),
                 "options": f"{self.threads.value()} threads · {self.mem.value()} GB", "run": " + ".join(self.formats()) or "no outputs",
-                "plots": self._studio_sub(), "report": "PowerPoint · Word · methods"}
+                "plots": self._studio_sub(), "report": "PPTX, DOCX, methods, packages"}
         for i, s in enumerate(STEPS):
             it = self.nav.item(i) if i < NSTEP else self.nav_tools.item(i - NSTEP)
             it.setText(f"{s[1]}\n      {subs[s[0]]}"); it.setData(Qt.UserRole + 2, subs[s[0]])
@@ -1032,8 +1034,8 @@ class Main(StudioMixin, QMainWindow):
         self.fn_prev = QLabel(""); self.fn_prev.setObjectName("dim")
         fw = QVBoxLayout(); fw.setSpacing(4); fw.addWidget(self.file_name); fw.addWidget(self.fn_prev); fl.addRow("File name", with_hint(fw, "file_name"))
         w, self.outdir = path_row(folder=True, parent=self, caption="Output folder"); self.outdir.setText(str(Path.home() / "ursodata_out")); fl.addRow("Output folder", with_hint(w, "outdir"))
-        self.f_rds = QCheckBox("Seurat v5 (.rds), one counts layer per sample"); self.f_rds.setChecked(True)
-        self.f_h5ad = QCheckBox("AnnData (.h5ad): for Scanpy / scverse"); self.f_h5ad.setChecked(True)
+        self.f_rds = QCheckBox("Seurat v5 (.rds) for R: one counts layer per sample"); self.f_rds.setChecked(True)
+        self.f_h5ad = QCheckBox("AnnData (.h5ad) for Python: Scanpy / scverse"); self.f_h5ad.setChecked(True)
         fl.addRow("Outputs", self.f_h5ad); fl.addRow("", with_hint(self.f_rds, "formats"))
         def _fn_prev(*_):
             import re as _re

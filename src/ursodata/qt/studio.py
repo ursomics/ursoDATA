@@ -65,7 +65,7 @@ class StudioMixin:
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtCore import QUrl
         if u.startswith("folder:"): return reveal(u[7:], folder=True)
-        if u.endswith(".html"): return QDesktopServices.openUrl(QUrl.fromLocalFile(u))
+        if u.endswith((".html", ".pdf", ".docx", ".pptx")): return QDesktopServices.openUrl(QUrl.fromLocalFile(u))
         reveal(u)
 
     def load_results(self, path=None, quiet=False):
@@ -329,6 +329,16 @@ class StudioMixin:
         c1.clicked.connect(lambda: (QGuiApplication.clipboard().setText(self.rep_methods.toPlainText()), self.status.showMessage("Methods copied", 4000)))
         c2.clicked.connect(self._rep_ris)
         h.addWidget(c1); h.addWidget(c2); h.addStretch(1); b.addLayout(h); v.addWidget(box)
+        box, b = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "
+                      "Python and R versions, every Python and R package and command-line tool (STAR, kb, FastQC …) with its version and whether it is installed, "
+                      "and the methods and settings of the run. It lists only what this run actually used (from its settings); tick the box to list everything "
+                      "ursoDATA can use instead. Handy for a methods section or for repeating the analysis on another machine.")
+        self.pkg_all = QCheckBox("List every package and tool ursoDATA can use (installed or not), not only the ones this run used"); b.addWidget(self.pkg_all)
+        h = QHBoxLayout(); k1 = QPushButton("Package report (.docx)"); k1.setObjectName("primary"); k2 = QPushButton("Package report (.pdf)")
+        k1.clicked.connect(lambda: self._pkg_report("docx")); k2.clicked.connect(lambda: self._pkg_report("pdf"))
+        h.addWidget(k1); h.addWidget(k2); h.addStretch(1); b.addLayout(h)
+        self.pkg_out = QLabel(""); self.pkg_out.setTextFormat(Qt.RichText); self.pkg_out.setWordWrap(True); self.pkg_out.linkActivated.connect(self._open_link); b.addWidget(self.pkg_out)
+        v.addWidget(box)
         self.nav_row(v, "plots", None)
         return p
 
@@ -367,6 +377,16 @@ class StudioMixin:
             p = done.get("p")
             if p: self.rep_out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp; ({len(ids)} figures) &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>")
         self.bg("Make " + ("PowerPoint" if kind == "pptx" else "Word") + " report", job, after=after)
+
+    def _pkg_report(self, fmt):
+        from ..report import session
+        R, only, done = getattr(self, "R", None), not self.pkg_all.isChecked(), {}
+        def job(log): done["p"] = session.build(R, fmt, log=log, only_used=only)
+        def after():
+            p = done.get("p")
+            if p: self.pkg_out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>"
+                                       + ("" if R else " &nbsp;(no results folder loaded: machine and packages only)"))
+        self.bg(f"Package report (.{fmt})", job, after=after)
 
     def _rep_ris(self):
         if not getattr(self, "R", None) or not getattr(self, "_refs", None): return

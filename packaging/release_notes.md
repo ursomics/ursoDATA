@@ -15,6 +15,12 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.10
+
+- **Rat genome download fixed**: Ensembl replaced the rat assembly mRatBN7.2 with **GRCr8**, so the old download link gave "HTTP Error 404". The built-in rat reference is now GRCr8 (Ensembl 115).
+
+- **Package report** on the Report & export page (Word or PDF, like R's `sessionInfo()`): operating system, Python and R versions, and every Python package, R package and command-line tool (STAR, kb, FastQC …) this run used, with versions, plus the run's methods and settings. A tick box lists everything ursoDATA can use instead. Also `ud packages <output folder>`.
+
 ## New in 0.1.9
 
 - **Plot studio** (Tools): QC figures of a finished run (cells per sample, UMI / gene / % mt violins, QC scatter, UMIs per cell ranked, top genes, FastQC summary) with journal settings, saved as PNG / PDF / SVG at **600 DPI** by default. A sharp live preview.
