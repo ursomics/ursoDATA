@@ -113,6 +113,7 @@ def is_dark(w: QWidget) -> bool:
 class Bridge(QObject):
     line = Signal(str)
     done = Signal(str, bool, str)      # title, ok, error
+    seurat = Signal(bool, str)         # Seurat check result from a worker thread: ok, why not
 
 
 def scaled(w, k, bold=None):
@@ -589,6 +590,7 @@ class Main(StudioMixin, QMainWindow):
         self.setWindowTitle("ursoDATA"); self.resize(1360, 900); self.setMinimumSize(1060, 700); self.setAcceptDrops(True)
         self.settings = QSettings("ursoSOFT", "ursoDATA")
         self.bridge = Bridge(); self.bridge.line.connect(self.log); self.bridge.done.connect(self._task_done)
+        self.bridge.seurat.connect(self._seurat_checked)
         self.kind = "singlecell_fastq"; self.job_rec = None; self.seen = 0; self.issues = []; self.tasks = {}
         self.folders, self.scanned, self.src_of, self.type_of, self.vdj = [], [], {}, {}, []
         self.pick, self.refs, self.mix_busy = [], [], False
@@ -2067,8 +2069,17 @@ class Main(StudioMixin, QMainWindow):
         if after: after()
         if not ok: QMessageBox.warning(self, title, err)
 
-    def _check_seurat(self):
-        self.seurat = r_has_seurat(); QTimer.singleShot(0, self.refresh_tools)
+    def _check_seurat(self, refresh=False):
+        """Runs in a worker thread. The result goes back to the GUI thread through a Qt signal
+        (a QTimer started from a worker thread never fires, which left the Seurat row red)."""
+        from ..tools import _SEURAT_WHY
+        ok = r_has_seurat(refresh=refresh)
+        self.bridge.seurat.emit(ok, "" if ok else _SEURAT_WHY.get("msg", ""))
+
+    def _seurat_checked(self, ok, why):
+        self.seurat = ok
+        if why: self.log("Seurat check: " + why)
+        self.refresh_tools()
 
     def _missing(self):
         info = install_info(); return [k for k in self._shown_tools() if not self._have(k) and k in info.get("packages", {})]
@@ -2102,7 +2113,7 @@ class Main(StudioMixin, QMainWindow):
         if not names: return
         def after():
             self.tools = detect_tools()
-            if "Seurat" in names or "Rscript" in names: threading.Thread(target=self._check_seurat, daemon=True).start()
+            if "Seurat" in names or "Rscript" in names: threading.Thread(target=self._check_seurat, args=(True,), daemon=True).start()
             self.refresh_tools()
         self.bg("Install " + ", ".join(names), lambda log: install_tools(names, log=log), after=after)
         self.refresh_tools()

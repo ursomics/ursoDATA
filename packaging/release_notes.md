@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.11
+
+- **Seurat v5 (R) shown correctly**: the tools list kept Seurat red with an Install button even when it was installed, because the app's background check never reported back to the window. It now turns green, and when Seurat really is missing the log says why.
+- **Safer Install buttons**: installing a tool into the running environment keeps its Python version, so it can no longer remove the desktop app's packages.
+
 ## New in 0.1.10
 
 - **Rat genome download fixed**: Ensembl replaced the rat assembly mRatBN7.2 with **GRCr8**, so the old download link gave "HTTP Error 404". The built-in rat reference is now GRCr8 (Ensembl 115).

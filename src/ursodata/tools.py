@@ -120,6 +120,10 @@ def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
     try:
         prefix = info["prefix"]; new = not (Path(prefix) / "conda-meta").is_dir()
         log(f"Installing {', '.join(names)} into {prefix} (this can take several minutes)")
+        if not new and Path(prefix).resolve() == Path(sys.prefix).resolve():
+            # Installing into the environment that runs ursoDATA: keep its Python version, so conda cannot swap Python
+            # (that would drop pip-installed packages such as PySide6 and leave R libraries half-updated).
+            pkgs = [f"python={sys.version_info.major}.{sys.version_info.minor}", *pkgs]
         cmd = [info["conda"], "create" if new else "install", "-y", "-p", prefix, "-c", "conda-forge", "-c", "bioconda", *pkgs]
         try:
             run(cmd, log=log)
@@ -141,22 +145,39 @@ def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
 
 
 _SEURAT_CACHE: dict = {}
+_SEURAT_WHY: dict = {"msg": ""}   # why the last Seurat check failed (shown in the app log)
 
 
 def r_has_seurat(rscript: str = "Rscript", refresh: bool = False) -> bool:
-    """True if R has Seurat >= 5 installed (cached; uses packageVersion so the package is not loaded)."""
-    if rscript in _SEURAT_CACHE and not refresh:
-        return _SEURAT_CACHE[rscript]
+    """True if R has Seurat >= 5 installed (cached; uses packageVersion so the package is not loaded).
+    Uses the same Rscript that detect_tools() finds (the ursoDATA environment first), so the green Rscript row
+    and the Seurat row always talk about the same R."""
+    import re
+    _ensure_env_bin_on_path()
+    path = shutil.which(rscript) or (rscript if Path(rscript).exists() else None)
+    key = path or rscript
+    if key in _SEURAT_CACHE and not refresh:
+        return _SEURAT_CACHE[key]
     ok = False
-    if shutil.which(rscript):
+    if path:
         try:
-            r = subprocess.run([rscript, "-e", "cat(as.character(packageVersion('Seurat')))"],
-                               capture_output=True, text=True, timeout=60)
-            ver = r.stdout.strip().split("\n")[-1]
-            ok = r.returncode == 0 and bool(ver) and int(ver.split(".")[0]) >= 5
-        except Exception:
-            ok = False
-    _SEURAT_CACHE[rscript] = ok
+            r = subprocess.run([path, "-e", "cat('URSO_SEURAT=', as.character(packageVersion('Seurat')), '\\n', sep = '')"],
+                               capture_output=True, text=True, timeout=120)
+            m = re.search(r"URSO_SEURAT=(\d+)\.", r.stdout)
+            ok = bool(m) and int(m.group(1)) >= 5
+            if m and not ok:
+                SEURAT_WHY = f"{path} has Seurat {m.group(1)}.x; ursoDATA needs Seurat 5 or newer."
+            elif not ok:
+                tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no output"]
+                SEURAT_WHY = f"{path} cannot load Seurat: {tail[0]}"
+            else:
+                SEURAT_WHY = ""
+        except Exception as e:
+            ok = False; SEURAT_WHY = f"{path}: {e}"
+    else:
+        SEURAT_WHY = "Rscript was not found."
+    _SEURAT_WHY["msg"] = SEURAT_WHY
+    _SEURAT_CACHE[key] = ok
     return ok
 
 
