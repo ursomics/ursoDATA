@@ -15,6 +15,10 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.15
+
+- **Faster start**: the plotting library and AnnData now load only when Plot studio or a run needs them, so the window opens noticeably sooner.
+
 ## New in 0.1.14
 
 - **Single-cell FASTQ recognised correctly**: FASTQ files with a long Read 1 (150 bp) were taken for bulk RNA-seq. Single-cell is now recognised from 10x-style names (GEX, VDJ, TCR, BCR) or from the reads themselves (barcode + UMI followed by a poly-T or template-switch sequence).
