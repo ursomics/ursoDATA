@@ -15,6 +15,12 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.16
+
+- **FastQC in the installed app**: tools now start with the settings `conda activate` would give them (Java home, a UTF-8 locale) and without the app's internal library paths, which could make FastQC fail at once (exit 2).
+- **A FastQC problem no longer stops a run**: the run logs a warning and continues without the quality report.
+- **Genome with only the sequence downloaded**: a run no longer stops with KeyError 'gtf'; it skips gene annotation and says so.
+
 ## New in 0.1.15
 
 - **Faster start**: the plotting library and AnnData now load only when Plot studio or a run needs them, so the window opens noticeably sooner.

@@ -198,6 +198,28 @@ def _default_log(msg: str) -> None:
     print(msg, flush=True)
 
 
+def tool_env() -> dict:
+    """Environment for external tools. The installed app starts with a bare environment (no conda activation) and
+    PyInstaller's own library paths, which Java (FastQC), Perl and R tools can trip over: give them what
+    `conda activate` would (JAVA_HOME, a UTF-8 locale) and drop the app-internal library paths."""
+    e = os.environ.copy()
+    _ensure_env_bin_on_path(); e["PATH"] = os.environ["PATH"]
+    if FROZEN:
+        for k in ("DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY"):
+            orig = e.pop(k + "_ORIG", None)
+            if orig is not None: e[k] = orig
+            else: e.pop(k, None)
+    if not e.get("JAVA_HOME"):
+        for pre in (tools_prefix(), Path(sys.prefix)):
+            for jh in (pre / "lib" / "jvm", pre):
+                if (jh / "bin" / "java").exists():
+                    e["JAVA_HOME"] = str(jh); break
+            if e.get("JAVA_HOME"): break
+    if not e.get("LANG") and not e.get("LC_ALL"):
+        e["LANG"] = "en_US.UTF-8"
+    return e
+
+
 def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
         dry_run: bool = False, env: Optional[dict] = None, check: bool = True) -> int:
     """Run a command, streaming output to `log`. In dry_run mode only log the command."""
@@ -208,7 +230,7 @@ def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
         return 0
     if not shutil.which(cmd[0]) and not Path(cmd[0]).exists():
         raise FileNotFoundError(f"'{cmd[0]}' not found on PATH. Install it (conda/Docker, see README) or set its full path.")
-    e = os.environ.copy(); e.update(env or {})
+    e = tool_env(); e.update(env or {})
     p = subprocess.Popen(cmd, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     import threading, time
     last = [time.time()]; t0 = time.time(); done = threading.Event()

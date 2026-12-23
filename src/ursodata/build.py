@@ -100,8 +100,10 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     gtf = job.gtf or None
     if not gtf:
         try:
-            gtf = R.get_ref(job.reference)["gtf"]
+            gtf = R.get_ref(job.reference).get("gtf")   # a genome with only its FASTA downloaded has no "gtf" yet
         except FileNotFoundError:
+            gtf = None
+        if not gtf or not Path(gtf).exists():
             gtf = None
             if job.annotate_genes:
                 warnings.append(f"Reference '{job.reference}' not installed locally: gene annotation (symbols/biotype/MT flags) skipped.")
