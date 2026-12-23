@@ -1191,7 +1191,9 @@ class Main(StudioMixin, QMainWindow):
     def _folder_toggled(self, it):
         if self._rendering: return
         f = it.data(Qt.UserRole); on = it.checkState() != Qt.Unchecked; live = {skey(x) for x in self.model.rows}
-        self.rebuild_rows(lambda x: on if self.src_of.get(skey(x)) == f else skey(x) in live)
+        # rebuild after Qt has finished with this click: rebuilding clears the list and deletes `it`
+        # while Qt is still inside it.setData(), which crashed the app (segfault)
+        QTimer.singleShot(0, lambda: self.rebuild_rows(lambda x: on if self.src_of.get(skey(x)) == f else skey(x) in live))
 
     @staticmethod
     def _guess_kind(d):
@@ -1343,7 +1345,7 @@ class Main(StudioMixin, QMainWindow):
     def _sample_toggled(self, it, col):
         if col != 0 or self._rendering: return
         r = it.data(0, Qt.UserRole); on = it.checkState(0) == Qt.Checked; live = {skey(x) for x in self.model.rows}
-        self.rebuild_rows(lambda x: on if skey(x) == skey(r) else skey(x) in live)
+        QTimer.singleShot(0, lambda: self.rebuild_rows(lambda x: on if skey(x) == skey(r) else skey(x) in live))   # see _folder_toggled
 
     def vdj_match(self, v):
         if v.get("target") and any(r.get("path") == v["target"] for r in self.scanned): return v["target"]
@@ -1370,8 +1372,8 @@ class Main(StudioMixin, QMainWindow):
         if col != 0 or self._rendering: return
         v = it.data(0, Qt.UserRole); on = it.checkState(0) == Qt.Checked
         if on and not v["target"]:
-            QMessageBox.information(self, "VDJ", "Choose the sample this VDJ folder belongs to first."); return self.render_data()
-        v["on"] = on; self.vdj_apply()
+            QMessageBox.information(self, "VDJ", "Choose the sample this VDJ folder belongs to first."); return QTimer.singleShot(0, self.render_data)
+        v["on"] = on; QTimer.singleShot(0, self.vdj_apply)   # see _folder_toggled
 
     _rendering = False
 
@@ -1459,7 +1461,7 @@ class Main(StudioMixin, QMainWindow):
                     cb = QComboBox(); cb.addItem("(choose sample)", "")
                     for r in samp: cb.addItem(str(r.get("sample_id")), r["path"])
                     i = cb.findData(v["target"]); cb.setCurrentIndex(i if i >= 0 else 0)
-                    cb.currentIndexChanged.connect(lambda _i, v=v, cb=cb: (v.__setitem__("target", cb.currentData()), v.__setitem__("on", bool(cb.currentData())), self.vdj_apply()))
+                    cb.currentIndexChanged.connect(lambda _i, v=v, cb=cb: (v.__setitem__("target", cb.currentData()), v.__setitem__("on", bool(cb.currentData())), QTimer.singleShot(0, self.vdj_apply)))
                     self.vdj_tree.setItemWidget(it, 2, cb)
         finally:
             self._rendering = False

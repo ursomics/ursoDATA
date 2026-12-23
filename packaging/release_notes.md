@@ -15,6 +15,10 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.17
+
+- **No more crash when ticking samples**: ticking or unticking a sample, a data folder or a VDJ folder could make the app quit at once (most often with GEX and TCR/BCR FASTQ together). Fixed.
+
 ## New in 0.1.16
 
 - **FastQC in the installed app**: tools now start with the settings `conda activate` would give them (Java home, a UTF-8 locale) and without the app's internal library paths, which could make FastQC fail at once (exit 2).
