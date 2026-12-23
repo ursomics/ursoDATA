@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.14
+
+- **Single-cell FASTQ recognised correctly**: FASTQ files with a long Read 1 (150 bp) were taken for bulk RNA-seq. Single-cell is now recognised from 10x-style names (GEX, VDJ, TCR, BCR) or from the reads themselves (barcode + UMI followed by a poly-T or template-switch sequence).
+- **TCR / BCR libraries named as VDJ** are marked as VDJ even when few of their reads match the human constant-region sequences (for example in xenografts).
+
 ## New in 0.1.13
 
 - **Index table**: under the genome list, the aligner indexes of the chosen genome (or combined genome) are listed with what each is used for, whether it is built, and the time and memory it takes. Each row has **Build**, **Install + build** (when the tool is missing) or **Open folder**; the index your run uses is marked ▶. Only the indexes for your experiment are shown (single-cell or bulk). The genome table gets an **Indexes** column.

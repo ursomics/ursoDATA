@@ -1199,7 +1199,7 @@ class Main(StudioMixin, QMainWindow):
         FASTQ with a short R1 (≤ 32 bp barcode read) = single-cell; matrix.mtx / .h5 = single-cell output;
         tissue_positions / spatial = spatial; quant.sf / abundance.tsv / ReadsPerGene = bulk output."""
         import gzip
-        fq, r1s = 0, []; sc = sp = bulk = 0; root = Path(d); base = len(root.parts)
+        fq, r1s, names = 0, [], []; sc = sp = bulk = 0; root = Path(d); base = len(root.parts)
         for dp, dns, fns in os.walk(root):
             if len(Path(dp).parts) - base >= 4: dns[:] = []
             dns[:] = [x for x in dns if not x.startswith(".")]
@@ -1207,22 +1207,38 @@ class Main(StudioMixin, QMainWindow):
             for f in fns:
                 fl = f.lower()
                 if fl.endswith((".fastq.gz", ".fq.gz", ".fastq", ".fq")):
-                    fq += 1
-                    if ("_r1" in fl or "_1." in fl) and len(r1s) < 3: r1s.append(os.path.join(dp, f))
+                    fq += 1; names.append(os.path.join(Path(dp).name, f)) if len(names) < 200 else None
+                    if ("_r1" in fl or "_1." in fl) and len(r1s) < 4 and not any(k in fl for k in ("vdj", "tcr", "bcr")): r1s.append(os.path.join(dp, f))
                 elif fl.startswith("tissue_positions"): sp += 1
                 elif fl.endswith(("matrix.mtx.gz", "matrix.mtx", ".h5", "quants_mat.mtx", "cells_x_genes.mtx")): sc += 1
                 elif fl in ("abundance.tsv", "quant.sf", "readspergene.out.tab"): bulk += 1
             if fq + sc + bulk > 400: break
         if fq and not (sc or bulk or sp):
-            lens = []
-            from ..chemistry import cloud_only
+            # 1) 10x-style library names (GEX / VDJ / TCR / BCR) are single-cell
+            import re as _re
+            if any(_re.search(r"(^|[_\-.])(gex|vdj|tcr|bcr|vdj-t|vdj-b)([_\-./]|$)", x) for x in (n.lower() for n in names)):
+                return "singlecell", "fastq"
+            # 2) read the start of a few R1 files: a short R1 (barcode + UMI only), or a long R1 whose barcode + UMI
+            #    is followed by a poly-T (3') or template-switch oligo (5') in many reads, is single-cell
+            from ..chemistry import cloud_only, TSO
+            votes = []
             for r in r1s:
                 if cloud_only(r): continue   # not downloaded (iCloud / Dropbox …): reading it would download the whole file
                 try:
+                    seqs = []
                     with (gzip.open(r, "rt") if r.endswith(".gz") else open(r)) as h:
-                        h.readline(); lens.append(len(h.readline().strip()))
-                except Exception: pass
-            return ("singlecell" if lens and max(lens) <= 32 else ("bulk" if lens else None)), "fastq"
+                        for i, line in enumerate(h):
+                            if i % 4 == 1: seqs.append(line.strip())
+                            if len(seqs) >= 2000: break
+                except Exception: continue
+                if not seqs: continue
+                L = sorted(len(x) for x in seqs)[len(seqs) // 2]
+                if L <= 32: votes.append("singlecell"); continue
+                tail = [x[24:70] for x in seqs if len(x) >= 50]
+                mark = sum(("TTTTTTTTTTTT" in t) or (TSO in t) for t in tail) / max(1, len(tail))
+                votes.append("singlecell" if mark > 0.2 else "bulk")
+            if not votes: return None, "fastq"
+            return ("singlecell" if votes.count("singlecell") >= votes.count("bulk") else "bulk"), "fastq"
         if fq: return None, None
         if sp: return "spatial", "processed"
         if sc and not bulk: return "singlecell", "processed"

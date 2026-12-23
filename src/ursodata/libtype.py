@@ -60,6 +60,8 @@ def detect(fastq_dir, prefix=None, n=4000) -> dict:
         frac[lib] = round(hit / max(1, len(seqs)), 3)
     best = max(frac, key=frac.get)
     lib = best if frac[best] >= 0.05 else "GEX"
-    if lib == "GEX" and name_guess in ("TCR", "BCR", "VDJ") and max(frac.values()) >= 0.01:
-        lib = best   # e.g. mouse VDJ (k-mers are human) but the name says VDJ
+    if lib == "GEX" and name_guess in ("TCR", "BCR", "VDJ"):
+        # The reads found few human constant-region k-mers (mouse cells, a xenograft, or reads that rarely reach the
+        # constant region), but the library is named as VDJ: trust the name.
+        return dict(lib=name_guess if name_guess != "VDJ" else best, frac=frac, by="name")
     return dict(lib=lib, frac=frac, by="reads")

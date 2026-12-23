@@ -22,16 +22,16 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-**Version 0.1.13**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
+**Version 0.1.14**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.13-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.13/ursoDATA-0.1.13-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| macOS, Intel | [ursoDATA-0.1.13-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.13/ursoDATA-0.1.13-mac-intel.dmg) | As above. |
-| Windows 10/11 | [ursoDATA-0.1.13-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.13/ursoDATA-0.1.13-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoDATA-0.1.13-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.13/ursoDATA-0.1.13-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.1.13-linux-x86_64.AppImage`, then double-click it. |
-| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.1.13-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.1.13/ursoDATA-0.1.13-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.1.13-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
-| Linux: any distro (x86_64) | [ursoDATA-0.1.13-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.1.13/ursoDATA-0.1.13-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.1.13-linux-x86_64.tar.gz`, then `./ursoDATA-0.1.13-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.1.14-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.14/ursoDATA-0.1.14-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.1.14-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.1.14/ursoDATA-0.1.14-mac-intel.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-0.1.14-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.1.14/ursoDATA-0.1.14-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.1.14-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.1.14/ursoDATA-0.1.14-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.1.14-linux-x86_64.AppImage`, then double-click it. |
+| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.1.14-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.1.14/ursoDATA-0.1.14-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.1.14-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
+| Linux: any distro (x86_64) | [ursoDATA-0.1.14-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.1.14/ursoDATA-0.1.14-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.1.14-linux-x86_64.tar.gz`, then `./ursoDATA-0.1.14-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
 
 On a Mac, opening the dmg shows this window. Drag **ursoDATA** onto **Applications**:
 
@@ -144,7 +144,7 @@ bash packaging/linux/build_appimage.sh                             # Linux: .App
 bash packaging/linux/build_deb_tar.sh                              # Linux: .deb and .tar.gz (after the AppImage)
 ```
 
-Or push a version tag (`git tag v0.1.13 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+Or push a version tag (`git tag v0.1.14 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Notes on the Seurat object
 
