@@ -4,7 +4,14 @@ import time
 from pathlib import Path
 
 from .results import Results  # noqa: F401
-from . import plots, methods  # noqa: F401
+from . import methods  # noqa: F401
+
+
+def __getattr__(name):   # matplotlib is slow to import: load report.plots only when it is used
+    if name == "plots":
+        import importlib
+        return importlib.import_module(".plots", __name__)
+    raise AttributeError(name)
 
 DEFAULTS = dict(title="", subtitle="", author="", title_slide=True, summary_slide=True, methods_slide=True, captions=True, file_name="")
 
@@ -13,7 +20,7 @@ def defaults(res):
     f = res.facts()
     sub = " · ".join(x for x in (f"{f['n_cells']:,} cells" if f.get("n_cells") else "", f"{f['n_samples']} samples" if f.get("n_samples") else "",
                                   f"{f['n_genes']:,} genes" if f.get("n_genes") else "") if x)
-    return dict(title=f"{res.name}: data processing report", subtitle=sub, file_name=plots.slug(f"{res.name}_report"))
+    return dict(title=f"{res.name}: data processing report", subtitle=sub, file_name=__import__("ursodata.report.plots", fromlist=["slug"]).slug(f"{res.name}_report"))
 
 
 def _version():
@@ -48,6 +55,7 @@ def build_pptx(res, figure_ids, options=None, log=print):
     from pptx.util import Inches, Pt
     from pptx.dml.color import RGBColor
     from PIL import Image
+    import importlib; plots = importlib.import_module(".plots", __name__)
     o = _opts(res, options); recs = {r["id"]: r for r in plots.figures(res)}
     prs = Presentation(); prs.slide_width = Inches(13.333); prs.slide_height = Inches(7.5); blank = prs.slide_layouts[6]
     W, H = 13.333, 7.5
@@ -108,6 +116,7 @@ def build_pptx(res, figure_ids, options=None, log=print):
 def build_docx(res, figure_ids, options=None, log=print):
     from docx import Document
     from docx.shared import Inches, Pt
+    import importlib; plots = importlib.import_module(".plots", __name__)
     o = _opts(res, options); recs = {r["id"]: r for r in plots.figures(res)}
     d = Document(); st = d.styles["Normal"]; st.font.name = "Arial"; st.font.size = Pt(11)
     d.add_heading(o["title"], 0); d.add_paragraph(o["subtitle"])

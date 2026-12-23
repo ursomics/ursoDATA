@@ -137,7 +137,7 @@ class StudioMixin:
         return p
 
     def _build_style_form(self):
-        from ..report.plots import STYLE_FIELDS, STYLE_DEFAULTS
+        from ..report.style import STYLE_FIELDS, STYLE_DEFAULTS
         from .app import card
         saved = QSettings("ursoSOFT", "ursoDATA").value("plot_style") or "{}"
         try: self.fig_style = dict(STYLE_DEFAULTS, **json.loads(saved))
@@ -191,7 +191,7 @@ class StudioMixin:
         self._style_changed()
 
     def _style_reset(self):
-        from ..report.plots import STYLE_DEFAULTS
+        from ..report.style import STYLE_DEFAULTS
         self._style_set(STYLE_DEFAULTS)
 
     def _style_changed(self, *_):
