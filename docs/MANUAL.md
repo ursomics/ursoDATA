@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.1.18 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.1.19 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI.
 

@@ -15,6 +15,10 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.19
+
+- **Combining several samples failed with "Reindexing only valid with uniquely valued Index objects"**: some gene names (e.g. SNORD116, SNORD115 in human) repeat, and making them unique could still leave two genes with the same name. Gene names are now always unique.
+
 ## New in 0.1.18
 
 - **STARsolo / STAR on macOS read 0 reads**: the FASTQ were opened with `zcat`, which on macOS cannot open .gz files, so STAR finished with an empty result and the run stopped with "Solo.out/Gene/filtered not found". STAR now opens them with `gzip -cd`, and a run that reads 0 reads stops with a clear message.

@@ -31,15 +31,20 @@ def read_mtx(p) -> sp.csr_matrix:
 
 
 def make_unique(names) -> list:
-    seen, out = {}, []
+    """Unique names in the same order: repeats get -1, -2, ... (like Seurat / scanpy). A suffix is skipped
+    when that name already exists, so SNORD116 x2 next to a real SNORD116-1 gives SNORD116, SNORD116-2,
+    SNORD116-1 and never two SNORD116-1 (duplicates there made combining samples fail)."""
+    names = [str(n) for n in names]
+    used, count, out = set(names), {}, []
+    taken = set()
     for n in names:
-        n = str(n)
-        if n in seen:
-            seen[n] += 1
-            out.append(f"{n}-{seen[n]}")
-        else:
-            seen[n] = 0
-            out.append(n)
+        if n not in taken:
+            taken.add(n); out.append(n); continue
+        k = count.get(n, 0)
+        while True:
+            k += 1; c = f"{n}-{k}"
+            if c not in taken and c not in used: break
+        count[n] = k; taken.add(c); out.append(c)
     return out
 
 
