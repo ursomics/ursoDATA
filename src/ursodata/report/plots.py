@@ -56,11 +56,13 @@ def cmap(name):
 
 
 def _fig(st, w=None, h=None):
-    fs = float(st["font_size"])
-    sz = lambda k, d: float(st.get(k) or 0) or d   # 0 = follow the base size
+    fs = max(4.0, float(st["font_size"]))
+    # 0 = follow the base size; anything from 0 to 4 pt (e.g. "1" while typing 12) is raised to 4 pt: matplotlib
+    # can't draw text that small ("failed to load glyph")
+    sz = lambda k, d: max(4.0, float(st.get(k) or 0) or d)
     plt.rcParams.update({"font.size": fs, "axes.titlesize": sz("title_size", fs * 1.15), "axes.labelsize": sz("label_size", fs),
                          "xtick.labelsize": sz("tick_size", fs * 0.9), "ytick.labelsize": sz("tick_size", fs * 0.9),
-                         "axes.titleweight": "bold" if st.get("bold_title") else "normal", "legend.fontsize": float(st["legend_size"]),
+                         "axes.titleweight": "bold" if st.get("bold_title") else "normal", "legend.fontsize": max(4.0, float(st["legend_size"])),
                          "font.family": [st["font"], "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
                          "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none",
                          "axes.spines.top": False, "axes.spines.right": False, "axes.grid": bool(st["grid"]), "grid.alpha": 0.3})

@@ -157,7 +157,9 @@ class StudioMixin:
             elif t in ("int", "float"):
                 w = QSpinBox() if t == "int" else QDoubleSpinBox()
                 if t == "float": w.setDecimals(2)
-                w.setRange(f.get("min", 0), f.get("max", 1000)); w.setSingleStep(f.get("step", 1)); w.setValue(val); w.valueChanged.connect(self._style_changed)
+                w.setRange(f.get("min", 0), f.get("max", 1000)); w.setSingleStep(f.get("step", 1)); w.setValue(val)
+                w.setKeyboardTracking(False)   # redraw when typing is finished (Enter / leaving the box), not at "1" on the way to "12"
+                w.valueChanged.connect(self._style_changed)
                 groups[f["group"]].addRow(f["label"], w)
             elif t == "choice":
                 w = QComboBox()
