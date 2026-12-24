@@ -417,28 +417,50 @@ class StudioMixin:
         from .app import card, dim
         p = self.page(title, sub); v = p.body
         self._res_row(v, "report")
-        box, b = card("Figures in the report", "Tick the figures to include; drag to change their order. Make more in the Plot studio.")
+        box, b = card("Report of single figures", "Each figure on its own with a numbered legend, plus the data summary and Methods. "
+                      "Tick the figures to include; drag to change their order. Make more in the Plot studio. Files go to <output folder>/report.")
         self.rep_list = QListWidget(); self.rep_list.setIconSize(QSize(90, 64)); self.rep_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.rep_list.setMinimumHeight(260); b.addWidget(self.rep_list)
+        self.rep_list.setMinimumHeight(240); b.addWidget(self.rep_list)
         h = QHBoxLayout(); a1 = QPushButton("Select all"); a2 = QPushButton("Unselect all"); a3 = QPushButton("Go to Plot studio")
         a1.clicked.connect(lambda: self._rep_all(True)); a2.clicked.connect(lambda: self._rep_all(False)); a3.clicked.connect(lambda: self.go("plots"))
         for x in (a1, a2, a3): h.addWidget(x)
-        h.addStretch(1); b.addLayout(h); v.addWidget(box)
-        box, b = card("Report", "PowerPoint (16:9) and Word. Empty boxes use the grey text. Files go to <output folder>/report.")
+        h.addStretch(1); b.addLayout(h)
         fl = QFormLayout(); b.addLayout(fl); self.rep = {}
         for k, lbl in (("title", "Title"), ("subtitle", "Subtitle"), ("author", "Author"), ("file_name", "File name")):
             e = QLineEdit(); fl.addRow(lbl, e); self.rep[k] = e
         self.rep["author"].setPlaceholderText("optional, e.g. your name")
         ch = QHBoxLayout()
-        for k, lbl in (("title_slide", "Title slide"), ("summary_slide", "Data summary"), ("methods_slide", "Methods + references"), ("captions", "Figure captions")):
+        for k, lbl in (("title_slide", "Title page"), ("summary_slide", "Data summary"), ("methods_slide", "Methods + references"), ("captions", "Figure legends")):
             c = QCheckBox(lbl); c.setChecked(True); ch.addWidget(c); self.rep[k] = c
         ch.addStretch(1); fl.addRow("Include", ch)
-        bh = QHBoxLayout(); m1 = QPushButton("Make PowerPoint"); m1.setObjectName("primary"); m2 = QPushButton("Make Word"); m3 = QPushButton("Open report folder")
-        m1.clicked.connect(lambda: self._rep_make("pptx")); m2.clicked.connect(lambda: self._rep_make("docx"))
-        m3.clicked.connect(lambda: self.R and self._open_link(f"folder:{self.R.report_dir()}"))
-        for x in (m1, m2, m3): bh.addWidget(x)
+        bh = QHBoxLayout(); m1 = QPushButton("Make Word"); m1.setObjectName("primary"); m2 = QPushButton("Make PDF"); m3 = QPushButton("Make PowerPoint"); m4 = QPushButton("Open report folder")
+        m1.clicked.connect(lambda: self._rep_make("docx")); m2.clicked.connect(lambda: self._rep_make("pdf")); m3.clicked.connect(lambda: self._rep_make("pptx"))
+        m4.clicked.connect(lambda: self.R and self._open_link(f"folder:{self.R.report_dir()}"))
+        for x in (m1, m2, m3, m4): bh.addWidget(x)
         bh.addStretch(1); b.addLayout(bh)
         self.rep_out = QLabel(""); self.rep_out.setTextFormat(Qt.RichText); self.rep_out.setWordWrap(True); self.rep_out.linkActivated.connect(self._open_link); b.addWidget(self.rep_out)
+        v.addWidget(box)
+        box, b = card("Multi-panel figure report", "The multi-panel figures (Figure 1, Figure 2 …) made in the Plot studio, one per page or slide with "
+                      "\u201cFigure N. Title.\u201d and its legend, ready for a manuscript or a talk. Uses the title, author and file name above.")
+        self.pan_list = QListWidget(); self.pan_list.setIconSize(QSize(90, 64)); self.pan_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.pan_list.setMinimumHeight(140); b.addWidget(self.pan_list)
+        self.pan_none = dim("No multi-panel figures yet. Make them in the Plot studio under \u201cMulti-panel figure\u201d."); b.addWidget(self.pan_none)
+        bh = QHBoxLayout(); n1 = QPushButton("Make Word"); n1.setObjectName("primary"); n2 = QPushButton("Make PowerPoint"); n3 = QPushButton("Make PDF")
+        n1.clicked.connect(lambda: self._rep_make("docx", True)); n2.clicked.connect(lambda: self._rep_make("pptx", True)); n3.clicked.connect(lambda: self._rep_make("pdf", True))
+        for x in (n1, n2, n3): bh.addWidget(x)
+        bh.addStretch(1); b.addLayout(bh)
+        self.pan_out = QLabel(""); self.pan_out.setTextFormat(Qt.RichText); self.pan_out.setWordWrap(True); self.pan_out.linkActivated.connect(self._open_link); b.addWidget(self.pan_out)
+        v.addWidget(box)
+        box, b = card("Templates (optional)", "Use your own lab or company design. Word: a .docx or .dotx (its styles, fonts, page set-up, header, "
+                      "footer and logo are kept; its body text is replaced). PowerPoint: a .pptx or .potx (its slide masters, layouts, theme and slide "
+                      "size are used; its slides are replaced). Without a template the reports use plain black Arial.")
+        self.tpl = {}
+        for kind, lbl, filt in (("docx", "Word template", "Word (*.docx *.dotx)"), ("pptx", "PowerPoint template", "PowerPoint (*.pptx *.potx)")):
+            h = QHBoxLayout(); e = QLineEdit(); e.setReadOnly(True); e.setPlaceholderText("none: plain black Arial")
+            e.setText(QSettings("ursoSOFT", "ursoDATA").value(f"template_{kind}") or "")
+            c1 = QPushButton("Choose…"); c2 = QPushButton("Clear")
+            c1.clicked.connect(lambda _=False, k=kind, f=filt: self._tpl_pick(k, f)); c2.clicked.connect(lambda _=False, k=kind: self._tpl_set(k, ""))
+            h.addWidget(QLabel(lbl)); h.addWidget(e, 1); h.addWidget(c1); h.addWidget(c2); b.addLayout(h); self.tpl[kind] = e
         v.addWidget(box)
         box, b = card("Methods text", "Ready to paste into a paper: what was run, with versions where known and numbered references.")
         self.rep_methods = QPlainTextEdit(readOnly=True); self.rep_methods.setMinimumHeight(200); b.addWidget(self.rep_methods)
@@ -459,6 +481,14 @@ class StudioMixin:
         self.nav_row(v, "plots", None)
         return p
 
+    def _tpl_pick(self, kind, filt):
+        from PySide6.QtWidgets import QFileDialog
+        f, _ = QFileDialog.getOpenFileName(self, "Choose a template", str(Path.home()), filt)
+        if f: self._tpl_set(kind, f)
+
+    def _tpl_set(self, kind, path):
+        QSettings("ursoSOFT", "ursoDATA").setValue(f"template_{kind}", path); self.tpl[kind].setText(path)
+
     def _rep_all(self, on):
         for i in range(self.rep_list.count()): self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
 
@@ -468,9 +498,13 @@ class StudioMixin:
         keep = {self.rep_list.item(i).data(Qt.UserRole): self.rep_list.item(i).checkState() for i in range(self.rep_list.count())}
         self.rep_list.clear()
         if not getattr(self, "R", None): return
-        for r in plots.figures(self.R):
+        keep.update({self.pan_list.item(i).data(Qt.UserRole): self.pan_list.item(i).checkState() for i in range(self.pan_list.count())})
+        self.pan_list.clear()
+        for r in plots.figures(self.R):   # single figures in the report list, multi-panel figures in their own list
+            lst = self.pan_list if r.get("kind") == "composite" else self.rep_list
             it = QListWidgetItem(QIcon(r["files"]["png"]), f"{r['title']}    ({r['id']})"); it.setData(Qt.UserRole, r["id"])
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(keep.get(r["id"], Qt.Checked)); self.rep_list.addItem(it)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(keep.get(r["id"], Qt.Checked)); lst.addItem(it)
+        self.pan_list.setVisible(self.pan_list.count() > 0); self.pan_none.setVisible(self.pan_list.count() == 0)
         d = defaults(self.R)
         for k in ("title", "subtitle", "file_name"): self.rep[k].setPlaceholderText(d[k])
         try:
@@ -481,19 +515,28 @@ class StudioMixin:
             self.rep_methods.setPlainText(f"(methods not available: {e})")
 
     def _rep_opts(self):
-        return {k: (w.isChecked() if isinstance(w, QCheckBox) else w.text().strip()) for k, w in self.rep.items()}
+        o = {k: (w.isChecked() if isinstance(w, QCheckBox) else w.text().strip()) for k, w in self.rep.items()}
+        for k, e in getattr(self, "tpl", {}).items(): o[f"template_{k}"] = e.text().strip()
+        return o
 
-    def _rep_make(self, kind):
+    def _rep_make(self, kind, panels=False):
         if not getattr(self, "R", None): return QMessageBox.information(self, "Report", "Load a results folder first.")
         from .. import report as RP
-        ids = [self.rep_list.item(i).data(Qt.UserRole) for i in range(self.rep_list.count()) if self.rep_list.item(i).checkState() == Qt.Checked]
+        lst, out = (self.pan_list, self.pan_out) if panels else (self.rep_list, self.rep_out)
+        ids = [lst.item(i).data(Qt.UserRole) for i in range(lst.count()) if lst.item(i).checkState() == Qt.Checked]
+        if panels and not ids: return QMessageBox.information(self, "Multi-panel figure report", "Tick at least one multi-panel figure (make them in the Plot studio).")
         R, o, done = self.R, self._rep_opts(), {}
-        fn = RP.build_pptx if kind == "pptx" else RP.build_docx
+        tp = o.get(f"template_{kind}")
+        if tp and not Path(tp).is_file():
+            QMessageBox.warning(self, "Template", f"The template file is missing:\n{tp}\n\nThe report will use plain black Arial."); o[f"template_{kind}"] = ""
+        if panels: fn = lambda *a, **k: RP.build_panels(*a[:2], kind=kind, options=a[2], **k)
+        else: fn = {"pptx": RP.build_pptx, "docx": RP.build_docx, "pdf": RP.build_pdf}[kind]
         def job(log): done["p"] = fn(R, ids, o, log=log)
         def after():
             p = done.get("p")
-            if p: self.rep_out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp; ({len(ids)} figures) &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>")
-        self.bg("Make " + ("PowerPoint" if kind == "pptx" else "Word") + " report", job, after=after)
+            if p: out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp; ({len(ids)} figures) &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>")
+        name = {"pptx": "PowerPoint", "docx": "Word", "pdf": "PDF"}[kind]
+        self.bg(f"Make {name} " + ("multi-panel figure report" if panels else "report"), job, after=after)
 
     def _pkg_report(self, fmt):
         from ..report import session

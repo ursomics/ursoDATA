@@ -13,7 +13,8 @@ def __getattr__(name):   # matplotlib is slow to import: load report.plots only 
         return importlib.import_module(".plots", __name__)
     raise AttributeError(name)
 
-DEFAULTS = dict(title="", subtitle="", author="", title_slide=True, summary_slide=True, methods_slide=True, captions=True, file_name="")
+DEFAULTS = dict(title="", subtitle="", author="", title_slide=True, summary_slide=True, methods_slide=True, captions=True, file_name="",
+                template_docx="", template_pptx="")
 
 
 def defaults(res):
@@ -57,15 +58,16 @@ def build_pptx(res, figure_ids, options=None, log=print):
     from pptx.dml.color import RGBColor
     from PIL import Image
     import importlib; plots = importlib.import_module(".plots", __name__)
+    from . import doc as D
     o = _opts(res, options); recs = {r["id"]: r for r in plots.figures(res)}
-    prs = Presentation(); prs.slide_width = Inches(13.333); prs.slide_height = Inches(7.5); blank = prs.slide_layouts[6]
-    W, H = 13.333, 7.5
+    prs, W, H, lay, tpl = D.prs_from(D._tpl(o, "pptx")); blank = lay["blank"]
 
     def text(s, txt, x, y, w, h, size=18, bold=False, color=(0, 0, 0)):
         tb = s.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h)); tf = tb.text_frame; tf.word_wrap = True
         for i, line in enumerate(str(txt).split("\n")):
             p = tf.paragraphs[0] if i == 0 else tf.add_paragraph(); r = p.add_run(); r.text = line
-            r.font.size = Pt(size); r.font.bold = bold; r.font.name = "Arial"; r.font.color.rgb = RGBColor(*color)
+            r.font.size = Pt(size); r.font.bold = bold
+            if not tpl: r.font.name = "Arial"; r.font.color.rgb = RGBColor(*color)
         return tb
 
     def table(s, rows, x, y, w, head=None):
@@ -78,36 +80,39 @@ def build_pptx(res, figure_ids, options=None, log=print):
             for j, v in enumerate(r):
                 c = t.cell(i, j); c.text = v; p = c.text_frame.paragraphs[0]
                 c.margin_left = c.margin_right = Inches(0.06)
-                p.runs[0].font.size = Pt(fs); p.runs[0].font.name = "Arial"; p.runs[0].font.bold = bool(head and i == 0)
-                p.runs[0].font.color.rgb = RGBColor(0, 0, 0)
-                c.fill.solid(); c.fill.fore_color.rgb = RGBColor(0xE6, 0xE6, 0xE6) if (head and i == 0) else RGBColor(0xFF, 0xFF, 0xFF) if i % 2 else RGBColor(0xF5, 0xF5, 0xF5)
+                p.runs[0].font.size = Pt(fs); p.runs[0].font.bold = bool(head and i == 0)
+                if not tpl:   # with the user's template the table keeps the theme's table style
+                    p.runs[0].font.name = "Arial"; p.runs[0].font.color.rgb = RGBColor(0, 0, 0)
+                    c.fill.solid(); c.fill.fore_color.rgb = RGBColor(0xE6, 0xE6, 0xE6) if (head and i == 0) else RGBColor(0xFF, 0xFF, 0xFF) if i % 2 else RGBColor(0xF5, 0xF5, 0xF5)
 
     if o["title_slide"]:
-        s = prs.slides.add_slide(blank)
-        text(s, o["title"], 0.8, 2.5, W - 1.6, 1.2, 36, True)
-        text(s, o["subtitle"], 0.8, 3.7, W - 1.6, 0.6, 20)
-        text(s, "\n".join(x for x in (o.get("author") or "", time.strftime("%B %d, %Y")) if x), 0.8, 4.5, W - 1.6, 1, 16, color=(0x55, 0x55, 0x55))
+        if tpl:
+            s = prs.slides.add_slide(lay["title"]); D.slide_title(s, o["title"], lambda: text(s, o["title"], 0.8, H * 0.33, W - 1.6, 1.2, 36, True))
+            sub = "\n".join(x for x in (o["subtitle"], o.get("author") or "", time.strftime("%B %d, %Y")) if x)
+            phs = [p for p in s.placeholders if p.placeholder_format.idx == 1]
+            if phs: phs[0].text = sub
+            else: text(s, sub, 0.8, H * 0.5, W - 1.6, 1.4, 18)
+        else:
+            s = prs.slides.add_slide(blank)
+            text(s, o["title"], 0.8, 2.5, W - 1.6, 1.2, 36, True)
+            text(s, o["subtitle"], 0.8, 3.7, W - 1.6, 0.6, 20)
+            text(s, "\n".join(x for x in (o.get("author") or "", time.strftime("%B %d, %Y")) if x), 0.8, 4.5, W - 1.6, 1, 16, color=(0x55, 0x55, 0x55))
     if o["summary_slide"]:
-        s = prs.slides.add_slide(blank); text(s, "Data summary", 0.6, 0.35, W - 1.2, 0.8, 28, True)
-        table(s, _summary_rows(res), 0.6, 1.3, 4.6)
+        s = prs.slides.add_slide(lay["figure"] if tpl else blank); D.slide_title(s, "Data summary", lambda: text(s, "Data summary", 0.6, 0.35, W - 1.2, 0.8, 28, True)); D.drop_empty_placeholders(s)
+        table(s, _summary_rows(res), 0.6, 1.3, W * 0.345)
         if res.has_cells:
             ps = res.per_sample().reset_index()
             fmt = lambda v: f"{v:,.0f}" if isinstance(v, (int, float)) and abs(v) >= 100 else (f"{v:.1f}" if isinstance(v, float) else str(v))
-            table(s, [[fmt(v) for v in r] for r in ps.values[:14]], 5.6, 1.3, W - 6.2, head=list(ps.columns))
+            table(s, [[fmt(v) for v in r] for r in ps.values[:14]], W * 0.42, 1.3, W * 0.535, head=list(ps.columns))
     for fid in figure_ids:
         r = recs.get(fid)
         if not r: log(f"Figure {fid} not found, skipped"); continue
-        s = prs.slides.add_slide(blank); text(s, r["title"], 0.6, 0.3, W - 1.2, 0.8, 26, True)
-        png = r["files"].get("png")
-        cap_h = 0.8 if (o["captions"] and r.get("caption")) else 0
-        bw, bh = W - 1.2, H - 1.4 - cap_h - 0.3
-        with Image.open(png) as im: iw, ih = im.size
-        sc = min(bw / iw, bh / ih); w, h = iw * sc, ih * sc
-        s.shapes.add_picture(png, Inches((W - w) / 2), Inches(1.25 + (bh - h) / 2), Inches(w), Inches(h))
-        if cap_h: text(s, r["caption"], 0.8, H - 0.3 - cap_h, W - 1.6, cap_h, 14, color=(0x33, 0x33, 0x33))
+        if r.get("kind") == "composite": continue   # multi-panel figures have their own report
+        s = prs.slides.add_slide(lay["figure"] if tpl else blank); D.slide_title(s, r["title"], lambda: text(s, r["title"], 0.6, 0.3, W - 1.2, 0.8, 26, True)); D.drop_empty_placeholders(s)
+        D.place_figure(s, r["files"]["png"], r.get("caption", "") if o["captions"] else "", W, H, lambda *a, **k: text(*a, **k, color=(0x33, 0x33, 0x33)), top=1.25, leg_size=14)
     if o["methods_slide"]:
         para, refs = methods.methods(res, _version())
-        s = prs.slides.add_slide(blank); text(s, "Methods", 0.6, 0.35, W - 1.2, 0.8, 28, True)
+        s = prs.slides.add_slide(lay["figure"] if tpl else blank); D.slide_title(s, "Methods", lambda: text(s, "Methods", 0.6, 0.35, W - 1.2, 0.8, 28, True)); D.drop_empty_placeholders(s)
         text(s, para, 0.8, 1.3, W - 1.6, 2.6, 15)
         text(s, "References\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(refs, 1)), 0.8, 4.0, W - 1.6, 3.2, 11, color=(0x33, 0x33, 0x33))
     out = res.report_dir() / f"{o['file_name']}.pptx"; prs.save(out); log(f"Saved {out}")
@@ -115,38 +120,17 @@ def build_pptx(res, figure_ids, options=None, log=print):
 
 
 def build_docx(res, figure_ids, options=None, log=print):
-    from docx import Document
-    from ._office import fix_templates; fix_templates("docx")
-    from docx.shared import Inches, Pt
-    import importlib; plots = importlib.import_module(".plots", __name__)
-    o = _opts(res, options); recs = {r["id"]: r for r in plots.figures(res)}
-    d = Document(); st = d.styles["Normal"]; st.font.name = "Arial"; st.font.size = Pt(11)
-    d.add_heading(o["title"], 0); d.add_paragraph(o["subtitle"])
-    if o.get("author"): d.add_paragraph(o["author"])
-    d.add_paragraph(time.strftime("%B %d, %Y"))
-    if o["summary_slide"]:
-        d.add_heading("Data summary", 1)
-        t = d.add_table(rows=0, cols=2); t.style = "Light Grid Accent 1"
-        for k, v in _summary_rows(res):
-            c = t.add_row().cells; c[0].text = k; c[1].text = v
-        if res.has_cells:
-            ps = res.per_sample().reset_index(); d.add_paragraph()
-            t = d.add_table(rows=1, cols=len(ps.columns)); t.style = "Light Grid Accent 1"
-            for j, c in enumerate(ps.columns): t.rows[0].cells[j].text = str(c)
-            for r in ps.values:
-                cs = t.add_row().cells
-                for j, v in enumerate(r): cs[j].text = f"{v:,.0f}" if isinstance(v, (int, float)) and abs(v) >= 100 else (f"{v:.1f}" if isinstance(v, float) else str(v))
-    if figure_ids: d.add_heading("Figures", 1)
-    for i, fid in enumerate(figure_ids, 1):
-        r = recs.get(fid)
-        if not r: continue
-        d.add_picture(r["files"]["png"], width=Inches(6.3))
-        p = d.add_paragraph(); p.add_run(f"Figure {i}. {r['title']}. ").bold = True
-        if o["captions"]: p.add_run(r.get("caption", ""))
-    if o["methods_slide"]:
-        para, refs = methods.methods(res, _version())
-        d.add_heading("Methods", 1); d.add_paragraph(para); d.add_heading("References", 2)
-        for i, x in enumerate(refs, 1): d.add_paragraph(f"{i}. {x}")
-        (res.report_dir() / "references.ris").write_text(methods.ris(refs))
-    out = res.report_dir() / f"{o['file_name']}.docx"; d.save(out); log(f"Saved {out}")
-    return out
+    """Word report of single figures, plain scientific style (black Arial, three-line tables)."""
+    from . import doc
+    return doc.build_docx(res, figure_ids, options, log)
+
+
+def build_pdf(res, figure_ids, options=None, log=print):
+    from . import doc
+    return doc.build_pdf(res, figure_ids, options, log)
+
+
+def build_panels(res, figure_ids, kind="docx", options=None, log=print):
+    """Report of the multi-panel figures: kind = docx, pptx or pdf."""
+    from . import doc
+    return {"docx": doc.build_panels_docx, "pptx": doc.build_panels_pptx, "pdf": doc.build_panels_pdf}[kind](res, figure_ids, options, log)

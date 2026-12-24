@@ -15,6 +15,12 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.23
+- Reports in a plain scientific style: black Arial, three-line tables, bold "Figure N." legends, Methods and References.
+- New PDF report next to Word and PowerPoint.
+- The report of single figures and the multi-panel figure report (Word, PowerPoint, PDF) are now separate.
+- Use your own Word (.docx/.dotx) or PowerPoint (.pptx/.potx) template for the reports.
+
 ## New in 0.1.22
 
 - **Plot studio "failed to load glyph"**: typing a text size (e.g. the "1" of "12") redrew the figure at 1 pt, which matplotlib can't draw. Text sizes below 4 pt are now drawn at 4 pt, and number boxes redraw when you press Enter or leave the box.
