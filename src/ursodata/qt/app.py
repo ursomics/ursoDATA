@@ -2132,6 +2132,19 @@ class Main(StudioMixin, QMainWindow):
         if self.job_rec and self.job_rec.status == "running": return QMessageBox.information(self, "Run", "A job is already running.")
         j = self.build_job(dry)
         if not j.formats: return QMessageBox.warning(self, "Run", "Select at least one output (.rds / .h5ad).")
+        if not dry and j.source == "fastq" and j.fastqc and not self._have("fastqc"):
+            # Quality reports ticked but FastQC missing: offer to install it first instead of silently skipping it
+            mb = QMessageBox(self); mb.setWindowTitle("Quality reports"); mb.setIcon(QMessageBox.Question)
+            mb.setText("FastQC is not installed, so the quality reports (FastQC + MultiQC) can't be made.")
+            mb.setInformativeText("Install FastQC and MultiQC now and then run (about a minute), or run without the quality reports.")
+            b_inst = mb.addButton("Install and run", QMessageBox.AcceptRole)
+            b_skip = mb.addButton("Run without reports", QMessageBox.DestructiveRole)
+            mb.addButton(QMessageBox.Cancel); mb.setDefaultButton(b_inst); mb.exec()
+            if mb.clickedButton() is b_inst:
+                return self.install(["fastqc"], then=lambda: self.run_job(False) if self._have("fastqc") else
+                                    QMessageBox.warning(self, "Quality reports", "FastQC could not be installed: see the Log. Untick Quality reports to run without them."))
+            if mb.clickedButton() is not b_skip: return
+            self.fastqc.setChecked(False); j = self.build_job(dry)
         if not j.reference and len(self.pick) > 1:
             self.go("refs"); return QMessageBox.warning(self, "Run", "Build the combined reference first: click Build in the Reference genome step.")
         self.go("run"); self.out.clear(); self.res.setText("Running…")
@@ -2266,12 +2279,13 @@ class Main(StudioMixin, QMainWindow):
         self.inst_why.setText(info["reason"] if not info["available"] and any(not self._have(k) for k in self._shown_tools()) else "")
         self.inst_why.setVisible(bool(self.inst_why.text()))
 
-    def install(self, names):
+    def install(self, names, then=None):
         if not names: return
         def after():
             self.tools = detect_tools()
             if "Seurat" in names or "Rscript" in names: threading.Thread(target=self._check_seurat, args=(True,), daemon=True).start()
             self.refresh_tools()
+            if then: then()
         self.bg("Install " + ", ".join(names), lambda log: install_tools(names, log=log), after=after)
         self.refresh_tools()
 

@@ -52,6 +52,7 @@ def _summary_rows(res):
 
 def build_pptx(res, figure_ids, options=None, log=print):
     from pptx import Presentation
+    from ._office import fix_templates; fix_templates("pptx")
     from pptx.util import Inches, Pt
     from pptx.dml.color import RGBColor
     from PIL import Image
@@ -115,6 +116,7 @@ def build_pptx(res, figure_ids, options=None, log=print):
 
 def build_docx(res, figure_ids, options=None, log=print):
     from docx import Document
+    from ._office import fix_templates; fix_templates("docx")
     from docx.shared import Inches, Pt
     import importlib; plots = importlib.import_module(".plots", __name__)
     o = _opts(res, options); recs = {r["id"]: r for r in plots.figures(res)}

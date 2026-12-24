@@ -370,6 +370,7 @@ def _title(info):
 
 def _docx(info, out):
     from docx import Document
+    from ._office import fix_templates; fix_templates("docx")
     from docx.enum.table import WD_TABLE_ALIGNMENT
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn

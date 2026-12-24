@@ -60,7 +60,7 @@ CONDA_PKGS = {
     "salmon": ["salmon"],
     "simpleaf": ["simpleaf"],
     "alevin-fry": ["alevin-fry"],
-    "fastqc": ["fastqc"],
+    "fastqc": ["fastqc", "multiqc"],   # the Quality reports option uses both
     "multiqc": ["multiqc"],
     "hisat2": ["hisat2"], "hisat2-build": ["hisat2"],
     "samtools": ["samtools"],

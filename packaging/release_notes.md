@@ -15,6 +15,16 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.20
+
+- **Quality reports ticked but FastQC not installed**: Run now asks to install FastQC + MultiQC first (or to run without the reports) instead of skipping them silently. Installing FastQC also installs MultiQC. The results line says why there are no FastQC files.
+- **Plot studio**: the PNG / PDF / SVG format boxes are on separate lines, so SVG is no longer cut off.
+- **Plot studio**: each setting's explanation (opacity, point size, DPI, …) is shown under it. Color map and Palette are greyed out when the current figure doesn't use them (Color map is only for the QC scatter coloured by a number).
+- **Plot studio**: new Show X-axis label / Show Y-axis label tick boxes, like Show title.
+- **Plot studio**: new Text section: font, base font size, title / axis-label / tick-label sizes and a bold title.
+- **Multi-panel figures** (as in ursoUMAP): click saved figures in order to make Figure 1, 2 … with panel letters A, B, C, at a journal width (89, 120 or 183 mm). Saved as PNG + PDF and added to the report with an automatic legend.
+- **Word reports in the installed app**: the package report (and Word report) failed with "No such file or directory … docx/parts/../templates/default-footer.xml". Fixed.
+
 ## New in 0.1.19
 
 - **Combining several samples failed with "Reindexing only valid with uniquely valued Index objects"**: some gene names (e.g. SNORD116, SNORD115 in human) repeat, and making them unique could still leave two genes with the same name. Gene names are now always unique.

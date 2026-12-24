@@ -57,8 +57,10 @@ def cmap(name):
 
 def _fig(st, w=None, h=None):
     fs = float(st["font_size"])
-    plt.rcParams.update({"font.size": fs, "axes.titlesize": fs * 1.15, "axes.labelsize": fs, "xtick.labelsize": fs * 0.9,
-                         "ytick.labelsize": fs * 0.9, "legend.fontsize": float(st["legend_size"]),
+    sz = lambda k, d: float(st.get(k) or 0) or d   # 0 = follow the base size
+    plt.rcParams.update({"font.size": fs, "axes.titlesize": sz("title_size", fs * 1.15), "axes.labelsize": sz("label_size", fs),
+                         "xtick.labelsize": sz("tick_size", fs * 0.9), "ytick.labelsize": sz("tick_size", fs * 0.9),
+                         "axes.titleweight": "bold" if st.get("bold_title") else "normal", "legend.fontsize": float(st["legend_size"]),
                          "font.family": [st["font"], "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
                          "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none",
                          "axes.spines.top": False, "axes.spines.right": False, "axes.grid": bool(st["grid"]), "grid.alpha": 0.3})
@@ -68,8 +70,8 @@ def _fig(st, w=None, h=None):
 
 def _finish(ax, st, title, xlabel, ylabel, legend=False):
     if st["show_title"]: ax.set_title(st["title"] or title)
-    ax.set_xlabel(st["xlabel"] if st["xlabel"] else xlabel)
-    ax.set_ylabel(st["ylabel"] if st["ylabel"] else ylabel)
+    ax.set_xlabel((st["xlabel"] or xlabel) if st.get("show_xlabel", True) else "")
+    ax.set_ylabel((st["ylabel"] or ylabel) if st.get("show_ylabel", True) else "")
     r = int(st["rotate_x"])
     if r: plt.setp(ax.get_xticklabels(), rotation=r, ha="right" if r < 90 else "center", rotation_mode="anchor")
     if legend and st["legend"] != "none":

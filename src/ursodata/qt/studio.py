@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSettings, QSize, QTimer
-from PySide6.QtGui import QGuiApplication, QIcon, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
-                               QSplitter, QVBoxLayout, QWidget, QFrame, QMessageBox)
+                               QSplitter, QVBoxLayout, QWidget, QFrame, QMessageBox, QTextEdit)
 
 
 class Preview(QLabel):
@@ -88,7 +88,9 @@ class StudioMixin:
         links = []
         if self.R.multiqc: links.append(f"<a href='{self.R.multiqc}'>Open QC report (MultiQC)</a>")
         if self.R.fastqc_html(): links.append(f"<a href='folder:{self.R.outdir / 'qc'}'>FastQC files ({len(self.R.fastqc_html())})</a>")
-        elif f.get("source") == "fastq": links.append("<span style='color:gray'>no FastQC files (FastQC was off)</span>")
+        elif f.get("source") == "fastq":
+            why = "FastQC was not installed or failed: see the Log" if (self.R.job or {}).get("fastqc") else "FastQC was off"
+            links.append(f"<span style='color:gray'>no FastQC files ({why})</span>")
         links.append(f"<a href='folder:{self.R.outdir}'>Open folder</a>")
         txt = " · ".join(bits) + "<br>" + "&nbsp;&nbsp;·&nbsp;&nbsp;".join(links)
         for w in ("plots", "report"):
@@ -130,6 +132,7 @@ class StudioMixin:
         nx.clicked.connect(lambda: self.go("report"))
         for x in (rm, of): gh.addWidget(x)
         gh.addStretch(1); b.addLayout(gh); v.addWidget(box)
+        self._panels_card(v)
         self.fig_kind.currentIndexChanged.connect(self._kind_changed)
         self._pv_timer = QTimer(self, singleShot=True, interval=350); self._pv_timer.timeout.connect(self._fig_preview)
         v.addStretch(1)
@@ -138,7 +141,7 @@ class StudioMixin:
 
     def _build_style_form(self):
         from ..report.style import STYLE_FIELDS, STYLE_DEFAULTS
-        from .app import card
+        from .app import card, dim
         saved = QSettings("ursoSOFT", "ursoDATA").value("plot_style") or "{}"
         try: self.fig_style = dict(STYLE_DEFAULTS, **json.loads(saved))
         except Exception: self.fig_style = dict(STYLE_DEFAULTS)
@@ -161,14 +164,21 @@ class StudioMixin:
                 for c, lbl in f["choices"]: w.addItem(lbl, c)
                 w.setCurrentIndex(max(0, w.findData(val))); w.currentIndexChanged.connect(self._style_changed); groups[f["group"]].addRow(f["label"], w)
             elif t == "multi":
-                w = QWidget(); hl = QHBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); w.boxes = {}
+                # one box per line: side by side, PNG / PDF / SVG did not fit the narrow settings column (SVG was cut off)
+                w = QWidget(); hl = QVBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(6); w.boxes = {}
                 for c, lbl in f["choices"]:
                     cb = QCheckBox(lbl); cb.setChecked(c in val); cb.toggled.connect(self._style_changed); hl.addWidget(cb); w.boxes[c] = cb
-                hl.addStretch(1); groups[f["group"]].addRow(f["label"], w)
+                groups[f["group"]].addRow(f["label"], w)
             else:
                 w = QLineEdit(str(val)); w.setPlaceholderText(f.get("placeholder", "")); w.textChanged.connect(self._style_changed); groups[f["group"]].addRow(f["label"], w)
-            if f.get("help"): w.setToolTip(f["help"])
+            if f.get("help"):   # shown under the field, not only as a tooltip (nobody hovers to find out what 0.9 opacity means)
+                w.setToolTip(f["help"]); hl_ = dim(f["help"]); hl_.setStyleSheet(hl_.styleSheet() + " font-size: 90%;")
+                groups[f["group"]].addRow("", hl_)
             self.style_w[k] = (t, w)
+        for box, field in (("show_title", "title"), ("show_xlabel", "xlabel"), ("show_ylabel", "ylabel")):   # text box greyed when its label is off
+            if box in self.style_w and field in self.style_w:
+                cb, le = self.style_w[box][1], self.style_w[field][1]
+                cb.toggled.connect(le.setEnabled); le.setEnabled(cb.isChecked())
 
     def _style_read(self):
         out = {}
@@ -230,7 +240,27 @@ class StudioMixin:
                 w = QLineEdit(); w.setPlaceholderText("none"); w.textChanged.connect(lambda *_: self._pv_timer.start())
             f.addRow(label, w); self._arg_w[key] = w
         self.fig_name.clear(); self.fig_title.clear(); self._pv_timer.start()
+        for w in self._arg_w.values():
+            if isinstance(w, QComboBox): w.currentIndexChanged.connect(lambda *_: self._style_enable())
+        self._style_enable()
         if hasattr(self, "_wrap_spins"): self._wrap_spins()
+
+    def _style_enable(self):
+        """Color map only colours numbers (the QC scatter coloured by % mt, UMIs, ...); Palette only colours groups.
+        Grey out the one the current figure does not use, so changing it doesn't look broken."""
+        from ..report.results import QC_COLS
+        if not getattr(self, "style_w", None): return
+        k = self.fig_kind.currentData() if hasattr(self, "fig_kind") else None
+        cw = getattr(self, "_arg_w", {}).get("color")
+        numeric = k == "qc_scatter" and (cw is None or (cw.currentData() if isinstance(cw, QComboBox) else "percent.mt") in QC_COLS)
+        for key, on, why in (("cmap", numeric, "Used when a figure colours cells by a number: the QC scatter coloured by % mitochondrial, UMIs, genes …"),
+                             ("palette", not numeric, "Used when a figure colours by group (sample, condition, …).")):
+            t_w = self.style_w.get(key)
+            if not t_w: continue
+            w = t_w[1]; w.setEnabled(on); w.setToolTip(why if on else why + " This figure doesn't use it.")
+            fl = w.parentWidget().layout() if w.parentWidget() else None
+            lbl = fl.labelForField(w) if isinstance(fl, QFormLayout) else None
+            if lbl: lbl.setEnabled(on)
 
     def _fig_args(self):
         out = {}
@@ -276,6 +306,91 @@ class StudioMixin:
         for r in (plots.figures(self.R) if getattr(self, "R", None) else []):
             it = QListWidgetItem(QIcon(r["files"]["png"]), r["title"]); it.setData(Qt.UserRole, r)
             it.setToolTip(f"{r['id']}\n" + "\n".join(r["files"].values())); self.gallery.addItem(it)
+        self._panels_fill()
+
+    # ---------------------------------------------------------------- multi-panel figures (as in ursoUMAP)
+    def _panels_card(self, v):
+        from .app import card, dim
+        from ..report import panels as PN
+        box, b = card("Multi-panel figure (Figure 1, 2 …)",
+                      "Put saved figures together as one paper figure: click them in the order you want; they get the panel letters A, B, C … "
+                      "Panels in a row get the same height, white margins are trimmed and the figure is made at a journal width. "
+                      "Saved as Figure_N.png and .pdf in <output folder>/figures and added to the report as one slide, with the legend "
+                      "“(A) … (B) …” written from each panel.")
+        self.pn_sel = []
+        self.pn_list = QListWidget(); self.pn_list.setViewMode(QListWidget.IconMode); self.pn_list.setIconSize(QSize(150, 105))
+        self.pn_list.setResizeMode(QListWidget.Adjust); self.pn_list.setSpacing(6); self.pn_list.setWordWrap(True); self.pn_list.setMinimumHeight(200)
+        self.pn_list.setMovement(QListWidget.Static); self.pn_list.setSelectionMode(QAbstractItemView.NoSelection)
+        self.pn_list.itemClicked.connect(self._pn_toggle); b.addWidget(self.pn_list)
+        f = QFormLayout()
+        self.pn_num = QSpinBox(); self.pn_num.setRange(1, 99); f.addRow("Figure number", self.pn_num)
+        self.pn_cols = QComboBox(); self.pn_cols.addItem("automatic", 0)
+        for k in (1, 2, 3, 4): self.pn_cols.addItem(str(k), k)
+        f.addRow("Panels per row", self.pn_cols)
+        self.pn_w = QComboBox()
+        for mm, lbl in PN.WIDTHS: self.pn_w.addItem(lbl, mm)
+        self.pn_w.setCurrentIndex(2); f.addRow("Width", self.pn_w)
+        self.pn_lab = QSpinBox(); self.pn_lab.setRange(6, 36); self.pn_lab.setValue(12); f.addRow("Letter size (pt)", self.pn_lab)
+        self.pn_lower = QCheckBox("Lower-case letters (a, b, c)"); f.addRow("", self.pn_lower)
+        self.pn_title = QLineEdit(); self.pn_title.setPlaceholderText("automatic, from what the panels show"); f.addRow("Title", self.pn_title)
+        self.pn_leg = QTextEdit(); self.pn_leg.setPlaceholderText("automatic: (A) … (B) … from each panel"); self.pn_leg.setFixedHeight(70); f.addRow("Legend", self.pn_leg)
+        b.addLayout(f)
+        h = QHBoxLayout(); mk = QPushButton("Make figure"); mk.setObjectName("primary"); mk.clicked.connect(self._pn_make)
+        cl = QPushButton("Clear the panels"); cl.clicked.connect(lambda: (self.pn_sel.clear(), self._pn_relabel()))
+        h.addWidget(mk); h.addWidget(cl); h.addStretch(1); b.addLayout(h)
+        self.pn_out = QLabel(""); self.pn_out.setWordWrap(True); self.pn_out.linkActivated.connect(self._open_link); b.addWidget(self.pn_out)
+        v.addWidget(box)
+
+    def _panels_fill(self):
+        if not hasattr(self, "pn_list"): return
+        from ..report import plots, panels as PN
+        recs = plots.figures(self.R) if getattr(self, "R", None) else []
+        self.pn_list.clear(); ids = []
+        for r in recs:
+            if r.get("kind") == "composite": continue
+            it = QListWidgetItem(QIcon(r["files"]["png"]), r["title"]); it.setData(Qt.UserRole, r["id"]); it.setSizeHint(QSize(170, 150))
+            it.setToolTip(r.get("caption", "")); self.pn_list.addItem(it); ids.append(r["id"])
+        self.pn_sel = [x for x in self.pn_sel if x in ids]; self._pn_relabel()
+        if self.R: self.pn_num.setValue(PN.next_number(self.R))
+        comps = [r for r in recs if r.get("kind") == "composite"]
+        self.pn_out.setText("<br>".join(f"<b>{r['title']}</b> <span style='color:gray'>· {r['size_mm'][0]} × {r['size_mm'][1]} mm · "
+                                        f"<a href='{r['files']['png']}'>PNG</a> · <a href='{r['files'].get('pdf', r['files']['png'])}'>PDF</a></span>"
+                                        for r in comps) if comps else ("" if ids else "Save some figures above first."))
+
+    def _pn_toggle(self, it):
+        fid = it.data(Qt.UserRole)
+        self.pn_sel.remove(fid) if fid in self.pn_sel else self.pn_sel.append(fid)
+        self._pn_relabel()
+
+    def _pn_relabel(self):
+        from .app import ACCENT
+        low = self.pn_lower.isChecked() if hasattr(self, "pn_lower") else False
+        for i in range(self.pn_list.count()):
+            it = self.pn_list.item(i); fid = it.data(Qt.UserRole); k = self.pn_sel.index(fid) if fid in self.pn_sel else -1
+            t = it.toolTip(); base = it.data(Qt.UserRole + 1) or it.text(); it.setData(Qt.UserRole + 1, base)
+            it.setText((f"({chr((97 if low else 65) + k)})  " if k >= 0 else "") + base)
+            it.setBackground(QColor(ACCENT) if k >= 0 else QColor(0, 0, 0, 0))
+            it.setForeground(QColor("white") if k >= 0 else self.palette().text().color())
+
+    def _pn_make(self):
+        if not self.R: return
+        if not self.pn_sel:
+            return QMessageBox.information(self, "Multi-panel figure", "Click the saved figures to use as panels first, in the order A, B, C …")
+        from ..report import panels as PN
+        ids = list(self.pn_sel); n = self.pn_num.value(); kw = dict(title=self.pn_title.text().strip(), ncols=self.pn_cols.currentData() or None,
+                                                                 width_mm=self.pn_w.currentData(), label_size=self.pn_lab.value(),
+                                                                 legend=self.pn_leg.toPlainText().strip(), lowercase=self.pn_lower.isChecked())
+        R = self.R; done = {}
+        def job(log): done["r"] = PN.compose(R, ids, n, log=log, **kw)
+        def after():
+            r = done.get("r")
+            if not r: return
+            self.pn_sel.clear(); self.pn_title.clear(); self.pn_leg.clear()
+            self._gallery_fill(); self._report_fill(); self.status.showMessage(f"{r['id'].replace('_', ' ')} saved", 8000)
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl.fromLocalFile(r["files"]["png"]))
+        self.bg(f"Make Figure {n}", job, after=after)
 
     def _fig_load(self, it):
         r = it.data(Qt.UserRole); i = self.fig_kind.findData(r["kind"])
