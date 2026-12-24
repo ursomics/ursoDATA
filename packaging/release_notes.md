@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.21
+
+- **FastQC made no reports**: FastQC 0.13 (what conda installs now) no longer accepts the short `-o` option, so every FastQC call stopped at once. ursoDATA now uses `--outdir`, which works with every FastQC version.
+- **MultiQC missing**: Run also offers to install MultiQC when Quality reports is ticked, and the Log says when the combined page could not be made.
+
 ## New in 0.1.20
 
 - **Quality reports ticked but FastQC not installed**: Run now asks to install FastQC + MultiQC first (or to run without the reports) instead of skipping them silently. Installing FastQC also installs MultiQC. The results line says why there are no FastQC files.

@@ -32,7 +32,9 @@ def run_fastqc(files, outdir, threads=4, log=print, dry_run=False, multiqc=True)
     if not files:
         return out
     try:
-        run(["fastqc", "-t", threads, "-o", out] + files, log=log, dry_run=dry_run)
+        # --outdir, not -o: FastQC 0.13 (the current conda package) has a Python launcher without the short -o option,
+        # so "-o" made every FastQC call fail with exit 2. --outdir works in 0.11, 0.12 and 0.13.
+        run(["fastqc", "--threads", threads, "--outdir", out] + files, log=log, dry_run=dry_run)
     except (RuntimeError, FileNotFoundError) as e:
         # Quality reports are extra: a FastQC problem must not stop the run
         log(f"⚠ FastQC failed ({e}); continuing without the quality report. FastQC's own message is in the lines above.")

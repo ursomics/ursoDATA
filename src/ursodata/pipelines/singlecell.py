@@ -145,11 +145,13 @@ def run_singlecell(job: Job, log=print) -> dict:
             s = dict(s, chemistry=resolve(s, job.whitelist_dir, log=log))
         if job.fastqc:
             fq = find_fastqs(s["fastq_dir"], s.get("fastq_prefix") or sid)
-            run_fastqc(sum(fq.values(), []), qc / sid, job.threads, log=log, dry_run=job.dry_run)
+            run_fastqc(sum(fq.values(), []), qc / sid, job.threads, log=log, dry_run=job.dry_run, multiqc=False)   # one MultiQC for all samples below
         out[sid] = RUNNERS[job.backend](job, s, outd, log)
     if job.fastqc:
         try:
             run(["multiqc", "-f", "-o", qc, qc], log=log, dry_run=job.dry_run)
         except FileNotFoundError:
-            pass
+            log("⚠ MultiQC is not installed: no combined QC page (the FastQC reports are in the qc folder). Install fastqc in Packages to get both.")
+        except RuntimeError as e:
+            log(f"⚠ MultiQC failed ({e}); the FastQC reports are still in the qc folder.")
     return out
