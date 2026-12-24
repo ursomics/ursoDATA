@@ -15,6 +15,10 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.1.18
+
+- **STARsolo / STAR on macOS read 0 reads**: the FASTQ were opened with `zcat`, which on macOS cannot open .gz files, so STAR finished with an empty result and the run stopped with "Solo.out/Gene/filtered not found". STAR now opens them with `gzip -cd`, and a run that reads 0 reads stops with a clear message.
+
 ## New in 0.1.17
 
 - **No more crash when ticking samples**: ticking or unticking a sample, a data folder or a VDJ folder could make the app quit at once (most often with GEX and TCR/BCR FASTQ together). Fixed.

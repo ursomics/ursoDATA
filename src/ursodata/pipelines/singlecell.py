@@ -3,7 +3,7 @@ from __future__ import annotations
 import gzip, shutil
 from pathlib import Path
 from ..config import Job, CHEMISTRIES, norm_chem
-from ..tools import run, need
+from ..tools import run, need, star_read_cmd, star_check_reads
 from .fastq import find_fastqs, run_fastqc
 from .. import references as R
 
@@ -39,7 +39,7 @@ def _starsolo(job, s, outd, log):
     wl = _whitelist(job, chem, outd, log)
     feats = ["Gene", "GeneFull"] + (["Velocyto"] if job.include_unspliced else [])
     cmd = ["STAR", "--runThreadN", job.threads, "--genomeDir", idx,
-           "--readFilesIn", _join(fq["R2"]), _join(fq["R1"]), "--readFilesCommand", "zcat",
+           "--readFilesIn", _join(fq["R2"]), _join(fq["R1"]), *star_read_cmd(list(fq["R1"]) + list(fq["R2"])),
            "--soloType", "CB_UMI_Simple", "--soloCBwhitelist", wl, "--soloCBstart", 1, "--soloCBlen", cb,
            "--soloUMIstart", cb + 1, "--soloUMIlen", umi, "--soloFeatures", *feats,
            "--soloCellFilter", "EmptyDrops_CR", "--soloUMIdedup", "1MM_CR", "--soloUMIfiltering", "MultiGeneUMI_CR",
@@ -51,6 +51,7 @@ def _starsolo(job, s, outd, log):
     else:
         cmd += ["--outSAMtype", "None"]
     run(cmd, log=log, dry_run=job.dry_run)
+    if not job.dry_run: star_check_reads(outd)
     return "starsolo", outd / "Solo.out"
 
 

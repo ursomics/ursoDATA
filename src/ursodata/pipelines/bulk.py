@@ -2,7 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 from ..config import Job
-from ..tools import run
+from ..tools import run, star_read_cmd, star_check_reads
 from .fastq import run_fastqc
 from .. import references as R
 
@@ -30,8 +30,9 @@ def run_bulk(job: Job, log=print) -> dict:
         for s in job.samples:
             sid = s["sample_id"]; r1, r2 = _reads(s); od = root / sid; od.mkdir(exist_ok=True)
             run(["STAR", "--runThreadN", job.threads, "--genomeDir", idx, "--readFilesIn", ",".join(r1)] + ([",".join(r2)] if r2 else []) +
-                ["--readFilesCommand", "zcat", "--quantMode", "GeneCounts", "--outSAMtype", "BAM", "SortedByCoordinate",
+                star_read_cmd(r1 + (r2 or [])) + ["--quantMode", "GeneCounts", "--outSAMtype", "BAM", "SortedByCoordinate",
                  "--outFileNamePrefix", str(od) + "/"], log=log, dry_run=job.dry_run)
+            if not job.dry_run: star_check_reads(od)
             files[sid] = od / "ReadsPerGene.out.tab"
     elif kind == "hisat2":
         idx = R.build_index(job.reference, "hisat2", job.threads, log=log, dry_run=job.dry_run)

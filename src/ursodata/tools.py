@@ -220,6 +220,25 @@ def tool_env() -> dict:
     return e
 
 
+def star_read_cmd(files) -> list:
+    """STAR's --readFilesCommand for these FASTQ. Not `zcat`: on macOS /usr/bin/zcat only opens .Z files, so
+    STAR read 0 reads there whenever the conda gzip was not first on PATH (the installed app). `gzip -cd` works
+    on macOS, Linux and with the conda gzip alike."""
+    fs = [str(f) for f in (files or [])]
+    return ["--readFilesCommand", "gzip", "-cd"] if any(f.endswith(".gz") for f in fs) else []
+
+
+def star_check_reads(outdir, log=None) -> None:
+    """Stop with a clear message when STAR finished but read no reads at all (empty matrix further on)."""
+    import re as _re
+    p = Path(outdir) / "Log.final.out"
+    if not p.exists(): return
+    m = _re.search(r"Number of input reads \|\s*(\d+)", p.read_text(errors="ignore"))
+    if m and int(m.group(1)) == 0:
+        raise RuntimeError(f"STAR read 0 reads from the FASTQ files (see {p.parent / 'Log.out'}). "
+                           "Check that the files open (gzip -t <file>) and are not empty or cloud-only.")
+
+
 def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
         dry_run: bool = False, env: Optional[dict] = None, check: bool = True) -> int:
     """Run a command, streaming output to `log`. In dry_run mode only log the command."""
