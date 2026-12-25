@@ -171,15 +171,9 @@ Project layout: `src/ursodata/` (engine, `qt/` desktop app, `web/` web UI, `R/` 
 
 © 2026 Ursus (@ursomics) · MIT licence
 
-## Code signing policy
+## Code signing
 
-Free code signing for the Windows installer is provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-**Team roles**
-- Committers and reviewers: [ursomics](https://github.com/ursomics)
-- Approvers: [ursomics](https://github.com/ursomics)
-
-The macOS apps are signed with an Apple Developer ID and notarized by Apple.
+The macOS apps are signed with an Apple Developer ID and notarized by Apple. The Windows installer is not code-signed yet, so SmartScreen may ask once: click **More info → Run anyway**.
 
 ## Privacy
 
