@@ -6,6 +6,11 @@ from ..tools import run
 _EXT = r"\.(fastq|fq)(\.gz)?$"
 
 
+def _library(name: str) -> str:
+    """The sample name of a FASTQ file: what stands before _S1_L001_R1_001 or _1."""
+    return re.sub(r"(_S\d+)?(_L\d{3})?_([RI]?[12])(_\d+)?" + _EXT, "", name)
+
+
 def find_fastqs(directory, prefix: str | None = None) -> dict:
     """Find R1/R2/I1/I2 FASTQ files (Illumina bcl2fastq 'name_S1_L001_R1_001.fastq.gz', SRA 'name_1.fastq.gz', ...)."""
     d = Path(directory).expanduser()
@@ -13,7 +18,8 @@ def find_fastqs(directory, prefix: str | None = None) -> dict:
         raise FileNotFoundError(f"FASTQ folder not found: {d}")
     files = sorted(f for f in d.iterdir() if re.search(_EXT, f.name))
     if prefix:
-        files = [f for f in files if f.name.startswith(prefix)]
+        same = [f for f in files if _library(f.name) == prefix]         # p1 must not take the files of p1_BCR along
+        files = same or [f for f in files if f.name.startswith(prefix)]
     out = {"R1": [], "R2": [], "I1": [], "I2": []}
     for f in files:
         n = f.name
@@ -39,9 +45,12 @@ def run_fastqc(files, outdir, threads=4, log=print, dry_run=False, multiqc=True)
         # Quality reports are extra: a FastQC problem must not stop the run
         log(f"⚠ FastQC failed ({e}); continuing without the quality report. FastQC's own message is in the lines above.")
         return out
-    if multiqc:
-        try:
-            run(["multiqc", "-f", "-o", out, out], log=log, dry_run=dry_run)
-        except FileNotFoundError:
-            log("multiqc not installed - skipping the combined report (FastQC HTML files are still available)")
+    if multiqc: run_multiqc(out, log=log, dry_run=dry_run)
     return out
+
+
+def run_multiqc(qc, *folders, log=print, dry_run=False):
+    """One page from every report in qc and the other folders (STAR's logs in quant). A problem here never stops the run."""
+    try: run(["multiqc", "-f", "-o", qc, qc, *folders], log=log, dry_run=dry_run)
+    except FileNotFoundError: log("⚠ MultiQC is not installed: no combined QC page (the FastQC reports are in the qc folder). Install fastqc in Packages to get both.")
+    except RuntimeError as e: log(f"⚠ MultiQC failed ({e}); the FastQC reports are still in the qc folder.")

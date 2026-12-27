@@ -18,6 +18,7 @@ TOOLS = {
     "simpleaf": "simpleaf (Alevin-fry wrapper)",
     "alevin-fry": "alevin-fry",
     # "cellranger" / "spaceranger": not used by this package (10x licence); only their output files are read.
+    "run-trust4": "TRUST4 (BCR and TCR from VDJ FASTQ files)",
     "gffread": "gffread (transcriptome FASTA from genome+GTF)",
     "Rscript": "R (needed to write the Seurat .rds)",
 }
@@ -67,6 +68,7 @@ CONDA_PKGS = {
     "featureCounts": ["subread"],
     "kallisto": ["kallisto"],
     "gffread": ["gffread"],
+    "run-trust4": ["trust4"],
     "Rscript": ["r-base>=4.3"],
     "Seurat": ["r-seurat>=5", "r-hdf5r", "r-jsonlite", "r-matrix"],
 }
@@ -239,6 +241,24 @@ def star_check_reads(outdir, log=None) -> None:
                            "Check that the files open (gzip -t <file>) and are not empty or cloud-only.")
 
 
+class Stopped(BaseException):
+    """The person pressed Stop: the log raises it, so the run ends at its next step.
+    A BaseException, so code that retries or skips on ordinary errors does not swallow it."""
+
+
+def _stop_tree(p):
+    """Stop a command and what it started (a shell line runs several programs)."""
+    import signal
+    try:
+        if os.name == "nt": subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=15)
+        else: os.killpg(p.pid, signal.SIGTERM)
+    except (OSError, subprocess.SubprocessError): pass
+    try: p.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        try: p.kill() if os.name == "nt" else os.killpg(p.pid, signal.SIGKILL)
+        except OSError: pass
+
+
 def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
         dry_run: bool = False, env: Optional[dict] = None, check: bool = True) -> int:
     """Run a command, streaming output to `log`. In dry_run mode only log the command."""
@@ -250,7 +270,8 @@ def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
     if not shutil.which(cmd[0]) and not Path(cmd[0]).exists():
         raise FileNotFoundError(f"'{cmd[0]}' not found on PATH. Install it (conda/Docker, see README) or set its full path.")
     e = tool_env(); e.update(env or {})
-    p = subprocess.Popen(cmd, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    p = subprocess.Popen(cmd, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                         start_new_session=os.name != "nt")   # its own group, so Stop also ends the programs it starts
     import threading, time
     last = [time.time()]; t0 = time.time(); done = threading.Event()
 
@@ -260,12 +281,19 @@ def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
                 log(f"… still working ({int(time.time() - t0) // 60} min {int(time.time() - t0) % 60:02d} s). Downloading/installing can be quiet for a few minutes.")
                 last[0] = time.time()
     threading.Thread(target=_beat, daemon=True).start()
+    stop = getattr(log, "stop", None)     # a threading.Event of a run that can be stopped (see jobs.py)
+    if stop is not None:
+        def _watch():
+            while not done.is_set():
+                if stop.wait(0.3): return _stop_tree(p)
+        threading.Thread(target=_watch, daemon=True).start()
     try:
         for line in p.stdout:  # type: ignore
             last[0] = time.time(); log(line.rstrip())
         rc = p.wait()
     finally:
         done.set()
+    if stop is not None and stop.is_set(): raise Stopped("Stopped")
     if check and rc != 0:
         raise RuntimeError(f"Command failed (exit {rc}): {cmd[0]}")
     return rc

@@ -39,14 +39,15 @@ def _opts(res, options):
 
 def _summary_rows(res):
     f = res.facts()
-    rows = [("Project", f["name"]), ("Experiment", {"singlecell": "Single-cell RNA-seq", "bulk": "Bulk RNA-seq", "spatial": "Spatial"}.get(f["assay"], f["assay"])),
+    rows = [("Project", f["name"]), ("Experiment", {"singlecell": "Single-cell BCR and TCR" if f.get("vdj_only") else "Single-cell RNA-seq and ATAC-seq" if f.get("n_peaks") else "Single-cell RNA-seq", "bulk": "Bulk RNA-seq", "spatial": "Spatial"}.get(f["assay"], f["assay"])),
             ("Started from", "FASTQ files" if f["source"] == "fastq" else "Existing pipeline output"),
-            ("Tool", methods.TOOL.get(t := (f["backend"] if f["source"] == "fastq" else f["source"]), (t,))[0]), ("Reference", f["reference"] or "-")]
+            ("Tool", ("TRUST4" if f["vdj_fastq"] else "Cell Ranger VDJ") if f.get("vdj_only") else methods.TOOL.get(t := (f["backend"] if f["source"] == "fastq" else f["source"]), (t,))[0] + (" ARC" if f.get("n_peaks") else "")), ("Reference", f["reference"] or "-")]
     if f.get("chemistry"): rows.append(("Chemistry", ", ".join(f["chemistry"])))
     rows += [("Samples", str(f["n_samples"]))]
     if f.get("n_cells"): rows.append(("Cells", f"{f['n_cells']:,}"))
     if f.get("n_genes"): rows.append(("Genes", f"{f['n_genes']:,}"))
-    rows.append(("Outputs", " + ".join("." + x for x in f["formats"]) or "-"))
+    if f.get("n_peaks"): rows.append(("ATAC peaks", f"{f['n_peaks']:,}"))
+    rows.append(("Outputs", " + ".join("." + x for x in f["formats"]) + (" + clone and cell tables (.csv)" if f.get("vdj_only") else "") or "-"))
     rows.append(("Made with", f"ursoDATA {_version()}".strip() + time.strftime(", %Y-%m-%d")))
     return rows
 

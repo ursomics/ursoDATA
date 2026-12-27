@@ -13,6 +13,13 @@ def _mtx(path: Path, M):
     sio.mmwrite(str(path), sp.coo_matrix(M), field="integer" if np.allclose(M.data[:1000] if sp.issparse(M) else 0, np.round(M.data[:1000] if sp.issparse(M) else 0)) else "real")
 
 
+def _r_bool(df):
+    """TRUE and FALSE, the way R reads them: from True and False it makes text, and obj$has_tcr would not select cells."""
+    for c in df.columns:
+        if df[c].dtype == bool: df[c] = np.where(df[c], "TRUE", "FALSE")
+    return df
+
+
 def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
     stage.mkdir(parents=True, exist_ok=True)
     counts = adata.layers["counts"] if "counts" in adata.layers else adata.X
@@ -32,8 +39,8 @@ def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
     for c in list(obs.columns):  # keep Seurat-friendly columns
         if obs[c].dtype.name == "category":
             obs[c] = obs[c].astype(str)
-    obs.to_csv(stage / "meta.csv")
-    var = adata.var.copy()
+    obs.pipe(_r_bool).to_csv(stage / "meta.csv")
+    var = _r_bool(adata.var.copy())
     var.to_csv(stage / "var_meta.csv")
     emb = []
     for key in list(adata.obsm.keys()):
@@ -43,6 +50,10 @@ def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
             emb.append(name)
         elif key.startswith("assay_"):
             pd.DataFrame(adata.obsm[key]).to_csv(stage / f"{key}.csv")
+    peaks = "atac" in adata.obsm
+    if peaks:                                  # Cell Ranger ARC: the peaks become the ATAC assay
+        sio.mmwrite(str(stage / "atac.mtx"), sp.coo_matrix(sp.csr_matrix(adata.obsm["atac"]).T), field="integer"); adata.uns["atac_peaks"].to_csv(stage / "atac_peaks.csv")
+        json.dump({str(k): str(v) for k, v in adata.uns.get("atac_fragments", {}).items()}, open(stage / "atac_fragments.json", "w"))
     extra = [k[len("assay_"):] for k in list(adata.obsm.keys()) if k.startswith("assay_")]
     src = adata.uns.get("source", {}) if isinstance(adata.uns.get("source", {}), dict) else {}
     coords = False
@@ -51,7 +62,7 @@ def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
         sid = adata.obs["sample_id"].astype(str).values if "sample_id" in adata.obs else np.array(["sample"] * adata.n_obs)
         pd.DataFrame({"cell": adata.obs_names, "x": xy[:, 0], "y": xy[:, 1], "sample": sid}).to_csv(stage / "coords.csv", index=False)
         coords = True
-    manifest = dict(opts, coords=coords, layers=layers, embeddings=emb, extra_assays=extra, n_cells=int(adata.n_obs), n_genes=int(adata.n_vars),
+    manifest = dict(opts, coords=coords, atac=peaks, layers=layers, embeddings=emb, extra_assays=extra, n_cells=int(adata.n_obs), n_genes=int(adata.n_vars),
                     source_type=str(src.get("type", "")))
     json.dump(manifest, open(stage / "manifest.json", "w"), indent=2)
     return stage

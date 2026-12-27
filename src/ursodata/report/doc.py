@@ -3,7 +3,7 @@ header and one at the end), numbered figures with bold "Figure N." legends, Meth
 - build_docx / build_pdf: the report of single figures (data summary, figures, methods).
 - build_panels_docx / build_panels_pptx / build_panels_pdf: the multi-panel figures (Figure 1, 2 …), one per page or slide."""
 from __future__ import annotations
-import textwrap, time
+import re, time
 
 FONT = "Arial"
 
@@ -159,10 +159,18 @@ def _methods(d, res, R):
     (res.report_dir() / "references.ris").write_text(R.methods.ris(refs))
 
 
-def build_docx(res, figure_ids, options=None, log=print):
+def _picture(d, png, width, max_h=7.6):
+    """A picture that stays on the same page as the legend under it."""
     from docx.shared import Inches
+    from PIL import Image
+    with Image.open(png) as im: w, h = im.size
+    d.add_picture(png, width=Inches(min(width, max_h * w / h))); d.paragraphs[-1].paragraph_format.keep_with_next = True
+
+
+def build_docx(res, figure_ids, options=None, log=print):
     R, o, figs = _ctx(res, figure_ids, options, composite=False)
-    d = _doc(_tpl(o, "docx")); _head(d, o)
+    d = _doc(_tpl(o, "docx"))
+    if o["title_slide"]: _head(d, o)
     if o["summary_slide"]:
         d.add_heading("Data summary", 1); _table(d, R._summary_rows(res), head=["Item", "Value"])
         if res.has_cells:
@@ -171,7 +179,7 @@ def build_docx(res, figure_ids, options=None, log=print):
             _table(d, [[_fmt(v) for v in r] for r in ps.values], head=list(ps.columns), size=8.5)
     if figs: d.add_heading("Figures", 1)
     for i, r in enumerate(figs, 1):
-        d.add_picture(r["files"]["png"], width=Inches(6.0))
+        _picture(d, r["files"]["png"], 6.0)
         _caption(d, f"Figure {i}", r["title"], r.get("caption", ""), o["captions"])
     if o["methods_slide"]: _methods(d, res, R)
     _footer(d, res, R)
@@ -181,16 +189,16 @@ def build_docx(res, figure_ids, options=None, log=print):
 
 def build_panels_docx(res, figure_ids, options=None, log=print):
     """One multi-panel figure per page: the figure at full text width, then 'Figure N. Title.' and its legend."""
-    from docx.shared import Inches
     from docx.enum.text import WD_BREAK
     R, o, figs = _ctx(res, figure_ids, options, composite=True)
-    if not figs: raise ValueError("No multi-panel figures picked. Make them in the Plot studio (Multi-panel figure).")
-    d = _doc(_tpl(o, "docx")); _head(d, dict(o, title=o.get("title") or f"{res.name}: figures"))
+    if not figs: raise ValueError("No multi-panel figures picked. Make them in the Plot studio (Panel figure).")
+    d = _doc(_tpl(o, "docx"))
+    if o["title_slide"]: _head(d, dict(o, title=o.get("title") or f"{res.name}: figures"))
     for k, r in enumerate(figs):
-        d.paragraphs[-1].add_run().add_break(WD_BREAK.PAGE)
-        d.add_picture(r["files"]["png"], width=Inches(6.3))
+        if d.paragraphs: d.paragraphs[-1].add_run().add_break(WD_BREAK.PAGE)
+        _picture(d, r["files"]["png"], 6.3)
         num, _, t = r["title"].partition(". ")
-        _caption(d, num or f"Figure {k + 1}", t or r["title"], r.get("caption", ""), True)
+        _caption(d, num or f"Figure {k + 1}", t or r["title"], r.get("caption", ""), o["captions"])
     if o["methods_slide"]: _methods(d, res, R)
     _footer(d, res, R)
     out = res.report_dir() / f"{o['file_name']}_figures.docx"; d.save(out); log(f"Saved {out}")
@@ -251,7 +259,7 @@ def build_panels_pptx(res, figure_ids, options=None, log=print):
     from pptx.dml.color import RGBColor
     from PIL import Image
     R, o, figs = _ctx(res, figure_ids, options, composite=True)
-    if not figs: raise ValueError("No multi-panel figures picked. Make them in the Plot studio (Multi-panel figure).")
+    if not figs: raise ValueError("No multi-panel figures picked. Make them in the Plot studio (Panel figure).")
     prs, W, H, lay, tpl = prs_from(_tpl(o, "pptx"))
 
     def text(s, txt, x, y, w, h, size, bold=False):
@@ -260,7 +268,10 @@ def build_panels_pptx(res, figure_ids, options=None, log=print):
         if not tpl: r.font.name = FONT; r.font.color.rgb = RGBColor(0, 0, 0)
         return tb
     sub = "\n".join(x for x in (o.get("subtitle"), o.get("author"), time.strftime("%B %d, %Y")) if x)
-    if o["title_slide"]:
+    if o["title_slide"] and not tpl:   # the built-in title layout is made for 4:3 slides and another font: use text boxes
+        s = prs.slides.add_slide(lay["blank"]); text(s, o["title"], 0.8, 2.5, W - 1.6, 1.2, 36, True)
+        for i, x in enumerate(x for x in (o.get("subtitle"), o.get("author"), time.strftime("%B %d, %Y")) if x): text(s, x, 0.8, 3.7 + i * 0.5, W - 1.6, 0.5, 20 if i == 0 else 16)
+    elif o["title_slide"]:
         s = prs.slides.add_slide(lay["title"]); slide_title(s, o.get("title") or f"{res.name}: figures", lambda: text(s, o.get("title") or f"{res.name}: figures", 0.8, H * 0.35, W - 1.6, 1.2, 34, True))
         phs = [p for p in s.placeholders if p.placeholder_format.idx == 1]
         if phs: phs[0].text = sub
@@ -275,16 +286,41 @@ def build_panels_pptx(res, figure_ids, options=None, log=print):
 
 
 # ------------------------------------------------------------------------------------------------ PDF
+def _wrap(txt, width, size, font, bold=False):
+    """Lines of txt that fill width inches, measured in the real font. A panel letter such as (B) stays with the word after it."""
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import text_to_path
+    fp = FontProperties(family=font, weight="bold" if bold else "normal", size=size); known = {}
+
+    def wide(s):
+        if s not in known: known[s] = text_to_path.get_text_width_height_descent(s, fp, False)[0] / 72
+        return known[s]
+    out, gap = [], wide("a a") - wide("aa")
+    for para in str(txt).split("\n"):
+        line, at = [], 0.0
+        for w in re.findall(r"(?:\(\w\)\s+)?\S+", para):
+            while wide(w) > width and len(w) > 1:          # one very long word, such as a web address
+                n = next((k for k in range(len(w) - 1, 1, -1) if wide(w[:k]) <= width), 1)
+                if line: out.append(" ".join(line)); line, at = [], 0.0
+                out.append(w[:n]); w = w[n:]
+            if line and at + gap + wide(w) > width: out.append(" ".join(line)); line, at = [], 0.0
+            at += wide(w) + (gap if line else 0); line.append(w)
+        out.append(" ".join(line))
+    return out
+
+
 class _Pdf:
     """A4 pages drawn with matplotlib: black Arial text, three-line tables, pictures, wrapped paragraphs."""
     W, H, L, Rm, T, B = 8.27, 11.69, 0.98, 0.98, 0.9, 0.9
 
-    def __init__(self, path, title, footer):
+    def __init__(self, path, title, footer, sink=None, px=None):
+        """sink: called with every finished page instead of writing a file (page preview); px: pictures at most this wide."""
         from matplotlib.backends.backend_pdf import PdfPages
         from matplotlib import font_manager as fm
         have = {x.name for x in fm.fontManager.ttflist}
         self.font = next((f for f in ("Arial", "Helvetica", "Liberation Sans") if f in have), "DejaVu Sans")
-        self.pdf = PdfPages(str(path), metadata={"Title": title, "Creator": "ursoDATA"}); self.fig = None; self.page = 0; self.footer = footer
+        self.sink, self.px = sink, px
+        self.pdf = None if sink else PdfPages(str(path), metadata={"Title": title, "Creator": "ursoDATA"}); self.fig = None; self.page = 0; self.footer = footer
         self.CW = self.W - self.L - self.Rm
 
     def new(self):
@@ -296,15 +332,14 @@ class _Pdf:
         f = self.fig
         f.text(self.L / self.W, 0.45 / self.H, self.footer, fontsize=7.5, family=self.font, color="black")
         f.text((self.W - self.Rm) / self.W, 0.45 / self.H, str(self.page), fontsize=7.5, family=self.font, ha="right", color="black")
-        self.pdf.savefig(f); self.fig = None
+        self.sink(f) if self.sink else self.pdf.savefig(f)
+        self.fig = None
 
     def need(self, h):
         if self.fig is None or self.y - h < self.B: self.new()
 
     def text(self, s, size=10.5, bold=False, gap=0.08, indent=0.0):
-        cpl = max(20, int(self.CW / (size * 0.0072)) - int(indent * 12))   # characters per line for Arial at this size
-        lines = []
-        for para in str(s).split("\n"): lines += textwrap.wrap(para, cpl) or [""]
+        lines = _wrap(s, self.CW - indent, size, self.font, bold)
         lh = size * 1.35 / 72
         for ln in lines:
             self.need(lh)
@@ -343,10 +378,19 @@ class _Pdf:
             row(r, False)
         line(self.y, 1.0); self.y -= 0.2
 
+    def keep(self, png, caption, max_h=None, before=0.0):
+        """Start a new page if the picture and its legend don't fit on this one together."""
+        from PIL import Image
+        with Image.open(png) as im: iw, ih = im.size
+        h = min(self.CW * ih / iw, max_h or 99, self.H - self.T - self.B - 1.6); cpl = self.CW / (9.5 * .0072)
+        lines = sum(int(len(x) / cpl) + 1 for x in caption if x); self.need(min(before + h + .12 + lines * 9.5 * 1.35 / 72 + .1, self.H - self.T - self.B - .01))
+
     def image(self, png, max_h=None):
         from PIL import Image
         import numpy as np
-        with Image.open(png) as im: im = im.convert("RGB"); iw, ih = im.size; arr = np.asarray(im)
+        with Image.open(png) as im:
+            if self.px: im.thumbnail((self.px, self.px * 2))
+            im = im.convert("RGB"); iw, ih = im.size; arr = np.asarray(im)
         w = self.CW; h = w * ih / iw; mh = max_h or (self.H - self.T - self.B - 1.6)
         if h > mh: h = mh; w = h * iw / ih
         self.need(h + 0.1)
@@ -355,7 +399,7 @@ class _Pdf:
 
     def close(self):
         if self.fig is not None: self.end()
-        self.pdf.close()
+        if self.pdf: self.pdf.close()
 
 
 def _pdf_head(P, o):
@@ -371,34 +415,103 @@ def _pdf_methods(P, res, R):
     for i, x in enumerate(refs, 1): P.text(f"{i}. {x}", 9, gap=0.05)
 
 
-def build_pdf(res, figure_ids, options=None, log=print):
-    R, o, figs = _ctx(res, figure_ids, options, composite=False)
-    out = res.report_dir() / f"{o['file_name']}.pdf"
-    P = _Pdf(out, o["title"], f"{res.name} · ursoDATA {R._version()} · {time.strftime('%Y-%m-%d')}"); _pdf_head(P, o)
+def _foot(res, R):
+    return f"{res.name} · ursoDATA {R._version()} · {time.strftime('%Y-%m-%d')}"
+
+
+def fill_pdf(P, res, R, o, figs):
+    if o["title_slide"]: _pdf_head(P, o)
     if o["summary_slide"]:
-        P.text("Data summary", 13, bold=True, gap=0.06); P.table(R._summary_rows(res), head=["Item", "Value"])
+        P.need(1.5); P.text("Data summary", 13, bold=True, gap=0.06); P.table(R._summary_rows(res), head=["Item", "Value"])
         if res.has_cells:
             ps = res.per_sample().reset_index(); P.text("Table 1. Per-sample summary.", 9.5, bold=True, gap=0.04)
             P.table([[_fmt(v) for v in r] for r in ps.values], head=list(ps.columns), size=8)
     for i, r in enumerate(figs, 1):
-        if i == 1: P.need(3.0); P.text("Figures", 13, bold=True, gap=0.08)
+        P.keep(r["files"]["png"], (r["title"], r.get("caption", "") if o["captions"] else ""), 6.2, .35 if i == 1 else 0)
+        if i == 1: P.text("Figures", 13, bold=True, gap=0.08)
         P.image(r["files"]["png"], max_h=6.2)
         P.caption(f"Figure {i}. {r['title'].rstrip('.')}.", r.get("caption", "") if o["captions"] else "")
     if o["methods_slide"]: _pdf_methods(P, res, R)
-    P.close(); log(f"Saved {out}")
+    if P.fig is None and not P.page: P.new()
+    P.close()
+
+
+def fill_panels_pdf(P, res, R, o, figs):
+    if o["title_slide"]: _pdf_head(P, dict(o, title=o.get("title") or f"{res.name}: figures"))
+    for r in figs:
+        P.new(); P.image(r["files"]["png"])
+        num, _, t = r["title"].partition(". ")
+        P.caption(f"{num}. {(t or r['title']).rstrip('.')}.", r.get("caption", "") if o["captions"] else "")
+    if o["methods_slide"]: P.new(); _pdf_methods(P, res, R)
+    P.close()
+
+
+def build_pdf(res, figure_ids, options=None, log=print):
+    R, o, figs = _ctx(res, figure_ids, options, composite=False)
+    out = res.report_dir() / f"{o['file_name']}.pdf"
+    fill_pdf(_Pdf(out, o["title"], _foot(res, R)), res, R, o, figs); log(f"Saved {out}")
     return out
 
 
 def build_panels_pdf(res, figure_ids, options=None, log=print):
     R, o, figs = _ctx(res, figure_ids, options, composite=True)
-    if not figs: raise ValueError("No multi-panel figures picked. Make them in the Plot studio (Multi-panel figure).")
+    if not figs: raise ValueError("No multi-panel figures picked. Make them in the Plot studio (Panel figure).")
     out = res.report_dir() / f"{o['file_name']}_figures.pdf"
-    P = _Pdf(out, o["title"], f"{res.name} · ursoDATA {R._version()} · {time.strftime('%Y-%m-%d')}")
-    _pdf_head(P, dict(o, title=o.get("title") or f"{res.name}: figures"))
+    fill_panels_pdf(_Pdf(out, o["title"], _foot(res, R)), res, R, o, figs); log(f"Saved {out}")
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ page preview
+def _png(fig, dpi):
+    import io
+    b = io.BytesIO(); fig.savefig(b, format="png", dpi=dpi, facecolor="white"); return b.getvalue()
+
+
+def _slide(font, W=13.333, H=7.5):
+    from matplotlib.figure import Figure
+    f = Figure(figsize=(W, H))
+
+    def text(txt, x, y, w, size, bold=False, color="black"):
+        s = "\n".join(_wrap(txt, w - .2, size, font, bold))
+        f.text((x + .1) / W, 1 - (y + .05) / H, s, fontsize=size, family=font, fontweight="bold" if bold else "normal", va="top", color=color, linespacing=1.2)
+    return f, text
+
+
+def _slide_table(f, font, rows, x, y, w, head=None, W=13.333, H=7.5):
+    rows = ([head] if head else []) + [list(map(str, r)) for r in rows]; lens = [max(len(r[j]) for r in rows) + 2 for j in range(len(rows[0]))]
+    fs = 13 if sum(lens) * 0.11 <= w else max(9, int(13 * w / (sum(lens) * 0.11))); ax = f.add_axes([x / W, 1 - (y + .36 * len(rows)) / H, w / W, .36 * len(rows) / H]); ax.set_axis_off()
+    t = ax.table(cellText=rows, loc="center", cellLoc="left", colWidths=[v / sum(lens) for v in lens], bbox=[0, 0, 1, 1]); t.auto_set_font_size(False); t.set_fontsize(fs)
+    for (i, _), c in t.get_celld().items():
+        c.set_edgecolor("white"); c.set_facecolor("#e6e6e6" if head and i == 0 else "#ffffff" if i % 2 else "#f5f5f5"); c.set_text_props(family=font, weight="bold" if head and i == 0 else "normal"); c.PAD = .03
+
+
+def preview_pages(res, figure_ids, options=None, kind="docx", panels=False, dpi=110):
+    """The pages of the report as pictures. Word and PDF share one layout (Word can break pages a little differently);
+    slides are drawn like the ones without a template."""
+    from PIL import Image
+    import numpy as np
+    R, o, figs = _ctx(res, figure_ids, options, composite=panels); out = []
+    if kind != "pptx":
+        P = _Pdf(None, o["title"], _foot(res, R), sink=lambda f: out.append(_png(f, dpi)), px=int(6.3 * dpi * 1.5))
+        (fill_panels_pdf if panels else fill_pdf)(P, res, R, o, figs); return out
+    P = _Pdf(None, "", "", sink=lambda f: None); font = P.font; W, H = 13.333, 7.5; dpi = dpi * .8
+    if o["title_slide"]:
+        f, text = _slide(font); text(o["title"], .8, 2.5, W - 1.6, 36, True); text(o["subtitle"], .8, 3.7, W - 1.6, 20)
+        text("\n".join(x for x in (o.get("author") or "", time.strftime("%B %d, %Y")) if x), .8, 4.5, W - 1.6, 16, color="#555555"); out.append(_png(f, dpi))
+    if o["summary_slide"] and not panels:
+        f, text = _slide(font); text("Data summary", .6, .35, W - 1.2, 28, True); _slide_table(f, font, R._summary_rows(res), .6, 1.3, W * .345)
+        if res.has_cells:
+            ps = res.per_sample().reset_index(); _slide_table(f, font, [[_fmt(v) for v in r] for r in ps.values[:14]], W * .42, 1.3, W * .535, head=list(ps.columns))
+        out.append(_png(f, dpi))
     for r in figs:
-        P.new(); P.image(r["files"]["png"])
-        num, _, t = r["title"].partition(". ")
-        P.caption(f"{num}. {(t or r['title']).rstrip('.')}.", r.get("caption", ""))
-    if o["methods_slide"]: P.new(); _pdf_methods(P, res, R)
-    P.close(); log(f"Saved {out}")
+        f, text = _slide(font); text(r["title"], .6 if not panels else .5, .3, W - 1.2, 26 if not panels else 22, True); leg = r.get("caption", "") if o["captions"] else ""; top = 1.0 if panels else 1.25
+        cap = min(1.6, .35 + .22 * (len(leg) // 150 + 1)) if leg else 0; bw, bh = W - 1, H - top - cap - .3
+        with Image.open(r["files"]["png"]) as im:
+            im.thumbnail((int(bw * dpi * 1.5),) * 2); im = im.convert("RGB"); k = min(bw / im.width, bh / im.height); w, h = im.width * k, im.height * k; arr = np.asarray(im)
+        ax = f.add_axes([(W - w) / 2 / W, 1 - (top + (bh - h) / 2 + h) / H, w / W, h / H]); ax.imshow(arr, aspect="auto", interpolation="lanczos"); ax.set_axis_off()
+        if leg: text(leg, .6, H - .2 - cap, W - 1.2, 12 if panels else 14, color="#333333")
+        out.append(_png(f, dpi))
+    if o["methods_slide"] and not panels:
+        para, refs = R.methods.methods(res, R._version()); f, text = _slide(font); text("Methods", .6, .35, W - 1.2, 28, True); text(para, .8, 1.3, W - 1.6, 15)
+        text("References\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(refs, 1)), .8, 4.0, W - 1.6, 11, color="#333333"); out.append(_png(f, dpi))
     return out

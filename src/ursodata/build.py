@@ -1,13 +1,27 @@
 """Orchestration: Job -> per-sample quantification -> AnnData -> annotation -> .h5ad + .rds"""
 from __future__ import annotations
-import json, re, shutil
+import json, os, re, shutil
 from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
 from .config import Job
 from . import annotate as A, metadata as M, references as R
 from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
+from .io import arc
+from .io.vdj import attach_vdj, clone_table, fill_missing, read_alone
 from .io.bulk import read_bulk as _rb
 from .tools import detect_tools, r_has_seurat
+
+
+VDJ_STEP = "Assembling BCR and TCR"
+
+
+def _versions(job, out, log) -> dict:
+    """The versions of the packages and tools of this run, for the methods text."""
+    try:
+        from .report.session import run_versions
+        log("Writing down the versions of the packages and tools"); return run_versions(job.to_dict(), out)
+    except Exception as e:
+        log(f"  The versions could not be read: {e}"); return {}
 
 
 def _log_default(m): print(m, flush=True)
@@ -18,12 +32,12 @@ def layer_names(a):
     return [k for k in a.layers.keys() if k is not None]
 
 
-def _read_one(kind: str, path: str, job: Job, row: dict):
+def _read_one(kind: str, path: str, job: Job, row: dict, log=print):
     kind = kind.lower()
     if kind == "parse" or (kind == "cellranger" and is_parse(path)):
         return read_parse(path, job.matrix)
     if kind in ("cellranger", "spaceranger_matrix"):
-        return read_cellranger(path, job.matrix)
+        return read_cellranger(path, job.matrix, log)
     if kind == "spaceranger":
         hb = row.get("hd_bin_um") or job.hd_bin
         return read_spatial(path, int(hb) if str(hb).strip() not in ("", "0", "nan", "None") else None, row.get("sample_id"))
@@ -92,6 +106,11 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     if sheet.empty or "sample_id" not in sheet:
         raise ValueError("No samples. Add rows with a sample_id column in the metadata sheet.")
     sheet.to_csv(out / "sample_metadata.csv", index=False)
+    alone = [M.vdj_only(r) for r in job.samples] if job.assay == "singlecell" else []
+    if any(alone):      # BCR / TCR without gene expression: no genes, so no Seurat object
+        if not all(alone):
+            raise ValueError(f"{', '.join(str(r['sample_id']) for r, x in zip(job.samples, alone) if x)}: BCR or TCR without gene expression can't be in the same run as samples with it. Run them on their own.")
+        job.formats = ["h5ad"]; job.save(out / "job.json"); return _build_vdj_only(job, sheet, out, log)
     job.save(out / "job.json")
     # --- custom reference upload
     if job.fasta and job.gtf and job.reference not in [r["name"] for r in R.list_refs() if r["ready"]]:
@@ -106,14 +125,27 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
         if not gtf or not Path(gtf).exists():
             gtf = None
             if job.annotate_genes:
-                warnings.append(f"Reference '{job.reference}' not installed locally: gene annotation (symbols/biotype/MT flags) skipped.")
+                warnings.append(f"The {job.reference} genome is not downloaded, so gene types and chromosomes were left out. The gene names come from your files.")
+    from .pipelines import vdj as V
+    vdj_fq = V.wanted(job) if job.assay == "singlecell" else []      # BCR / TCR libraries that are still reads
+    if not job.dry_run: V.need(job, vdj_fq, log)      # say so now, not after an hour of counting
     # progress markers ("▶ Step i/N: ...") are read by the desktop / web progress bars
-    _steps = (["Quantifying FASTQ"] if job.source == "fastq" else []) + ["Reading samples", "Annotating"] \
+    _steps = (["Quantifying FASTQ"] if job.source == "fastq" else []) + ["Reading samples"] \
+        + ([VDJ_STEP] if vdj_fq else []) + ["Annotating"] \
         + (["Writing .h5ad"] if "h5ad" in job.formats else []) + (["Writing .rds (Seurat)"] if "rds" in job.formats else [])
     _n = len(_steps)
 
     def step(name):
         log(f"▶ Step {_steps.index(name) + 1}/{_n}: {name}")
+    if job.dry_run and job.source != "fastq":      # results of another program: no commands to show, so say what would be read and written
+        for r in job.samples:
+            p = str(r.get("path") or "").strip(); log(f"Would read {r['sample_id']} ({job.source}): {p or 'no path'}")
+            if p and not Path(p).expanduser().exists(): warnings.append(f"{r['sample_id']}: {p} was not found.")
+        fname = re.sub(r"\.(rds|h5ad)$", "", re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip() or job.name), flags=re.I)
+        for r, chain, value in vdj_fq: V.run_trust4(job, r["sample_id"], chain, value, log=log)
+        for x in job.formats: log(f"Would write {out / f'{fname}.{x}'}")
+        log("Dry run finished - nothing was written.")
+        return {"dry_run": True, "warnings": warnings}
     # --- quantify (if FASTQ) or locate processed input
     adatas, spatial_samples = {}, []
     if job.assay == "bulk":
@@ -132,6 +164,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             if not job.dry_run: step("Quantifying FASTQ")
             qout = run_singlecell(job, log)
             if job.dry_run:
+                for r, chain, value in vdj_fq: V.run_trust4(job, r["sample_id"], chain, value, log=log)
                 log("Dry run finished - commands above were not executed.")
                 return {"dry_run": True, "warnings": warnings}
             todo = {sid: (k, str(p)) for sid, (k, p) in qout.items()}
@@ -144,7 +177,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             sid = r["sample_id"]
             kind, path = todo[sid]
             log(f"Reading {sid} ({kind}) [{i + 1}/{len(job.samples)}]: {path}")
-            a = _read_one(kind, path, job, r)
+            a = _read_one(kind, path, job, r, log)
             if a.uns.get("source", {}).get("type") in ("visium", "visium_hd"):
                 spatial_samples.append(dict(sample_id=sid, outs=str(Path(a.uns["source"]["spatial_dir"]).parent if a.uns["source"].get("hd_bin") == 0 else Path(path)),
                                             hd_bin=int(a.uns["source"].get("hd_bin", 0))))
@@ -155,11 +188,17 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             M.add_to_adata(a, sheet, sid)
             for chain in ("bcr", "tcr"):
                 vp = str(r.get(f"vdj_{chain}") or "").strip()
-                if vp and vp.lower() != "nan":
-                    from .io.vdj import attach_vdj
-                    attach_vdj(a, vp, chain, log=log)
+                if vp and vp.lower() != "nan" and not any(x is r and c == chain for x, c, _ in vdj_fq):
+                    attach_vdj(a, vp, chain, log=log, sample=sid)
             adatas[sid] = a
-    adata = _combine(adatas)
+    if vdj_fq:
+        step(VDJ_STEP)
+        for i, (r, chain, value) in enumerate(vdj_fq):
+            sid = r["sample_id"]; log(f"Assembling the {chain.upper()} of {sid} [{i + 1}/{len(vdj_fq)}]")
+            attach_vdj(adatas[sid], V.run_trust4(job, sid, chain, value, adatas[sid].obs_names, log), chain, log=log, sample=sid)
+    merged = arc.combine(adatas, warnings, log); kept = arc.take(adatas)
+    adata = _combine(adatas); arc.put(adata, kept)
+    fill_missing(adata)
     # --- annotation
     step("Annotating")
     if job.annotate_genes and gtf:
@@ -215,8 +254,53 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             result["rds"] = str(p)
     (out / "run_summary.json").write_text(json.dumps({
         "name": job.name, "n_cells": int(adata.n_obs), "n_genes": int(adata.n_vars), "samples": list(adatas),
-        "layers": layer_names(adata), "outputs": {k: v for k, v in result.items() if k in ("h5ad", "rds")},
-        "warnings": warnings}, indent=2))
+        "layers": layer_names(adata), "outputs": {k: v for k, v in result.items() if k in ("h5ad", "rds")}, **({"n_peaks": int(adata.obsm["atac"].shape[1]), "peaks_merged": merged} if "atac" in adata.obsm else {}),
+        "chemistry": {str(r["sample_id"]): r["chemistry"] for r in job.samples if r.get("chemistry")}, "versions": _versions(job, out, log), "warnings": warnings}, indent=2))
+    return result
+
+
+def _file_name(job: Job) -> str:
+    """Base name of the output files."""
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip() or job.name)
+    return re.sub(r"\.(rds|h5ad)$", "", name, flags=re.I)
+
+
+def _build_vdj_only(job: Job, sheet, out: Path, log) -> dict:
+    """BCR / TCR libraries without gene expression: a table of the cells, a table of the clones, and an AnnData file
+    with the cells and no genes, which the figures and the report read."""
+    from .pipelines import vdj as V
+    warnings = []; todo = V.wanted(job); fname = _file_name(job); names = {"h5ad": out / f"{fname}.h5ad", "clones": out / f"{fname}_clones.csv", "cells": out / f"{fname}_cells.csv"}
+    steps = ([VDJ_STEP] if todo else []) + ["Reading samples", "Writing .h5ad"]; step = lambda n: log(f"▶ Step {steps.index(n) + 1}/{len(steps)}: {n}")
+    given = lambda r: {c: str(r[f"vdj_{c}"]).strip() for c in ("bcr", "tcr") if str(r.get(f"vdj_{c}") or "").strip().lower() not in ("", "nan")}
+    if job.dry_run:
+        for r in job.samples:
+            for c, p in given(r).items():
+                if not any(x is r and y == c for x, y, _ in todo): log(f"Would read the {c.upper()} of {r['sample_id']}: {p}")
+        for r, c, p in todo: V.run_trust4(job, r["sample_id"], c, p, log=log, alone=True)
+        for p in names.values(): log(f"Would write {p}")
+        log("Dry run finished - nothing was written."); return {"dry_run": True, "warnings": warnings}
+    V.need(job, todo, log); made = {}
+    if todo:
+        step(VDJ_STEP)
+        for i, (r, c, p) in enumerate(todo):
+            sid = r["sample_id"]; log(f"Assembling the {c.upper()} of {sid} [{i + 1}/{len(todo)}]")
+            if job.fastqc and shutil.which("fastqc"):
+                from .pipelines.fastq import run_fastqc
+                run_fastqc(sum(V.fastqs(p).values(), []), out / "qc" / str(sid), job.threads, log=log, multiqc=False)
+            made[(sid, c)] = V.run_trust4(job, sid, c, p, log=log, alone=True)
+    step("Reading samples"); adatas = {}
+    for i, r in enumerate(job.samples):
+        sid = r["sample_id"]; log(f"Reading {sid} [{i + 1}/{len(job.samples)}]")
+        a = read_alone({c: made.get((sid, c), p) for c, p in given(r).items()}, log=log, sample=sid); M.add_to_adata(a, sheet, sid); adatas[sid] = a
+    adata = _combine(adatas); fill_missing(adata); adata.uns["source"] = {"type": "vdj"}
+    if job.cell_metadata: M.merge_cell_metadata(adata, job.cell_metadata)
+    step("Writing .h5ad")
+    from .export import write_h5ad
+    write_h5ad(adata, names["h5ad"]); clone_table(adata.obs).to_csv(names["clones"], index=False); adata.obs.to_csv(names["cells"], index_label="cell")
+    for p in names.values(): log(f"Wrote {p}")
+    result = {"adata": adata, "warnings": warnings, "qc": str(out / "qc"), **{k: str(p) for k, p in names.items()}}
+    (out / "run_summary.json").write_text(json.dumps({"name": job.name, "n_cells": int(adata.n_obs), "n_genes": 0, "vdj_only": True, "samples": list(adatas), "layers": [],
+                                                      "outputs": {k: str(p) for k, p in names.items()}, "versions": _versions(job, out, log), "warnings": warnings}, indent=2))
     return result
 
 

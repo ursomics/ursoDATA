@@ -31,6 +31,31 @@ def test_figures_and_reports(tmp_path):
     assert "STARsolo" in text and any("bts635" in x for x in refs) and "SC3Pv3" in text
 
 
+def test_full_methods(tmp_path):
+    """The manuscript text says what the run did, with the versions written down at its end, and cites only that."""
+    from ursodata.report import Results, methods as M, session as S
+    p = _run(tmp_path); q = json.loads((p / "run_summary.json").read_text()); q.update(versions={"STAR": "9.9.9z", "ursoDATA": "0.0.7"}, layers=["spliced", "unspliced"]); (p / "run_summary.json").write_text(json.dumps(q))
+    i = S.collect(Results(p)); m = i["project"]["methods"]; t = M.plain(m)
+    assert "STAR (version 9.9.9z)" in t and "ursoDATA (version 0.0.7)" in t and "GRCh38" in t and "Spliced and unspliced counts" in t and "3\u2032 v3" in t and "Seurat" not in t and "FastQC" not in dict(m["sections"]).get("Read quality control", "")
+    assert not any("Salmon" in x or "Seurat" in x for x in m["refs"]) and any("finished" in x for x in m["notes"]) and next(x for x in i["tools"] if x["name"] == "STAR")["version"] == "9.9.9z"
+    import re
+    n = [int(x) for g in re.findall(r"\[([\d, ]+)\]", " ".join(x for _, x in m["sections"])) for x in g.split(",")]; assert set(n) == set(range(1, len(m["refs"]) + 1)) and [x for k, x in enumerate(n) if x not in n[:k]] == sorted(set(n))
+    for f in ("docx", "pdf"): assert (p / "report" / f"t_methods_packages.{f}").samefile(S.build(Results(p), f, log=lambda *a: None))
+    import docx
+    S.build(Results(p), "docx", log=lambda *a: None, parts=["methods", "tools"]); t = "\n".join(x.text for x in docx.Document(p / "report" / "t_methods_packages.docx").paragraphs)
+    assert "STARsolo, the single-cell" in t and "Command-line" in t and "References" not in t and "This computer" not in t
+    with pytest.raises(ValueError): S.build(Results(p), "pdf", parts=["nope"])
+    j = json.loads((p / "job.json").read_text())
+    for a, b, want in (("bulk", "salmon", "GC bias"), ("bulk", "hisat2", "featureCounts"), ("bulk", "star", "GeneCounts"), ("bulk", "kallisto", "TPM"), ("singlecell", "kallisto", "bustools"), ("singlecell", "alevin", "simpleaf")):
+        (p / "job.json").write_text(json.dumps(dict(j, assay=a, backend=b))); assert want in M.plain(M.full(Results(p)))
+
+
+def test_cellranger_summary(tmp_path):
+    from ursodata.report.methods import pipeline_facts
+    (tmp_path / "outs").mkdir(); (tmp_path / "outs" / "web_summary.html").write_text('x [["Chemistry","Single Cell 3\' v3"],["Include introns","True"],["Transcriptome","GRCh38-2020-A"],["Pipeline Version","cellranger-7.0.1"]] y')
+    assert pipeline_facts(tmp_path) == dict(version="7.0.1", reference="GRCh38-2020-A", introns="True") and pipeline_facts(tmp_path / "nope") == {}
+
+
 def test_parse_reader(tmp_path):
     import scipy.io as sio
     from ursodata.io.parse import read_parse, scan_parse

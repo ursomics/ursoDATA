@@ -77,10 +77,14 @@ def attach_extra_assays(main: ad.AnnData, others: dict) -> ad.AnnData:
     return main
 
 
-def read_cellranger(path, which: str = "filtered") -> ad.AnnData:
+def read_cellranger(path, which: str = "filtered", log=print) -> ad.AnnData:
     m = find_cellranger_matrix(path, which)
     a = _read_h5(m) if m.is_file() else read_table_dir(m)
     main, others = split_feature_types(a)
-    attach_extra_assays(main, others)
+    if not main.n_vars and "Peaks" in others: raise ValueError(f"{m} holds ATAC peaks and no genes. ursoDATA reads ATAC together with RNA (Cell Ranger ARC).")
+    peaks = others.pop("Peaks", None); attach_extra_assays(main, others)
+    if peaks is not None:                      # RNA and ATAC from the same nuclei (Cell Ranger ARC)
+        from .arc import add_atac
+        add_atac(main, peaks, m, log)
     main.uns["source"] = {"type": "cellranger", "path": str(m), "matrix": which}
     return main

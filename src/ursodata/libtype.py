@@ -47,7 +47,9 @@ def detect(fastq_dir, prefix=None, n=4000) -> dict:
     from .pipelines.fastq import find_fastqs
     from .chemistry import cloud_only
     fq = find_fastqs(fastq_dir, prefix)
-    name_guess = from_name(f"{Path(fastq_dir).name}/{prefix or ''}")
+    # the file name first, then the folder; "p1_GEX" in a folder called "VDJ data" is gene expression
+    own = str(prefix or ""); gex = re.search(r"(^|[_\-. ])(5'?)?gex([_\-. ]|$)", own.lower())
+    name_guess = None if gex else from_name(own) or from_name(Path(fastq_dir).name)
     r2 = (fq.get("R2") or [None])[0]
     if r2 is None or cloud_only(r2):
         return dict(lib=name_guess or "GEX", frac={}, by="name")

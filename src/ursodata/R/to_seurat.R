@@ -79,6 +79,14 @@ if (length(mf$spatial) > 0 && !is.null(mf$spatial$samples) && nrow(as.data.frame
       obj[[gsub("[^A-Za-z0-9]", "", ea)]] <- CreateAssay5Object(counts = m)
     }
   }
+  # ATAC peaks of the same nuclei (Cell Ranger ARC): one assay, peaks named chr1-100-200 like in Signac
+  if (isTRUE(mf$atac)) {
+    pk <- read.csv(file.path(stage, "atac_peaks.csv"), row.names = 1, check.names = FALSE, stringsAsFactors = FALSE)
+    m <- rd("atac.mtx"); rownames(m) <- gsub("_", "-", rownames(pk)); colnames(m) <- barcodes; rownames(pk) <- rownames(m)
+    obj[["ATAC"]] <- CreateAssay5Object(counts = m)
+    obj[["ATAC"]] <- AddMetaData(obj[["ATAC"]], pk[Features(obj[["ATAC"]]), , drop = FALSE])
+    Misc(obj, slot = "atac_fragments") <- unlist(fromJSON(file.path(stage, "atac_fragments.json")))
+  }
 }
 DefaultAssay(obj) <- assay_name
 

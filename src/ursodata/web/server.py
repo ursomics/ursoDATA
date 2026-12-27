@@ -99,7 +99,9 @@ def create_app(token: str | None = None) -> Flask:
         try:
             df = M.scan_folder(d["kind"], d["folder"])
             rows = df.to_dict("records")
-            vdj = M.find_vdj(d["folder"], rows) if d["kind"] == "singlecell_processed" else []
+            vdj = []
+            if d["kind"] == "singlecell_fastq": rows, vdj = M.split_vdj_fastq(rows)      # BCR / TCR reads are not samples of their own
+            if d["kind"].startswith("singlecell"): vdj += M.find_vdj(d["folder"], rows)
         except Exception as e:
             return jsonify(error=str(e)), 400
         types = [M.input_type(d["kind"], r) for r in rows]

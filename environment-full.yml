@@ -25,6 +25,7 @@ dependencies:
   - kallisto
   - kb-python
   - simpleaf
+  - trust4
   - alevin-fry
   - fastqc
   - multiqc

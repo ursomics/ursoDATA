@@ -586,18 +586,19 @@ let dataFolders=[],scanned=[],srcOf=new Map(),vdjFound=[],typeOf=new Map();
 const ftCls=t=>t==='FASTQ'?'fq':/^H5/.test(t)?'h5':t==='MTX'?'mtx':/Visium|Xenium|CosMx/.test(t)?'sp':'';
 const vbase=n=>String(n).replace(/[_\-. ]*(5'?)?(GEX|VDJ|BCR|TCR|IG|TR)([_\-. ]*(B|T|BCR|TCR))?(?=$|[_\-. ])/gi,'').replace(/[_\-. ]+$/,'').toLowerCase();
 const bname=p=>String(p).replace(/\/+$/,'').split('/').pop();
+const gexKey=r=>r.path||(r.fastq_dir?String(r.fastq_dir).replace(/\/+$/,'')+'/'+(r.fastq_prefix||r.sample_id||''):'');  // same as metadata.gex_key
 function vdjApply(){const vp=new Set(vdjFound.map(v=>v.path));
   rows.forEach(r=>['vdj_bcr','vdj_tcr'].forEach(c=>{if(c in r&&vp.has(r[c]))r[c]=''}));
-  vdjFound.filter(v=>v.on&&v.target).forEach(v=>{const r=rows.find(x=>x.path===v.target);if(r)r['vdj_'+v.chain.toLowerCase()]=v.path});
+  vdjFound.filter(v=>v.on&&v.target).forEach(v=>{const r=rows.find(x=>gexKey(x)===v.target);if(r)r['vdj_'+v.chain.toLowerCase()]=v.path});
   renderSheet();validate()}
-function vdjMatch(v){if(v.target&&scanned.some(r=>r.path===v.target))return v.target;const b=vbase(v.name);const m=scanned.find(r=>r.path&&vbase(bname(r.path))===b);return m?m.path:''}
+function vdjMatch(v){if(v.target&&scanned.some(r=>gexKey(r)===v.target))return v.target;const b=vbase(v.name),c=b.replace(/[_\-. ][tb]$/,'');const f=w=>scanned.find(r=>gexKey(r)&&w&&vbase(bname(gexKey(r)))===w);const m=f(b)||f(c);return m?gexKey(m):''}
 function renderVdj(){const el=$('#inVdj');if(!el)return;if(!vdjFound.length){el.innerHTML='';return}
-  const on=vdjFound.filter(v=>v.on).length,samp=scanned.filter(r=>r.path);
-  el.innerHTML=`<h3>VDJ folders (BCR / TCR) <span class="hint">· ${vdjFound.length} found, ${on} attached</span></h3>
-   <p class="hint" style="margin:2px 0 6px">These are immune-receptor results, not samples, so they're kept out of the list above. Tick one to add its clonotypes (bcr_* / tcr_* columns) to the cells of the sample it belongs to.</p>
+  const on=vdjFound.filter(v=>v.on).length,samp=scanned.filter(gexKey);
+  el.innerHTML=`<h3>BCR and TCR <span class="hint">· ${vdjFound.length} found, ${on} attached</span></h3>
+   <p class="hint" style="margin:2px 0 6px">Immune-receptor libraries, not samples, so they're kept out of the list above. Tick one to add its clones (bcr_* / tcr_* columns) to the cells of the sample it belongs to. FASTQ files are assembled with TRUST4.</p>
    <div class="row" style="margin-bottom:6px"><button class="btn sm" id="vdjAll">Select all</button><button class="btn sm" id="vdjNone">Unselect all</button></div>
    <div class="inlist">${vdjFound.map((v,i)=>`<label class="${v.on?'':'off'}"><input type="checkbox" data-vdj="${i}" ${v.on?'checked':''}><span class="chip ${v.chain==='BCR'?'bcr':'tcr'}">${v.chain}</span><span class="t"><b>${esc(v.name)}</b></span>
-     <span class="to">→ <select data-vdjt="${i}"><option value="">(choose sample)</option>${samp.map(r=>`<option value="${esc(r.path)}" ${r.path===v.target?'selected':''}>${esc(r.sample_id)}</option>`).join('')}</select></span></label>`).join('')}</div>`;
+     <span class="to">→ <select data-vdjt="${i}"><option value="">(choose sample)</option>${samp.map(r=>`<option value="${esc(gexKey(r))}" ${gexKey(r)===v.target?'selected':''}>${esc(r.sample_id)}</option>`).join('')}</select></span></label>`).join('')}</div>`;
   $$('[data-vdj]').forEach(c=>c.onchange=()=>{const v=vdjFound[+c.dataset.vdj];v.on=c.checked;if(v.on&&!v.target)$('#inNote').textContent=`Pick which sample ${v.name} belongs to.`;vdjApply()});
   $$('[data-vdjt]').forEach(sel=>{sel.onclick=e=>e.stopPropagation();sel.onchange=()=>{const v=vdjFound[+sel.dataset.vdjt];v.target=sel.value;if(v.target)v.on=true;vdjApply()}});
   $('#vdjAll').onclick=()=>{vdjFound.forEach(v=>v.on=!!v.target);vdjApply()};$('#vdjNone').onclick=()=>{vdjFound.forEach(v=>v.on=false);vdjApply()}}
@@ -611,13 +612,13 @@ async function scanInto(p,add){
     if(ids.has(row.sample_id)){let k=2;while(ids.has(`${row.sample_id}_${k}`))k++;row.sample_id=`${row.sample_id}_${k}`;if(row.fastq_prefix===undefined||row.fastq_prefix==='')row.fastq_prefix=x.sample_id;ren++}
     ids.add(row.sample_id);have.add(skey(row));srcOf.set(skey(row),p);if(r.types&&r.types[xi])typeOf.set(skey(row),r.types[xi]);fresh.push(row)}
   scanned=scanned.concat(fresh);rows=rows.concat(fresh);dataFolders.push(p);
-  const vp=new Set(vdjFound.map(v=>v.path));(r.vdj||[]).forEach(v=>{if(!vp.has(v.path))vdjFound.push({name:v.name,path:v.path,chain:v.chain,target:v.match_path||'',on:false,src:p})});
-  vdjFound.forEach(v=>v.target=vdjMatch(v));renderSheet();validate();stepState();
+  const vp=new Set(vdjFound.map(v=>v.path));(r.vdj||[]).forEach(v=>{if(!vp.has(v.path))vdjFound.push({name:v.name,path:v.path,chain:v.chain,target:v.match_path||'',on:!!v.fastq&&!!v.match_path,src:p})});
+  vdjFound.forEach(v=>v.target=vdjMatch(v));vdjApply();stepState();
   const note=[ren?`${ren} sample name${ren>1?'s were':' was'} already used, so _2, _3… was added (rename them on step 3)`:'',dup?`${dup} already listed`:''].filter(Boolean).join('; ');
   if(note)$('#inNote').textContent='Note: '+note+'.'}
 function removeFolder(p){const gone=new Set(scanned.filter(r=>srcOf.get(skey(r))===p).map(skey));snap();vdjFound=vdjFound.filter(v=>v.src!==p);
   scanned=scanned.filter(r=>!gone.has(skey(r)));rows=rows.filter(r=>!gone.has(skey(r)));dataFolders=dataFolders.filter(x=>x!==p);gone.forEach(k=>{srcOf.delete(k);typeOf.delete(k)});
-  vdjFound.forEach(v=>{if(!scanned.some(r=>r.path===v.target)){v.target=vdjMatch({name:v.name});if(!v.target)v.on=false}});
+  vdjFound.forEach(v=>{if(!scanned.some(r=>gexKey(r)===v.target)){v.target=vdjMatch({name:v.name});if(!v.target)v.on=false}});
   $('#inNote').textContent='';vdjApply();stepState()}
 const shortPath=f=>{const p=f.split('/').filter(Boolean);return p.length<=3?f:'…/'+p.slice(-2).join('/')};
 function inputSummary(){const sum=$('#inSum'),list=$('#inList'),fl=$('#inFolders');if(!sum)return;

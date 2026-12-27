@@ -65,13 +65,17 @@ def annotate_genes(adata: ad.AnnData, gtf=None, species: str | None = None) -> a
             if hit2.mean() > hit.mean():
                 info = by_name.reindex(ids2.values)
                 adata.var["gene_name"] = ids2.values
-                adata.var["gene_ids"] = info["gene_id"].fillna(ids2).values
+                adata.var["gene_ids"] = [g_ if isinstance(g_, str) else i for g_, i in zip(info["gene_id"].values, ids2.values)]
                 adata.var["gene_biotype"] = info["gene_biotype"].fillna("").values
                 adata.var["chrom"] = info["chrom"].fillna("").values
                 return _flags(adata, species)
         info = g.reindex(ids.values)
+        # genes that are not in this GTF (retired or renamed IDs) keep the name from the files, or their ID
+        own = adata.var["gene_name"] if "gene_name" in adata.var else pd.Series(adata.var_names, index=adata.var_names)
+        own = [str(o) if isinstance(o, str) and o else str(i) for o, i in zip(own.values, ids.values)]
+        name = info["gene_name"].values
         adata.var["gene_ids"] = ids.values if "gene_ids" not in adata.var else adata.var["gene_ids"].values
-        adata.var["gene_name"] = info["gene_name"].fillna(pd.Series(ids.values)).values
+        adata.var["gene_name"] = [n if isinstance(n, str) and n else o for n, o in zip(name, own)]
         adata.var["gene_biotype"] = info["gene_biotype"].fillna("").values
         adata.var["chrom"] = info["chrom"].fillna("").values
         # use symbols as var_names when current names look like IDs
@@ -125,10 +129,10 @@ def set_feature_names(adata: ad.AnnData, which: str = "symbol", gtf=None, log=pr
 
 
 def _flags(adata, species=None):
-    nm = adata.var["gene_name"].astype(str)
-    chrom = adata.var["chrom"].astype(str) if "chrom" in adata.var else pd.Series("", index=adata.var_names)
+    nm = adata.var["gene_name"].fillna("").astype(str)
+    chrom = adata.var["chrom"].fillna("").astype(str) if "chrom" in adata.var else pd.Series("", index=adata.var_names)
     if "genome" in adata.var:  # combined (multi-species) reference: strip the '<genome>_' prefix before matching
-        px = adata.var["genome"].astype(str).values
+        px = adata.var["genome"].fillna("").astype(str).values
         nm = pd.Series([n[len(g) + 1:] if g and n.startswith(g + "_") else n for n, g in zip(nm, px)], index=nm.index)
         chrom = pd.Series([c[len(g) + 1:] if g and c.startswith(g + "_") else c for c, g in zip(chrom, px)], index=chrom.index)
     mt = nm.str.match(r"^(MT-|mt-|Mt-)", case=True) | chrom.isin(["MT", "chrM", "M", "Mt"])

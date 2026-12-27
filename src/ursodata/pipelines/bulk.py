@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from ..config import Job
 from ..tools import run, star_read_cmd, star_check_reads
-from .fastq import run_fastqc
+from .fastq import run_fastqc, run_multiqc
 from .. import references as R
 
 _STRAND_FC = {"unstranded": 0, "forward": 1, "reverse": 2}
@@ -24,7 +24,7 @@ def run_bulk(job: Job, log=print) -> dict:
         allfq = []
         for s in job.samples:
             r1, r2 = _reads(s); allfq += r1 + r2
-        run_fastqc(allfq, Path(job.outdir) / "qc", job.threads, log=log, dry_run=job.dry_run)
+        run_fastqc(allfq, Path(job.outdir) / "qc", job.threads, log=log, dry_run=job.dry_run, multiqc=False)
     if kind == "star":
         idx = R.build_index(job.reference, "star", job.threads, log=log, dry_run=job.dry_run)
         for s in job.samples:
@@ -68,4 +68,5 @@ def run_bulk(job: Job, log=print) -> dict:
             files[sid] = od / "abundance.tsv"
     else:
         raise ValueError(f"Unknown bulk backend '{kind}' (use star, hisat2, salmon, kallisto)")
+    if job.fastqc: run_multiqc(Path(job.outdir) / "qc", root, log=log, dry_run=job.dry_run)
     return {"kind": kind, "files": files, "gtf": ref["gtf"]}

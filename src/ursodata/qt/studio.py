@@ -1,554 +1,669 @@
-"""Plot studio and Report & export pages of the desktop app (mixed into Main)."""
+"""Plot studio of the desktop app: single figures, and panel figures put together from saved ones (mixed into Main)."""
 from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSettings, QSize, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox,
-                               QSplitter, QVBoxLayout, QWidget, QFrame, QMessageBox, QTextEdit)
+from PySide6.QtCore import QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QFontMetrics, QGuiApplication, QPainter
+from PySide6.QtWidgets import (QAbstractButton, QBoxLayout, QButtonGroup, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QScrollArea, QSizePolicy, QSpinBox,
+                               QStackedWidget, QVBoxLayout, QWidget)
+
+from . import theme as T
+from .panel_canvas import PanelCanvas
+from .theme import col, u
+from .toolbar import Field, History, Tool, UndoButtons
+from .widgets import ArrangeTile, Combo, Fold, Form, LookTile, Picture, Segmented, StepField, Strip, Switch, FigTabs, HintText, Tiles, button, dim, h2, row, scaled, swatch
+
+KIND_SUB = {"qc_violin": "Genes, UMIs, % MT", "cells_per_sample": "Bars", "qc_scatter": "Scatter", "umi_rank": "Lines", "top_genes": "Boxes", "qc_table": "Per sample", "reads": "Bars", "fastqc_table": "Table per file", "fastqc": "Quality, GC, adapters", "alignment": "STAR, reads in genes",
+            "vdj_cells": "BCR and TCR", "clone_size": "BCR and TCR", "isotype": "BCR", "v_genes": "BCR and TCR", "cdr3_length": "BCR and TCR", "shared_clones": "Between samples"}
+KIND_ORDER = ["qc_violin", "cells_per_sample", "qc_scatter", "umi_rank", "top_genes", "vdj_cells", "clone_size", "isotype", "v_genes", "cdr3_length", "shared_clones", "qc_table", "reads", "fastqc", "fastqc_table", "alignment"]
+TABLES = ("qc_table", "fastqc_table")
+NO_KEY = TABLES + ("reads", "top_genes", "shared_clones")
+USES = {"show_median": (("qc_violin",), "This figure has no median line"), "show_n": (("qc_violin", "cells_per_sample", "reads", "vdj_cells", "clone_size", "isotype", "cdr3_length"), "This figure has no cell counts"),
+        "legend": (NO_KEY, "This figure has no color key"), "frame": (TABLES, "A table has no axis lines"), "grid": (TABLES, "A table has no grid lines")}      # the first two: figures that have it; the others: figures that don't
+READS = ("fastqc", "fastqc_table", "reads", "alignment")      # figures about the FASTQ files
+OWN = dict(shape="curves", show_median=True, show_n=True)      # what Scanpy and Seurat violins draw in their own way
+ARG_NAME = {"metric": "Show", "x": "Across", "y": "Up", "n": "Genes", "per": "One bar per"}
+PER_FIGURE = ("title", "xlabel", "ylabel")      # texts of one figure: not kept for the next one
+ALIGN = [("al_left", "left", "Line up the left edges"), ("al_hcenter", "hcenter", "Line up the middles"), ("al_right", "right", "Line up the right edges"),
+         ("al_top", "top", "Line up the top edges"), ("al_vcenter", "vcenter", "Line up the centers"), ("al_bottom", "bottom", "Line up the bottom edges")]
 
 
-class Preview(QLabel):
-    """Shows a PNG scaled to fit, keeping its shape."""
-    def __init__(self):
-        super().__init__(); self._pm = None; self.setAlignment(Qt.AlignCenter); self.setMinimumSize(320, 260)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setStyleSheet("background: white; border-radius: 8px; color: #555;")
+class FigItem(QAbstractButton):
+    """A kind of figure in the list on the left."""
+    def __init__(self, title, sub):
+        super().__init__(); self.title, self.sub = title, sub; self.setCheckable(True); self.setCursor(Qt.PointingHandCursor); self.setAttribute(Qt.WA_Hover); self.setFocusPolicy(Qt.TabFocus); self.setAccessibleName(title); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); T.BUS.changed.connect(self.updateGeometry)
+    def sizeHint(self): return QSize(u(190), u(48))
+    def paintEvent(self, e):
+        p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); on = self.isChecked()
+        if on or self.underMouse() or self.hasFocus(): p.setPen(Qt.NoPen); p.setBrush(col("sel", 1 if on else .5)); p.drawRoundedRect(self.rect(), u(8), u(8))
+        a, b = T.font(1.0), T.font(.88); A, B = QFontMetrics(a), QFontMetrics(b); x, w = u(11), self.width() - u(18); y = (self.height() - A.height() - B.height()) / 2
+        p.setFont(a); p.setPen(col("text")); p.drawText(QRectF(x, y, w, A.height()), Qt.AlignVCenter, A.elidedText(self.title, Qt.ElideRight, w)); p.setFont(b); p.setPen(col("muted")); p.drawText(QRectF(x, y + A.height(), w, B.height()), Qt.AlignVCenter, B.elidedText(self.sub, Qt.ElideRight, w))
 
-    def set_png(self, data):
-        pm = QPixmap(); pm.loadFromData(data); self._pm = pm; self._fit()
 
-    def set_msg(self, t):
-        self._pm = None; self.setPixmap(QPixmap()); self.setText(t)
+def kind_label(k):
+    from ..report import plots
+    return {"reads": "Reads per file", "fastqc_table": "FastQC summary", "alignment": "Alignment"}.get(k, plots.KINDS[k]["label"])
 
-    def resizeEvent(self, e):
-        super().resizeEvent(e); self._fit()
-        if self._pm and abs(e.size().width() - e.oldSize().width()) > 40 and callable(getattr(self, "on_resize", None)): self.on_resize()
 
-    def _fit(self):
-        if self._pm and not self._pm.isNull():
-            r = self.devicePixelRatioF() or 1.0
-            pm = self._pm.scaled((self.size() - QSize(16, 16)) * r, Qt.KeepAspectRatio, Qt.SmoothTransformation); pm.setDevicePixelRatio(r)
-            self.setPixmap(pm)
+def side_column(w=276):
+    """A narrow column of settings that scrolls. Returns (widget, layout)."""
+    sc = QScrollArea(); sc.setWidgetResizable(True); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); sc.setFixedWidth(u(w)); inner = QWidget(); inner.setObjectName("pagein"); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, u(12), 0); v.setSpacing(u(10)); sc.setWidget(inner); T.BUS.changed.connect(lambda: sc.setFixedWidth(u(w))); return sc, v
 
 
 class StudioMixin:
-    # ---------------------------------------------------------------- shared: which output folder
-    def _res_row(self, v, which):
-        from .app import card
-        box, b = card("Results folder", "The output folder of a finished run (it holds job.json and the .h5ad). A run you finish here opens automatically.")
-        h = QHBoxLayout(); e = QLineEdit(); e.setPlaceholderText("output folder of a run"); h.addWidget(e, 1)
-        ch = QPushButton("Choose…"); ld = QPushButton("Load"); ld.setObjectName("primary"); h.addWidget(ch); h.addWidget(ld); b.addLayout(h)
-        info = QLabel(""); info.setWordWrap(True); info.setTextFormat(Qt.RichText); info.linkActivated.connect(self._open_link); b.addWidget(info)
-        def pick():
-            from PySide6.QtWidgets import QFileDialog
-            p = QFileDialog.getExistingDirectory(self, "Output folder of a run", e.text() or str(Path.home()))
-            if p: e.setText(p); self.load_results(p)
-        ch.clicked.connect(pick); ld.clicked.connect(lambda: self.load_results(e.text())); e.returnPressed.connect(lambda: self.load_results(e.text()))
-        setattr(self, f"res_edit_{which}", e); setattr(self, f"res_info_{which}", info)
-        v.addWidget(box)
+    # ------------------------------------------------------------ the look of a figure (shared with Results)
+    def _style_init(self):
+        from ..report.style import STYLE_DEFAULTS, STYLE_FIELDS, upgrade
+        self.no_tools, self.style_w, self.STYLE = [], {}, {f["key"]: f for f in STYLE_FIELDS}
+        try: s = json.loads(QSettings("ursoSOFT", "ursoDATA").value("plot_style") or "{}")
+        except Exception: s = {}
+        if s and "look" not in s and s.get("palette") == "ursus": s["palette"] = "look"          # from before the looks: the old default colors
+        if s: s = upgrade(s)
+        self.fig_style = dict(STYLE_DEFAULTS, **{k: v for k, v in s.items() if k in STYLE_DEFAULTS}); self._own = dict(OWN); self._keep_own()
+        if not s.get("_dpi600"): self.fig_style["dpi"] = max(600, int(self.fig_style.get("dpi") or 600))
 
-    def _res_empty(self):
-        """Start empty; offer the last results folder as a link instead of loading it behind your back."""
-        if self.R: return
-        last = QSettings("ursoSOFT", "ursoDATA").value("results_dir") or ""
-        msg = "No results loaded. Choose the output folder of a finished run, or run a job: its results open here when it finishes."
-        if last and Path(last).is_dir(): msg += f"<br><a href='last:{last}'>Open your last results ({Path(last).name})</a>"
-        for w in ("plots", "report"): getattr(self, f"res_info_{w}").setText(msg)
-        if hasattr(self, "preview"): self.preview.set_msg("Choose a results folder above to see figures.")
+    def _style_field(self, key, tool=False):
+        """The control for one setting. The same setting can have more than one control (Results, Plot studio, tool row): all follow."""
+        f = self.STYLE[key]; t = f["type"]; pick = lambda v: self._style_pick(key, v)
+        if key == "look": w = Tiles(LookTile, f["choices"]); w.picked.connect(pick); t = "seg"
+        elif key == "shape": w = Segmented([(b, a) for a, b in f["choices"]], fill=True, tight=True); w.picked.connect(pick); t = "seg"
+        elif key == "palette": w = Combo(fn=pick); w.setIconSize(QSize(46, 14)); t = "palette"
+        elif t == "bool": w = Switch(f.get("help", f["label"])); w.toggled.connect(pick); w.setAccessibleName(f["label"])
+        elif t in ("int", "float"):
+            sb = QSpinBox() if t == "int" else QDoubleSpinBox(); sb.setRange(f.get("min", 0), f.get("max", 1000)); sb.setSingleStep(f.get("step", 1)); sb.setKeyboardTracking(False); sb.setAccessibleName(f["label"])
+            if t == "float": sb.setDecimals(2 if f.get("step", 1) < .5 else 1)
+            if f.get("min") == 0 and "0 = " in f.get("help", ""): sb.setSpecialValueText("Auto")
+            sb.valueChanged.connect(pick); w = StepField(sb); w.val = sb; t = "num"
+        elif t == "choice": w = Combo([(b, a) for a, b in f["choices"]], pick); t = "combo"
+        elif t == "multi":
+            w = button("", None, "menu"); m = QMenu(w); w.setMenu(m); w.acts = {}
+            for c, lbl in f["choices"]: a = m.addAction(lbl); a.setCheckable(True); w.acts[c] = a; a.triggered.connect(lambda *_: pick([c for c, a in w.acts.items() if a.isChecked()] or ["png"]))
+        else: w = QLineEdit(); w.setPlaceholderText(f.get("placeholder", "")); w.textEdited.connect(pick)
+        if f.get("help") and t != "seg": w.setToolTip(f["help"])
+        self.style_w.setdefault(key, []).append((t, w)); return w
 
-    def _open_link(self, u):
-        if u.startswith("last:"): return self.load_results(u[5:])
-        from .app import reveal
-        from PySide6.QtGui import QDesktopServices
-        from PySide6.QtCore import QUrl
-        if u.startswith("folder:"): return reveal(u[7:], folder=True)
-        if u.endswith((".html", ".pdf", ".docx", ".pptx")): return QDesktopServices.openUrl(QUrl.fromLocalFile(u))
-        reveal(u)
-
-    def load_results(self, path=None, quiet=False):
-        from ..report import Results
-        path = (path or "").strip() or (self.outdir.text() if hasattr(self, "outdir") else "")
-        try:
-            self.R = Results(path)
-            if not self.R.job and not self.R.h5ad: raise FileNotFoundError("This folder has no job.json or .h5ad from ursoDATA.")
-        except Exception as e:
-            self.R = None
-            if not quiet: QMessageBox.warning(self, "Results folder", str(e))
-            for w in ("plots", "report"):
-                getattr(self, f"res_info_{w}").setText(f"<span style='color:#e2b34d'>{e}</span>" if not quiet else "No finished run loaded yet. Run a job, or choose the output folder of an earlier run.")
-            if quiet: self._res_empty()
-            return
-        QSettings("ursoSOFT", "ursoDATA").setValue("results_dir", str(self.R.outdir))
-        f = self.R.facts(); bits = [f"<b>{self.R.name}</b>"]
-        if f.get("n_cells"): bits.append(f"{f['n_cells']:,} cells")
-        if f.get("n_samples"): bits.append(f"{f['n_samples']} samples")
-        links = []
-        if self.R.multiqc: links.append(f"<a href='{self.R.multiqc}'>Open QC report (MultiQC)</a>")
-        if self.R.fastqc_html(): links.append(f"<a href='folder:{self.R.outdir / 'qc'}'>FastQC files ({len(self.R.fastqc_html())})</a>")
-        elif f.get("source") == "fastq":
-            why = "FastQC was not installed or failed: see the Log" if (self.R.job or {}).get("fastqc") else "FastQC was off"
-            links.append(f"<span style='color:gray'>no FastQC files ({why})</span>")
-        links.append(f"<a href='folder:{self.R.outdir}'>Open folder</a>")
-        txt = " · ".join(bits) + "<br>" + "&nbsp;&nbsp;·&nbsp;&nbsp;".join(links)
-        for w in ("plots", "report"):
-            getattr(self, f"res_edit_{w}").setText(str(self.R.outdir)); getattr(self, f"res_info_{w}").setText(txt)
-        self._studio_fill(); self._gallery_fill(); self._report_fill()
-
-    # ---------------------------------------------------------------- Plot studio
-    def _page_plots(self, title, sub):
-        from .app import card, dim
-        p = self.page(title, sub); v = p.body; self.R = None
-        self._res_row(v, "plots")
-        box, b = card("Figure", "Pick a figure, change how it looks on the left; the preview updates as you go. Save it to add it to the report.")
-        sp = QSplitter(Qt.Horizontal); sp.setChildrenCollapsible(False)
-        left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 8, 0); left.setMinimumWidth(470)
-        top = QFormLayout(); self.fig_kind = QComboBox(); top.addRow("Figure", self.fig_kind); lv.addLayout(top)
-        self.fig_args_box = QWidget(); self.fig_args_form = QFormLayout(self.fig_args_box); self.fig_args_form.setContentsMargins(0, 0, 0, 0); lv.addWidget(self.fig_args_box)
-        sc = QScrollArea(); sc.setWidgetResizable(True); sc.setFrameShape(QFrame.NoFrame); sc.setMinimumHeight(420); sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        sw = QWidget(); self.style_v = QVBoxLayout(sw); self.style_v.setContentsMargins(0, 0, 6, 0); sc.setWidget(sw); lv.addWidget(sc, 1)
-        self._build_style_form()
-        rs = QPushButton("Reset look to defaults"); rs.clicked.connect(self._style_reset); lv.addWidget(rs)
-        right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(8, 0, 0, 0)
-        self.preview = Preview(); self.preview.set_msg("Load a results folder to see figures."); self.preview.on_resize = lambda: getattr(self, "_pv_timer", None) and self._pv_timer.start(); rv.addWidget(self.preview, 1)
-        g = QGridLayout(); self.fig_name = QLineEdit(); self.fig_name.setPlaceholderText("automatic, e.g. qc_violin_nCount_RNA")
-        self.fig_title = QLineEdit(); self.fig_title.setPlaceholderText("automatic, from the figure")
-        g.addWidget(QLabel("File name"), 0, 0); g.addWidget(self.fig_name, 0, 1); g.addWidget(QLabel("Slide title"), 1, 0); g.addWidget(self.fig_title, 1, 1); rv.addLayout(g)
-        bh = QHBoxLayout(); sv = QPushButton("Save figure"); sv.setObjectName("primary"); sv.clicked.connect(self._fig_save)
-        st = QPushButton("Make the standard QC set"); st.setToolTip("Summary table, cells per sample, UMI / gene / % mt violins, QC scatter, UMI rank, top genes, FastQC")
-        st.clicked.connect(self._fig_standard); cp = QPushButton("Copy image"); cp.clicked.connect(self._fig_copy)
-        for x in (sv, st, cp): bh.addWidget(x)
-        bh.addStretch(1); rv.addLayout(bh)
-        sp.addWidget(left); sp.addWidget(right); sp.setSizes([500, 700]); b.addWidget(sp, 1); sp.setMinimumHeight(620)
-        v.addWidget(box)
-        box, b = card("Saved figures", "Saved as PNG / PDF / SVG in <output folder>/figures. Double-click one to load its settings again.")
-        self.gallery = QListWidget(); self.gallery.setViewMode(QListWidget.IconMode); self.gallery.setIconSize(QSize(180, 130)); self.gallery.setResizeMode(QListWidget.Adjust)
-        self.gallery.setMinimumHeight(190); self.gallery.setWordWrap(True); self.gallery.setSpacing(8); self.gallery.itemDoubleClicked.connect(self._fig_load)
-        b.addWidget(self.gallery)
-        gh = QHBoxLayout(); rm = QPushButton("Remove from list"); rm.clicked.connect(self._fig_remove); of = QPushButton("Open figures folder")
-        of.clicked.connect(lambda: self.R and self._open_link(f"folder:{self.R.outdir / 'figures'}")); nx = QPushButton("Next: Report & export  →"); nx.setObjectName("primary")
-        nx.clicked.connect(lambda: self.go("report"))
-        for x in (rm, of): gh.addWidget(x)
-        gh.addStretch(1); b.addLayout(gh); v.addWidget(box)
-        self._panels_card(v)
-        self.fig_kind.currentIndexChanged.connect(self._kind_changed)
-        self._pv_timer = QTimer(self, singleShot=True, interval=350); self._pv_timer.timeout.connect(self._fig_preview)
-        v.addStretch(1)
-        QTimer.singleShot(300, self._res_empty)   # nothing is loaded until you pick a folder (or a run finishes)
-        return p
-
-    def _build_style_form(self):
-        from ..report.style import STYLE_FIELDS, STYLE_DEFAULTS
-        from .app import card, dim
-        saved = QSettings("ursoSOFT", "ursoDATA").value("plot_style") or "{}"
-        try: self.fig_style = dict(STYLE_DEFAULTS, **json.loads(saved))
-        except Exception: self.fig_style = dict(STYLE_DEFAULTS)
-        if not self.fig_style.get("_dpi600"):   # one-time move from the old 300 DPI default to 600
-            self.fig_style["dpi"] = max(600, int(self.fig_style.get("dpi") or 600)); self.fig_style["_dpi600"] = True
-        self.style_w = {}; groups = {}
-        for f in STYLE_FIELDS:
-            if f["group"] not in groups:
-                box, bl = card(f["group"]); fl = QFormLayout(); bl.addLayout(fl); self.style_v.addWidget(box); groups[f["group"]] = fl
-            k, t, val = f["key"], f["type"], self.fig_style.get(f["key"], f["default"])
-            if t == "bool":
-                w = QCheckBox(f["label"]); w.setChecked(bool(val)); w.toggled.connect(self._style_changed); groups[f["group"]].addRow("", w)
-            elif t in ("int", "float"):
-                w = QSpinBox() if t == "int" else QDoubleSpinBox()
-                if t == "float": w.setDecimals(2)
-                w.setRange(f.get("min", 0), f.get("max", 1000)); w.setSingleStep(f.get("step", 1)); w.setValue(val)
-                w.setKeyboardTracking(False)   # redraw when typing is finished (Enter / leaving the box), not at "1" on the way to "12"
-                w.valueChanged.connect(self._style_changed)
-                groups[f["group"]].addRow(f["label"], w)
-            elif t == "choice":
-                w = QComboBox()
-                for c, lbl in f["choices"]: w.addItem(lbl, c)
-                w.setCurrentIndex(max(0, w.findData(val))); w.currentIndexChanged.connect(self._style_changed); groups[f["group"]].addRow(f["label"], w)
-            elif t == "multi":
-                # one box per line: side by side, PNG / PDF / SVG did not fit the narrow settings column (SVG was cut off)
-                w = QWidget(); hl = QVBoxLayout(w); hl.setContentsMargins(0, 0, 0, 0); hl.setSpacing(6); w.boxes = {}
-                for c, lbl in f["choices"]:
-                    cb = QCheckBox(lbl); cb.setChecked(c in val); cb.toggled.connect(self._style_changed); hl.addWidget(cb); w.boxes[c] = cb
-                groups[f["group"]].addRow(f["label"], w)
-            else:
-                w = QLineEdit(str(val)); w.setPlaceholderText(f.get("placeholder", "")); w.textChanged.connect(self._style_changed); groups[f["group"]].addRow(f["label"], w)
-            if f.get("help"):   # shown under the field, not only as a tooltip (nobody hovers to find out what 0.9 opacity means)
-                w.setToolTip(f["help"]); hl_ = dim(f["help"]); hl_.setStyleSheet(hl_.styleSheet() + " font-size: 90%;")
-                groups[f["group"]].addRow("", hl_)
-            self.style_w[k] = (t, w)
-        for box, field in (("show_title", "title"), ("show_xlabel", "xlabel"), ("show_ylabel", "ylabel")):   # text box greyed when its label is off
-            if box in self.style_w and field in self.style_w:
-                cb, le = self.style_w[box][1], self.style_w[field][1]
-                cb.toggled.connect(le.setEnabled); le.setEnabled(cb.isChecked())
-
-    def _style_read(self):
-        out = {}
-        for k, (t, w) in self.style_w.items():
-            out[k] = (w.isChecked() if t == "bool" else w.value() if t in ("int", "float") else w.currentData() if t == "choice"
-                      else [c for c, cb in w.boxes.items() if cb.isChecked()] if t == "multi" else w.text())
-        return out
-
-    def _style_set(self, st):
-        for k, (t, w) in self.style_w.items():
-            if k not in st: continue
-            w.blockSignals(True); val = st[k]
-            if t == "bool": w.setChecked(bool(val))
-            elif t in ("int", "float"): w.setValue(val)
-            elif t == "choice": w.setCurrentIndex(max(0, w.findData(val)))
-            elif t == "multi":
-                for c, cb in w.boxes.items(): cb.blockSignals(True); cb.setChecked(c in val); cb.blockSignals(False)
-            else: w.setText(str(val))
-            w.blockSignals(False)
+    def _style_pick(self, key, v):
+        if self._syncing or self.fig_style.get(key) == v: return
+        s = self.fig_style; was = s["look"]; s[key] = v
+        if key == "look":           # each package draws violins; ursoDATA goes back to the shape used before
+            if v == "ursodata": s.update(self._own)
+            elif was == "ursodata": s.update(shape="violin", show_median=False, show_n=False)
+        self._keep_own()
         self._style_changed()
+
+    def _keep_own(self):
+        """What the ursoDATA look goes back to after a look at the others."""
+        if self.fig_style["look"] == "ursodata": self._own = {k: self.fig_style[k] for k in OWN}
+
+    _syncing = False
+
+    def _style_changed(self):
+        s = {k: v for k, v in self.fig_style.items() if k not in PER_FIGURE}; s["_dpi600"] = True; QSettings("ursoSOFT", "ursoDATA").setValue("plot_style", json.dumps(s)); self._style_sync(); self._fig_changed(); self._drawn.pop("results", None)
+        if self.current == "results": self._res_timer.start()
+
+    def _style_sync(self):
+        """Every control shows the setting it stands for."""
+        self._syncing = True; s = self.fig_style
+        try:
+            for k, ws in self.style_w.items():
+                for t, w in ws:
+                    v = s[k]
+                    if t == "seg": w.set(v)
+                    elif t == "bool": w.setChecked(bool(v))
+                    elif t == "num": w.val.setValue(v)
+                    elif t == "combo": w.set(v)
+                    elif t == "tool": w.setChecked(bool(v))
+                    elif t == "multi": [a.setChecked(c in v) for c, a in w.acts.items()]; w.setText(", ".join(c.upper() for c in w.acts if c in v))
+                    elif t == "palette":
+                        if w.property("look") != s["look"] or not w.count(): self._palettes(w, s["look"])
+                        w.set(v)
+                    elif t == "text" and w.text() != str(v): w.setText(str(v))
+        finally: self._syncing = False
+        for key, acts in getattr(self, "menu_acts", {}).items(): [a.setChecked(k == s[key]) for k, a in acts.items()]
+        self._style_words()
+
+    def _palettes(self, w, look):
+        from ..report.plots import palette
+        w.clear(); w.setProperty("look", look)
+        for k, lbl in self.STYLE["palette"]["choices"]: w.addItem(swatch(palette(k, 4, look)), lbl, k)
+
+    def _style_words(self):
+        """The short summary next to each closed section."""
+        s = self.fig_style
+        if not hasattr(self, "folds"): return
+        g = lambda v: f"{v:g}"; self.folds["size"].summary(f"{g(s['width'])} × {g(s['height'])} in"); self.folds["text"].summary(f"{s['font']}, {g(s['font_size'])} pt")
+        self.folds["lines"].summary(", ".join(x for x, on in (("Median", s["show_median"]), ("cell counts", s["show_n"]), ("grid", s["grid"])) if on).capitalize() or "None"); self.folds["points"].summary(("Shown" if s["show_points"] else "Off") + f", {g(round(100 * s['alpha']))}%"); self.folds["axes"].summary(", ".join(x for x in ("Own text" if any(s[k] for k in PER_FIGURE) else "", dict(self.STYLE["frame"]["choices"])[s["frame"]] if s["frame"] != "xy" else "") if x) or "Automatic")
 
     def _style_reset(self):
         from ..report.style import STYLE_DEFAULTS
-        self._style_set(STYLE_DEFAULTS)
+        self.fig_style = dict(STYLE_DEFAULTS); self._own = dict(OWN); self._style_changed()
 
-    def _style_changed(self, *_):
-        self.fig_style = self._style_read()
-        st = {k: v for k, v in self.fig_style.items() if k not in ("title", "xlabel", "ylabel")}; st["_dpi600"] = True   # labels are per figure
-        QSettings("ursoSOFT", "ursoDATA").setValue("plot_style", json.dumps(st)); self._pv_timer.start()
+    # ------------------------------------------------------------ page
+    def _page_plots(self):
+        self.studio_mode = "single"; w = QWidget(); w.setObjectName("page"); v = QVBoxLayout(w); v.setContentsMargins(u(40), u(18), u(28), u(12)); v.setSpacing(u(14))
+        h = QHBoxLayout(); self.mode_seg = Segmented([("Single figure", "single"), ("Panel figure", "panel")], "single"); self.mode_seg.picked.connect(self._studio_mode); h.addWidget(self.mode_seg); h.addStretch(1); h.addWidget(dim("Figures from", wrap=False, k=1.0)); h.addWidget(self._folder_btn()); v.addLayout(h)
+        self.studio_stack = QStackedWidget(); self.studio_stack.addWidget(self._single_page()); self.studio_stack.addWidget(self._panel_page()); v.addWidget(self.studio_stack, 1)
+        g = QHBoxLayout(); g.setSpacing(u(16)); g.addWidget(h2("Saved figures")); g.addWidget(button("Save all figures", self._fig_standard, None, "Save every standard figure of this run at once, in the look you see now: summary table, cells per sample, UMI, gene and % MT plots, scatter, UMI rank, top genes, FastQC")); g.addStretch(1); self.strip_hint = dim("", wrap=False); g.addWidget(self.strip_hint)
+        self.strip_single = [button("Remove", self._fig_remove, "link", "Take it off the list (the files stay in the folder)"), button("Open folder", lambda: self.R and self._open_link(f"folder:{self.R.outdir / 'figures'}"), "link")]
+        for b in self.strip_single: g.addWidget(b)
+        v.addLayout(g); self.strip = Strip("Saved figures show up here. Save all figures makes the whole set at once."); self.strip.clicked.connect(self._strip_click); self.strip.double.connect(self._strip_double); v.addWidget(self.strip)
+        self._pv_timer = QTimer(self, singleShot=True, interval=250); self._pv_timer.timeout.connect(self._fig_draw); self._pan_timer = QTimer(self, singleShot=True, interval=200); self._pan_timer.timeout.connect(self._pan_draw)
+        self.fig_hist = History(self._fig_state, lambda s: self._fig_put(*s, hist=False)); self.pan_hist = History(lambda: dict(figs=self.pans, at=self.pan_i), self._pan_put); self._studio_tools(); self._style_sync(); self._pan_sync(); self._studio_mode("single"); return self._with_empty(w, "Run your data first, or open the output folder of an earlier run.")
+
+    def _studio_tools(self):
+        f = self._style_field; font = f("font", True); font.setFixedWidth(u(150)); size = f("font_size", True); size.setFixedWidth(u(72)); size.setToolTip("Text size in points")
+        def bump(d): self._style_pick("font_size", max(4.0, min(40.0, float(self.fig_style["font_size"]) + d)))
+        def toggle(key, icon, tip): t = Tool(icon, tip=tip, fn=lambda on: self._style_pick(key, on), check=True); self.style_w.setdefault(key, []).append(("tool", t)); return t
+        self.menu_acts = {}
+        def pick(key, icon, tip, none):
+            m = QMenu(self); acts = self.menu_acts[key] = {}
+            for k, lbl in self.STYLE[key]["choices"]: a = m.addAction(none if k == "none" else lbl, lambda k=k: (self._style_pick(key, k), self._style_sync())); a.setCheckable(True); acts[k] = a
+            t = Tool(icon, tip=tip, menu=m); self.style_w.setdefault(key, []).append(("menu", t)); return t
+        self._undo_fig, self._undo_pan = UndoButtons(self.fig_hist), UndoButtons(self.pan_hist)
+        self.toolbar.add("plots_single", [self._undo_fig.pair(), [Field(font, "Font"), Field(size, "Size"), Tool("smaller", tip="Smaller text", fn=lambda: bump(-1)), Tool("bigger", tip="Bigger text", fn=lambda: bump(1)), toggle("bold_title", "bold", "Bold title")],
+                                          [toggle("show_title", "title", "Title"), pick("legend", "legend", "Color key: where it goes", "No color key"), pick("frame", "axes", "Axis lines: box, X, Y", "No lines"), toggle("grid", "grid", "Grid lines"), toggle("show_median", "median", "Median line"), toggle("show_n", "count", "Cell counts")],
+                                          None, [Tool("reset", "Reset look", "Back to the first settings", self._style_reset), Tool("copy", "Copy image", "Copy the figure", self._fig_copy)]])
+        self.al_tools = [Tool(ic, tip=tip, fn=lambda k=k: self._pan_align(k)) for ic, k, tip in ALIGN]
+        self.same_tools = [Tool("same_w", tip="Give every panel the width of this one", fn=lambda: self._pan_match("w")), Tool("same_h", tip="Give every panel the height of this one", fn=lambda: self._pan_match("h")), Tool("spread_h", tip="Equal gaps from left to right", fn=lambda: self._pan_spread("h")), Tool("spread_v", tip="Equal gaps from top to bottom", fn=lambda: self._pan_spread("v"))]
+        self.toolbar.add("plots_panel", [self._undo_pan.pair(), self.al_tools[:3], self.al_tools[3:], self.same_tools, None, [Tool("cross", "Clear panels", "Start with an empty figure", self._pan_clear), Tool("copy", "Copy image", "Copy the figure", self._pan_copy)]])
+
+    def _studio_mode(self, m):
+        self.studio_mode = m; self.mode_seg.set(m); self.studio_stack.setCurrentIndex(0 if m == "single" else 1); [b.setVisible(m == "single") for b in self.strip_single]; self.strip_hint.setText("Double-click one to edit it again" if m == "single" else "Click figures in the order you want them"); self._strip_marks()
+        if self.current == "plots": self.tool_row(); self._studio_draw()
+
+    def _studio_draw(self): (self._fig_draw if self.studio_mode == "single" else self._pan_draw)()
+
+    def _gallery_fill(self):
+        """The saved figures, then the panel figures made from them."""
+        from ..report import plots
+        recs = [r for r in plots.figures(self.R) if Path(r["files"].get("png", "")).is_file()] if self.R else []; self.recs = {r["id"]: r for r in recs}; one = [r for r in recs if r.get("kind") != "composite"]; many = [r for r in recs if r.get("kind") == "composite"]
+        self.strip.fill([(r["id"], r["files"]["png"], r["title"]) for r in one + many]); self._pan_known(); self._pan_tabs_fill(); self._strip_marks(); self._drawn.pop("panel", None)
+
+    def _strip_marks(self):
+        from ..report.panels import letter
+        if self.studio_mode == "panel": self.strip.badges({p["id"]: letter(i, "lower" if self.pan["lay"]["letters"] in ("lower", "paren") else "upper") for i, p in enumerate(self.pan["panels"])})
+        else: self.strip.badges({})
+
+    def _strip_click(self, fid):
+        if self.studio_mode == "single": return self.strip.select(fid)
+        if self.recs[fid].get("kind") == "composite": self._strip_marks(); return self._pan_load(self.recs[fid])
+        self._pan_toggle(fid)
+
+    def _strip_double(self, fid):
+        r = self.recs.get(fid)
+        if not r: return
+        if r.get("kind") == "composite": self._studio_mode("panel"); return self._pan_load(r)
+        if self.studio_mode == "single": self._fig_load(r)
+
+    # ------------------------------------------------------------ single figures
+    def _single_page(self):
+        w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(u(24)); L = QWidget(); L.setFixedWidth(u(196)); T.BUS.changed.connect(lambda: L.setFixedWidth(u(196))); lv = QVBoxLayout(L); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(u(2)); self.kind_g = QButtonGroup(self); self.kinds = {}; self.kind_v = lv
+        self.kind_note = dim("The FastQC and alignment figures appear here for FASTQ runs.", k=.88); self.kind_note.setContentsMargins(u(11), u(10), 0, 0); lv.addWidget(self.kind_note); lv.addStretch(1); ls = QScrollArea(); ls.setWidgetResizable(True); ls.setWidget(L); L.setObjectName("pagein"); ls.setFixedWidth(u(202)); ls.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff); T.BUS.changed.connect(lambda: ls.setFixedWidth(u(202))); h.addWidget(ls)
+        m = QVBoxLayout(); m.setSpacing(u(12)); self.preview = Picture("", paper=True); self.preview.on_resize = lambda: self._fig_changed(False); m.addWidget(self.preview, 1); nh = self.names_l = QBoxLayout(QBoxLayout.LeftToRight); nh.setSpacing(u(14)); self.fig_name, self.fig_title = QLineEdit(), QLineEdit()
+        for lbl, e, tip in (("File name", self.fig_name, "Files with this name are replaced when you save"), ("Slide title", self.fig_title, "Title of the figure in reports")): q = QHBoxLayout(); q.setSpacing(u(10)); t = dim(lbl, wrap=False); t.setMinimumWidth(u(74)); q.addWidget(t); q.addWidget(e, 1); e.setToolTip(tip); e.textEdited.connect(lambda *_: self.fig_hist.soon()); nh.addLayout(q, 1)
+        m.addLayout(nh); h.addLayout(m, 1); sc, v = side_column(); R = QVBoxLayout(); R.setSpacing(u(12)); R.addWidget(sc, 1); h.addLayout(R); f = self._style_field
+        lh = QHBoxLayout(); lh.addWidget(h2("Look")); lh.addStretch(1); lh.addWidget(button("Use for all figures", self._fig_all_look, "link", "Give every saved figure this look and these colors")); v.addLayout(lh); v.addWidget(f("look")); self.fig_form = Form(); v.addLayout(self.fig_form); self.w_shape = self.fig_form.add("Shape", f("shape")); self.args_form = Form(); v.addLayout(self.args_form); self.col_form = Form(); v.addLayout(self.col_form)
+        self.w_palette = self.col_form.add("Colors", f("palette")); self.w_cmap = self.col_form.add("Color scale", f("cmap")); self.folds = {}; self._fold_forms = {}
+        for k, t in (("size", "Size and file"), ("text", "Text"), ("lines", "Lines and labels"), ("points", "Points"), ("axes", "Title and axes")): fo = Fold(t); v.addWidget(fo); self.folds[k] = fo; q = Form(); fo.v.addLayout(q); self._fold_forms[k] = q
+        F = self._fold_forms; extra = lambda form, key, lbl: self._only_without_tools(form, form.add(lbl, f(key)))
+        for key, lbl in (("width", "Width (in)"), ("height", "Height (in)"), ("dpi", "Resolution (dpi)"), ("fmt", "Format"), ("transparent", "Clear background")): F["size"].add(lbl, f(key))
+        for key, lbl in (("font", "Font"), ("font_size", "Text size (pt)"), ("bold_title", "Bold title")): extra(F["text"], key, lbl)
+        for key, lbl in (("title_size", "Title size"), ("label_size", "Axis names"), ("tick_size", "Numbers"), ("legend_size", "Color key")): F["text"].add(lbl, f(key))
+        for key, lbl in (("show_median", "Median line"), ("show_n", "Cell counts"), ("grid", "Grid lines"), ("legend", "Color key")): extra(F["lines"], key, lbl)
+        self.w_cut = {}
+        for k, lbl in (("lo", "Lower cutoff"), ("hi", "Upper cutoff")): e = QLineEdit(); e.setPlaceholderText("None"); e.setToolTip("Draws a dashed line at this value"); e.editingFinished.connect(self._fig_changed); self.w_cut[k] = F["lines"].add(lbl, e)
+        self.cut_note = dim("Nothing to set for this figure.", k=.9); F["lines"].add("", self.cut_note, wide=True)
+        for key, lbl in (("show_points", "Cells on the violins"), ("point_size", "Point size"), ("alpha", "Strength")): F["points"].add(lbl, f(key))
+        extra(F["axes"], "show_title", "Title")
+        for key, lbl in (("title", "Title text"), ("show_xlabel", "Bottom name"), ("xlabel", "Text"), ("show_ylabel", "Side name"), ("ylabel", "Text"), ("frame", "Axis lines"), ("log_y", "Log scale"), ("rotate_x", "Tilt names (°)")): F["axes"].add(lbl, f(key))
+        v.addStretch(1); bh = QHBoxLayout(); bh.setContentsMargins(0, 0, u(12), 0); bh.setSpacing(u(8)); cp = button("Copy image", self._fig_copy); self.no_tools.append(cp); bh.addWidget(cp); bh.addWidget(button("Save figure", self._fig_save, "primary"), 1); R.addLayout(bh); self._kind = None; self._arg_w = {}; return w
+
+    def _only_without_tools(self, form, w):
+        """This setting sits in the tool row; it shows here only while the tool row is hidden."""
+        class Both:
+            def setVisible(self, on): form.show_row(w, on)
+        self.no_tools.append(Both()); return w
 
     def _studio_fill(self):
+        """The kinds of figures this run can show."""
         from ..report import plots
-        cur = self.fig_kind.currentData(); self.fig_kind.blockSignals(True); self.fig_kind.clear()
-        for k in plots.available(self.R): self.fig_kind.addItem(plots.KINDS[k]["label"], k)
-        i = self.fig_kind.findData(cur); self.fig_kind.setCurrentIndex(i if i >= 0 else 0); self.fig_kind.blockSignals(False)
-        self._kind_changed()
+        for b in self.kinds.values(): self.kind_g.removeButton(b); self.kind_v.removeWidget(b); b.hide(); b.deleteLater()
+        self.kinds = {}; av = plots.available(self.R); self.fig_name.clear(); self.fig_title.clear(); self.kind_note.setVisible("fastqc_table" not in av)
+        for i, k in enumerate(x for x in KIND_ORDER if x in av):
+            b = FigItem(kind_label(k), KIND_SUB[k]); b.clicked.connect(lambda _=False, k=k: self._fig_put(k, {}, names=("", ""))); self.kind_g.addButton(b); self.kind_v.insertWidget(i, b); self.kinds[k] = b
+        self._pan_open(); k = self._kind if self._kind in av else (next((x for x in KIND_ORDER if x in av), None))
+        if k: self._fig_put(k, dict(metric="nFeature_RNA") if k == "qc_violin" and "nFeature_RNA" in self.R.obs else {}, hist=False)
+        else: self._kind = None; self.preview.set_msg("This folder has no cells or FastQC files to draw. Figures need the AnnData file (.h5ad).")
+        self.fig_hist.reset()
 
-    def _kind_changed(self, *_):
-        from ..report import plots
+    def _fig_state(self): return [self._kind, self._fig_args(), dict(self.fig_style), (self.fig_name.text(), self.fig_title.text())]
+
+    def _fig_put(self, kind, args=None, style=None, names=("", ""), hist=True):
+        """Show this figure with these settings."""
+        if kind not in self.kinds: return
+        self.kinds[kind].setChecked(True); fresh = kind != self._kind; self._kind = kind; self._args_build(args or {})
+        if style is not None: self.fig_style = dict(self.fig_style, **{k: v for k, v in style.items() if k in self.fig_style}); self._keep_own()
+        elif fresh: self.fig_style.update({k: "" for k in PER_FIGURE})
+        self.fig_name.setText(names[0]); self.fig_title.setText(names[1]); self._style_sync(); self._fig_uses(); self._fig_changed(hist)
+
+    def _arg_items(self, k, t):
+        """The choices of a setting of type t for figure k, as [(text, value), ...] (Plot studio and Results)."""
+        from ..report import clones, reads
         from ..report.results import QC_LABEL
-        f = self.fig_args_form
-        while f.rowCount(): f.removeRow(0)
-        self._arg_w = {}; k = self.fig_kind.currentData()
-        if not k or not self.R: return self.preview.set_msg("Nothing to show." if self.R else "Load a results folder to see figures.")
-        dfl = plots.ARG_DEFAULTS.get(k, {})
-        groups = self.R.group_cols() if self.R.has_cells else []; qcs = self.R.qc_cols() if self.R.has_cells else []
-        for key, label, typ in plots.KINDS[k]["args"]:
-            if typ in ("group", "qc", "qc+group", "per"):
-                w = QComboBox()
-                opts = ([(c, QC_LABEL[c]) for c in qcs] if typ in ("qc", "qc+group") else []) + ([(c, c) for c in groups] if typ in ("group", "qc+group") else [])
-                if typ == "per": opts = [("file", "FASTQ file"), ("sample", "Sample")]
-                for c, lbl in opts: w.addItem(lbl, c)
-                d = dfl.get(key) or ("condition" if key == "color_by" and "condition" in groups else None)
-                if d is not None: w.setCurrentIndex(max(0, w.findData(d)))
-                w.currentIndexChanged.connect(lambda *_: self._pv_timer.start())
-            elif typ == "int":
-                w = QSpinBox(); w.setRange(5, 50); w.setValue(int(dfl.get(key, 20))); w.valueChanged.connect(lambda *_: self._pv_timer.start())
-            else:
-                w = QLineEdit(); w.setPlaceholderText("none"); w.textChanged.connect(lambda *_: self._pv_timer.start())
-            f.addRow(label, w); self._arg_w[key] = w
-        self.fig_name.clear(); self.fig_title.clear(); self._pv_timer.start()
-        for w in self._arg_w.values():
-            if isinstance(w, QComboBox): w.currentIndexChanged.connect(lambda *_: self._style_enable())
-        self._style_enable()
-        if hasattr(self, "_wrap_spins"): self._wrap_spins()
+        cells = self.R.has_cells; gs = [(g, g) for g in self.R.group_cols()] if cells and t in ("group", "color", "qc+group") else []; qc = [(QC_LABEL[c], c) for c in self.R.qc_cols()] if cells and t in ("qc", "qc+group") else []
+        return {"qc": qc, "group": gs, "color": [("Automatic", "auto")] + gs, "qc+group": gs + qc, "per": [("FASTQ file", "file"), ("Sample", "sample")],
+                "receptor": [(clones.NAMES[p], p) for p in clones.receptors(self.R.obs)] if t == "receptor" else [], "locus": clones.loci(self.R.obs) if t == "locus" else [],
+                "fqplot": [(v[0], p) for p, v in reads.PLOTS.items()], "fqfile": reads.file_choices(self.R) if t == "fqfile" else [], "align": reads.align_choices(self.R) if t == "align" else []}[t]
 
-    def _style_enable(self):
-        """Color map only colours numbers (the QC scatter coloured by % mt, UMIs, ...); Palette only colours groups.
-        Grey out the one the current figure does not use, so changing it doesn't look broken."""
-        from ..report.results import QC_COLS
-        if not getattr(self, "style_w", None): return
-        k = self.fig_kind.currentData() if hasattr(self, "fig_kind") else None
-        cw = getattr(self, "_arg_w", {}).get("color")
-        numeric = k == "qc_scatter" and (cw is None or (cw.currentData() if isinstance(cw, QComboBox) else "percent.mt") in QC_COLS)
-        for key, on, why in (("cmap", numeric, "Used when a figure colours cells by a number: the QC scatter coloured by % mitochondrial, UMIs, genes …"),
-                             ("palette", not numeric, "Used when a figure colours by group (sample, condition, …).")):
-            t_w = self.style_w.get(key)
-            if not t_w: continue
-            w = t_w[1]; w.setEnabled(on); w.setToolTip(why if on else why + " This figure doesn't use it.")
-            fl = w.parentWidget().layout() if w.parentWidget() else None
-            lbl = fl.labelForField(w) if isinstance(fl, QFormLayout) else None
-            if lbl: lbl.setEnabled(on)
+    def _args_build(self, vals):
+        """The choices of this kind of figure (what to show, how to group and color)."""
+        from ..report import clones, plots
+        k = self._kind; f = self.args_form; f.clear(); self._arg_w = {}; d = dict(plots.ARG_DEFAULTS.get(k, {}), **{a: b for a, b in vals.items() if b not in (None,)}); cells = self.R.has_cells; gs = [(g, g) for g in self.R.group_cols()] if cells else []
+        recs = clones.receptors(self.R.obs) if cells and k in clones.KINDS else []
+        if d.get("chain") == "auto" and recs: d["chain"] = recs[0]
+        if d.get("locus") == "auto" and recs: d["locus"] = clones._locus(self.R, {})
+        for key, label, t in plots.KINDS[k]["args"]:
+            if t == "num": e = self.w_cut[key]; e.setText("" if d.get(key) in (None, "") else str(d[key])); self._arg_w[key] = e; continue
+            if t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(d.get(key) or 20)); sb.valueChanged.connect(self._fig_changed); w = StepField(sb); w.val = sb
+            else:
+                items = self._arg_items(k, t); w = Combo(items, lambda *_: (self._fig_uses(), self._fig_changed())); v = d.get(key) or ("condition" if key == "color_by" and any(g == "condition" for g, _ in gs) else None)
+                if key == "color" and key not in vals and any(g == "condition" for g, _ in gs): v = "condition"
+                if v == "auto" and t == "qc+group": v = "condition" if any(g == "condition" for g, _ in gs) else "sample_id"
+                w.set(v)
+            f.add(ARG_NAME.get(key, label), w); self._arg_w[key] = w
+        if k in READS: self.b_report = button("", self._open_reads_report, "link"); f.add("", self.b_report, wide=True)
+
+    def _reads_report(self, args=None):
+        """(words, file) of the original report behind this figure: FastQC's own page for one file, MultiQC's for all."""
+        x = (self._fig_args() if args is None else args).get("file"); one = next((p for p in self.R.fastqc_html() if p.name == f"{x}_fastqc.html"), None)
+        return ("Open the original FastQC report", str(one)) if one else ("Open the MultiQC report", str(self.R.multiqc)) if self.R.multiqc else ("Open the FastQC reports", f"folder:{self.R.outdir / 'qc'}")
+
+    def _open_reads_report(self): self._open_link(self._reads_report()[1])
 
     def _fig_args(self):
         out = {}
-        for k, w in getattr(self, "_arg_w", {}).items():
-            out[k] = w.currentData() if isinstance(w, QComboBox) else w.value() if isinstance(w, QSpinBox) else w.text().strip()
+        for k, w in self._arg_w.items(): out[k] = w.currentData() if isinstance(w, Combo) else w.val.value() if isinstance(w, StepField) else w.text().strip()
         return out
 
-    def _fig_preview(self):
-        if not getattr(self, "R", None) or not self.fig_kind.currentData(): return
+    def _own_colors(self, k, a):
+        """(a table, a plot whose colors are fixed): there the Colors setting does nothing."""
+        one = a.get("file") not in ("all", "R1", "R2"); return k in TABLES or a.get("plot") == "table" or (a.get("plot") == "over" and one), k == "fastqc" and (a.get("plot") in ("content", "tile") or (a.get("plot") == "quality" and one))
+
+    def _fig_uses(self):
+        """Only the settings that change this figure are shown."""
+        from ..report.results import QC_COLS
+        k = self._kind; vio, sca = k == "qc_violin", k == "qc_scatter"; num = sca and self._fig_args().get("color") in QC_COLS; s = self.fig_style; self.fig_form.show_row(self.w_shape, vio); self.col_form.show_row(self.w_cmap, num)
+        if k in READS and (self.R.multiqc or self.R.fastqc_html()): self.b_report.setText(self._reads_report()[0])
+        elif k in READS: self.b_report.hide()
+        a = self._fig_args() if k in ("fastqc", "alignment") else {}; tab, fixed = self._own_colors(k, a)
+        self.col_form.show_row(self.w_palette, not num and not tab and not fixed)
+        for key, (kinds, why) in USES.items():
+            for t, w in self.style_w.get(key, []):
+                if t in ("tool", "menu"): on = k in kinds if key in ("show_median", "show_n") else k not in kinds; on = on and not (tab and key in ("legend", "frame", "grid")); w.setEnabled(on); w.setToolTip(w.accessibleName() if on else why)
+        for e in self.w_cut.values(): self._fold_forms["lines"].show_row(e, vio)
+        self._fold_forms["lines"].show_row(self.cut_note, not vio and self.tools_on()); self.folds["points"].setVisible(sca or k == "v_genes" or (vio and s["shape"] == "violin"))
+
+    def _fig_changed(self, hist=True, *_):
+        self._drawn.pop("single", None)
+        if self._kind: self._fig_uses()
+        if self.current == "plots" and self.studio_mode == "single": self._pv_timer.start()
+        if hist is not False: self.fig_hist.soon()
+
+    def _fig_draw(self):
+        if not self.R or not self._kind or self.current != "plots" or self.studio_mode != "single" or self._drawn.get("single"): return
         from ..report import plots
-        try:
-            QGuiApplication.setOverrideCursor(Qt.WaitCursor)
-            self.preview.set_png(plots.preview_png(self.R, self.fig_kind.currentData(), self._fig_args(), self.fig_style,
-                                                  target_px=int((self.preview.width() - 16) * (self.preview.devicePixelRatioF() or 1.0))))
-        except Exception as e:
-            self.preview.set_msg(f"Can't draw this figure: {e}")
-        finally:
-            QGuiApplication.restoreOverrideCursor()
+        self._drawn["single"] = True; self.fig_name.setPlaceholderText(plots.default_name(self._kind, self._fig_args())); self.fig_title.setPlaceholderText(self.fig_style["title"] or plots.auto_title(self._kind, self._fig_args()))
+        try: QGuiApplication.setOverrideCursor(Qt.WaitCursor); self.preview.set_png(plots.preview_png(self.R, self._kind, self._fig_args(), self.fig_style, target_px=int(self.preview.width() * max(1.5, self.preview.devicePixelRatioF() or 1.0))))
+        except Exception as e: self.preview.set_msg(f"This figure can't be drawn: {e}")
+        finally: QGuiApplication.restoreOverrideCursor()
 
     def _fig_save(self):
-        if not getattr(self, "R", None): return
+        if not self.R or not self._kind: return
         from ..report import plots
-        try:
-            r = plots.save_figure(self.R, self.fig_kind.currentData(), self._fig_args(), self.fig_style, self.fig_name.text().strip() or None,
-                                  self.fig_title.text().strip() or None)
-        except Exception as e:
-            return QMessageBox.warning(self, "Save figure", str(e))
-        self.status.showMessage("Saved " + ", ".join(Path(x).name for x in r["files"].values()), 6000); self._gallery_fill(); self._report_fill()
-
-    def _fig_standard(self):
-        if not getattr(self, "R", None): return
-        from ..report import plots
-        R, st = self.R, dict(self.fig_style, title="", xlabel="", ylabel="")
-        self.bg("Make standard figures", lambda log: plots.standard_figures(R, st, log=log), after=lambda: (self._gallery_fill(), self._report_fill()))
+        try: r = plots.save_figure(self.R, self._kind, self._fig_args(), self.fig_style, self.fig_name.text().strip() or None, self.fig_title.text().strip() or None)
+        except Exception as e: return QMessageBox.warning(self, "Save figure", str(e))
+        self.status.showMessage("Saved " + " and ".join(Path(x).name for x in r["files"].values())); self._gallery_fill(); self._report_fill(); self.strip.select(r["id"])
 
     def _fig_copy(self):
-        if self.preview._pm: QGuiApplication.clipboard().setPixmap(self.preview._pm); self.status.showMessage("Figure copied", 4000)
+        if self.preview._pm: QGuiApplication.clipboard().setPixmap(self.preview._pm); self.status.showMessage("The figure is copied")
 
-    def _gallery_fill(self):
-        if not hasattr(self, "gallery"): return
+    def _fig_load(self, r):
         from ..report import plots
-        self.gallery.clear()
-        for r in (plots.figures(self.R) if getattr(self, "R", None) else []):
-            it = QListWidgetItem(QIcon(r["files"]["png"]), r["title"]); it.setData(Qt.UserRole, r)
-            it.setToolTip(f"{r['id']}\n" + "\n".join(r["files"].values())); self.gallery.addItem(it)
-        self._panels_fill()
-
-    # ---------------------------------------------------------------- multi-panel figures (as in ursoUMAP)
-    def _panels_card(self, v):
-        from .app import card, dim
-        from ..report import panels as PN
-        box, b = card("Multi-panel figure (Figure 1, 2 …)",
-                      "Put saved figures together as one paper figure: click them in the order you want; they get the panel letters A, B, C … "
-                      "Panels in a row get the same height, white margins are trimmed and the figure is made at a journal width. "
-                      "Saved as Figure_N.png and .pdf in <output folder>/figures and added to the report as one slide, with the legend "
-                      "“(A) … (B) …” written from each panel.")
-        self.pn_sel = []
-        self.pn_list = QListWidget(); self.pn_list.setViewMode(QListWidget.IconMode); self.pn_list.setIconSize(QSize(150, 105))
-        self.pn_list.setResizeMode(QListWidget.Adjust); self.pn_list.setSpacing(6); self.pn_list.setWordWrap(True); self.pn_list.setMinimumHeight(200)
-        self.pn_list.setMovement(QListWidget.Static); self.pn_list.setSelectionMode(QAbstractItemView.NoSelection)
-        self.pn_list.itemClicked.connect(self._pn_toggle); b.addWidget(self.pn_list)
-        f = QFormLayout()
-        self.pn_num = QSpinBox(); self.pn_num.setRange(1, 99); f.addRow("Figure number", self.pn_num)
-        self.pn_cols = QComboBox(); self.pn_cols.addItem("automatic", 0)
-        for k in (1, 2, 3, 4): self.pn_cols.addItem(str(k), k)
-        f.addRow("Panels per row", self.pn_cols)
-        self.pn_w = QComboBox()
-        for mm, lbl in PN.WIDTHS: self.pn_w.addItem(lbl, mm)
-        self.pn_w.setCurrentIndex(2); f.addRow("Width", self.pn_w)
-        self.pn_lab = QSpinBox(); self.pn_lab.setRange(6, 36); self.pn_lab.setValue(12); f.addRow("Letter size (pt)", self.pn_lab)
-        self.pn_lower = QCheckBox("Lower-case letters (a, b, c)"); f.addRow("", self.pn_lower)
-        self.pn_title = QLineEdit(); self.pn_title.setPlaceholderText("automatic, from what the panels show"); f.addRow("Title", self.pn_title)
-        self.pn_leg = QTextEdit(); self.pn_leg.setPlaceholderText("automatic: (A) … (B) … from each panel"); self.pn_leg.setFixedHeight(70); f.addRow("Legend", self.pn_leg)
-        b.addLayout(f)
-        h = QHBoxLayout(); mk = QPushButton("Make figure"); mk.setObjectName("primary"); mk.clicked.connect(self._pn_make)
-        cl = QPushButton("Clear the panels"); cl.clicked.connect(lambda: (self.pn_sel.clear(), self._pn_relabel()))
-        h.addWidget(mk); h.addWidget(cl); h.addStretch(1); b.addLayout(h)
-        self.pn_out = QLabel(""); self.pn_out.setWordWrap(True); self.pn_out.linkActivated.connect(self._open_link); b.addWidget(self.pn_out)
-        v.addWidget(box)
-
-    def _panels_fill(self):
-        if not hasattr(self, "pn_list"): return
-        from ..report import plots, panels as PN
-        recs = plots.figures(self.R) if getattr(self, "R", None) else []
-        self.pn_list.clear(); ids = []
-        for r in recs:
-            if r.get("kind") == "composite": continue
-            it = QListWidgetItem(QIcon(r["files"]["png"]), r["title"]); it.setData(Qt.UserRole, r["id"]); it.setSizeHint(QSize(170, 150))
-            it.setToolTip(r.get("caption", "")); self.pn_list.addItem(it); ids.append(r["id"])
-        self.pn_sel = [x for x in self.pn_sel if x in ids]; self._pn_relabel()
-        if self.R: self.pn_num.setValue(PN.next_number(self.R))
-        comps = [r for r in recs if r.get("kind") == "composite"]
-        self.pn_out.setText("<br>".join(f"<b>{r['title']}</b> <span style='color:gray'>· {r['size_mm'][0]} × {r['size_mm'][1]} mm · "
-                                        f"<a href='{r['files']['png']}'>PNG</a> · <a href='{r['files'].get('pdf', r['files']['png'])}'>PDF</a></span>"
-                                        for r in comps) if comps else ("" if ids else "Save some figures above first."))
-
-    def _pn_toggle(self, it):
-        fid = it.data(Qt.UserRole)
-        self.pn_sel.remove(fid) if fid in self.pn_sel else self.pn_sel.append(fid)
-        self._pn_relabel()
-
-    def _pn_relabel(self):
-        from .app import ACCENT
-        low = self.pn_lower.isChecked() if hasattr(self, "pn_lower") else False
-        for i in range(self.pn_list.count()):
-            it = self.pn_list.item(i); fid = it.data(Qt.UserRole); k = self.pn_sel.index(fid) if fid in self.pn_sel else -1
-            t = it.toolTip(); base = it.data(Qt.UserRole + 1) or it.text(); it.setData(Qt.UserRole + 1, base)
-            it.setText((f"({chr((97 if low else 65) + k)})  " if k >= 0 else "") + base)
-            it.setBackground(QColor(ACCENT) if k >= 0 else QColor(0, 0, 0, 0))
-            it.setForeground(QColor("white") if k >= 0 else self.palette().text().color())
-
-    def _pn_make(self):
-        if not self.R: return
-        if not self.pn_sel:
-            return QMessageBox.information(self, "Multi-panel figure", "Click the saved figures to use as panels first, in the order A, B, C …")
-        from ..report import panels as PN
-        ids = list(self.pn_sel); n = self.pn_num.value(); kw = dict(title=self.pn_title.text().strip(), ncols=self.pn_cols.currentData() or None,
-                                                                 width_mm=self.pn_w.currentData(), label_size=self.pn_lab.value(),
-                                                                 legend=self.pn_leg.toPlainText().strip(), lowercase=self.pn_lower.isChecked())
-        R = self.R; done = {}
-        def job(log): done["r"] = PN.compose(R, ids, n, log=log, **kw)
-        def after():
-            r = done.get("r")
-            if not r: return
-            self.pn_sel.clear(); self.pn_title.clear(); self.pn_leg.clear()
-            self._gallery_fill(); self._report_fill(); self.status.showMessage(f"{r['id'].replace('_', ' ')} saved", 8000)
-            from PySide6.QtGui import QDesktopServices
-            from PySide6.QtCore import QUrl
-            QDesktopServices.openUrl(QUrl.fromLocalFile(r["files"]["png"]))
-        self.bg(f"Make Figure {n}", job, after=after)
-
-    def _fig_load(self, it):
-        r = it.data(Qt.UserRole); i = self.fig_kind.findData(r["kind"])
-        if i < 0: return
-        self.fig_kind.setCurrentIndex(i); self._kind_changed()
-        for k, w in self._arg_w.items():
-            val = r["args"].get(k)
-            if val is None: continue
-            if isinstance(w, QComboBox): w.setCurrentIndex(max(0, w.findData(val)))
-            elif isinstance(w, QSpinBox): w.setValue(int(val))
-            else: w.setText(str(val))
-        self._style_set(r["style"]); self.fig_name.setText(r["id"]); self.fig_title.setText(r["title"])
+        self._fig_put(r["kind"], r.get("args") or {}, plots.record_style(r), (r["id"], r["title"])); self.strip.select(r["id"])
 
     def _fig_remove(self):
-        it = self.gallery.currentItem()
-        if it and self.R:
-            from ..report import plots
-            plots.remove_figure(self.R, it.data(Qt.UserRole)["id"]); self._gallery_fill(); self._report_fill()
+        from ..report import plots
+        ids = [k for k, t in self.strip.th.items() if t.isChecked()]
+        if not ids: return self.status.showMessage("Click a saved figure first, then Remove")
+        for i in ids: plots.remove_figure(self.R, i)
+        self._gallery_fill(); self._report_fill()
 
-    # ---------------------------------------------------------------- Report & export
-    def _page_report(self, title, sub):
-        from .app import card, dim
-        p = self.page(title, sub); v = p.body
-        self._res_row(v, "report")
-        box, b = card("Report of single figures", "Each figure on its own with a numbered legend, plus the data summary and Methods. "
-                      "Tick the figures to include; drag to change their order. Make more in the Plot studio. Files go to <output folder>/report.")
-        self.rep_list = QListWidget(); self.rep_list.setIconSize(QSize(90, 64)); self.rep_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.rep_list.setMinimumHeight(240); b.addWidget(self.rep_list)
-        h = QHBoxLayout(); a1 = QPushButton("Select all"); a2 = QPushButton("Unselect all"); a3 = QPushButton("Go to Plot studio")
-        a1.clicked.connect(lambda: self._rep_all(True)); a2.clicked.connect(lambda: self._rep_all(False)); a3.clicked.connect(lambda: self.go("plots"))
-        for x in (a1, a2, a3): h.addWidget(x)
-        h.addStretch(1); b.addLayout(h)
-        fl = QFormLayout(); b.addLayout(fl); self.rep = {}
-        for k, lbl in (("title", "Title"), ("subtitle", "Subtitle"), ("author", "Author"), ("file_name", "File name")):
-            e = QLineEdit(); fl.addRow(lbl, e); self.rep[k] = e
-        self.rep["author"].setPlaceholderText("optional, e.g. your name")
-        ch = QHBoxLayout()
-        for k, lbl in (("title_slide", "Title page"), ("summary_slide", "Data summary"), ("methods_slide", "Methods + references"), ("captions", "Figure legends")):
-            c = QCheckBox(lbl); c.setChecked(True); ch.addWidget(c); self.rep[k] = c
-        ch.addStretch(1); fl.addRow("Include", ch)
-        bh = QHBoxLayout(); m1 = QPushButton("Make Word"); m1.setObjectName("primary"); m2 = QPushButton("Make PDF"); m3 = QPushButton("Make PowerPoint"); m4 = QPushButton("Open report folder")
-        m1.clicked.connect(lambda: self._rep_make("docx")); m2.clicked.connect(lambda: self._rep_make("pdf")); m3.clicked.connect(lambda: self._rep_make("pptx"))
-        m4.clicked.connect(lambda: self.R and self._open_link(f"folder:{self.R.report_dir()}"))
-        for x in (m1, m2, m3, m4): bh.addWidget(x)
-        bh.addStretch(1); b.addLayout(bh)
-        self.rep_out = QLabel(""); self.rep_out.setTextFormat(Qt.RichText); self.rep_out.setWordWrap(True); self.rep_out.linkActivated.connect(self._open_link); b.addWidget(self.rep_out)
-        v.addWidget(box)
-        box, b = card("Multi-panel figure report", "The multi-panel figures (Figure 1, Figure 2 …) made in the Plot studio, one per page or slide with "
-                      "\u201cFigure N. Title.\u201d and its legend, ready for a manuscript or a talk. Uses the title, author and file name above.")
-        self.pan_list = QListWidget(); self.pan_list.setIconSize(QSize(90, 64)); self.pan_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.pan_list.setMinimumHeight(140); b.addWidget(self.pan_list)
-        self.pan_none = dim("No multi-panel figures yet. Make them in the Plot studio under \u201cMulti-panel figure\u201d."); b.addWidget(self.pan_none)
-        bh = QHBoxLayout(); n1 = QPushButton("Make Word"); n1.setObjectName("primary"); n2 = QPushButton("Make PowerPoint"); n3 = QPushButton("Make PDF")
-        n1.clicked.connect(lambda: self._rep_make("docx", True)); n2.clicked.connect(lambda: self._rep_make("pptx", True)); n3.clicked.connect(lambda: self._rep_make("pdf", True))
-        for x in (n1, n2, n3): bh.addWidget(x)
-        bh.addStretch(1); b.addLayout(bh)
-        self.pan_out = QLabel(""); self.pan_out.setTextFormat(Qt.RichText); self.pan_out.setWordWrap(True); self.pan_out.linkActivated.connect(self._open_link); b.addWidget(self.pan_out)
-        v.addWidget(box)
-        box, b = card("Templates (optional)", "Use your own lab or company design. Word: a .docx or .dotx (its styles, fonts, page set-up, header, "
-                      "footer and logo are kept; its body text is replaced). PowerPoint: a .pptx or .potx (its slide masters, layouts, theme and slide "
-                      "size are used; its slides are replaced). Without a template the reports use plain black Arial.")
-        self.tpl = {}
-        for kind, lbl, filt in (("docx", "Word template", "Word (*.docx *.dotx)"), ("pptx", "PowerPoint template", "PowerPoint (*.pptx *.potx)")):
-            h = QHBoxLayout(); e = QLineEdit(); e.setReadOnly(True); e.setPlaceholderText("none: plain black Arial")
-            e.setText(QSettings("ursoSOFT", "ursoDATA").value(f"template_{kind}") or "")
-            c1 = QPushButton("Choose…"); c2 = QPushButton("Clear")
-            c1.clicked.connect(lambda _=False, k=kind, f=filt: self._tpl_pick(k, f)); c2.clicked.connect(lambda _=False, k=kind: self._tpl_set(k, ""))
-            h.addWidget(QLabel(lbl)); h.addWidget(e, 1); h.addWidget(c1); h.addWidget(c2); b.addLayout(h); self.tpl[kind] = e
-        v.addWidget(box)
-        box, b = card("Methods text", "Ready to paste into a paper: what was run, with versions where known and numbered references.")
-        self.rep_methods = QPlainTextEdit(readOnly=True); self.rep_methods.setMinimumHeight(200); b.addWidget(self.rep_methods)
-        h = QHBoxLayout(); c1 = QPushButton("Copy text"); c2 = QPushButton("Save references (.ris for EndNote / Zotero)")
-        c1.clicked.connect(lambda: (QGuiApplication.clipboard().setText(self.rep_methods.toPlainText()), self.status.showMessage("Methods copied", 4000)))
-        c2.clicked.connect(self._rep_ris)
-        h.addWidget(c1); h.addWidget(c2); h.addStretch(1); b.addLayout(h); v.addWidget(box)
-        box, b = card("Package report", "A record of the software behind this analysis, in the style of R's sessionInfo(): operating system and platform, "
-                      "Python and R versions, every Python and R package and command-line tool (STAR, kb, FastQC …) with its version and whether it is installed, "
-                      "and the methods and settings of the run. It lists only what this run actually used (from its settings); tick the box to list everything "
-                      "ursoDATA can use instead. Handy for a methods section or for repeating the analysis on another machine.")
-        self.pkg_all = QCheckBox("List every package and tool ursoDATA can use (installed or not), not only the ones this run used"); b.addWidget(self.pkg_all)
-        h = QHBoxLayout(); k1 = QPushButton("Package report (.docx)"); k1.setObjectName("primary"); k2 = QPushButton("Package report (.pdf)")
-        k1.clicked.connect(lambda: self._pkg_report("docx")); k2.clicked.connect(lambda: self._pkg_report("pdf"))
-        h.addWidget(k1); h.addWidget(k2); h.addStretch(1); b.addLayout(h)
-        self.pkg_out = QLabel(""); self.pkg_out.setTextFormat(Qt.RichText); self.pkg_out.setWordWrap(True); self.pkg_out.linkActivated.connect(self._open_link); b.addWidget(self.pkg_out)
-        v.addWidget(box)
-        self.nav_row(v, "plots", None)
-        return p
+    def _fig_standard(self):
+        if not self.R: return
+        from ..report import plots
+        R, st = self.R, dict(self.fig_style, title="", xlabel="", ylabel=""); self.bg("Save all figures", lambda log: plots.standard_figures(R, st, log=log), after=lambda: (self._gallery_fill(), self._report_fill()))
 
-    def _tpl_pick(self, kind, filt):
-        from PySide6.QtWidgets import QFileDialog
-        f, _ = QFileDialog.getOpenFileName(self, "Choose a template", str(Path.home()), filt)
-        if f: self._tpl_set(kind, f)
+    def _fig_all_look(self):
+        """Give every saved figure the look, shape and colors shown now."""
+        from ..report import plots
+        recs = [r for r in plots.figures(self.R) if r.get("kind") in plots.KINDS] if self.R else []; s = {k: self.fig_style[k] for k in ("look", "shape", "palette", "frame", "show_median", "show_n")}
+        if not recs: return self.status.showMessage("Save some figures first")
+        if QMessageBox.question(self, "Use for all figures", f"Draw all {len(recs)} saved figures again in the {dict(self.STYLE['look']['choices'])[s['look']]} look? Their files are replaced.") != QMessageBox.Yes: return
+        R = self.R
+        def job(log):
+            order = [r["id"] for r in plots.figures(R)]
+            for r in recs: plots.save_figure(R, r["kind"], r.get("args") or {}, dict(plots.record_style(r), **s), r["id"], r["title"]); log(f"Saved {r['id']}")
+            plots.set_order(R, order)
+        self.bg("Use this look for all figures", job, after=lambda: (self._gallery_fill(), self._report_fill()))
 
-    def _tpl_set(self, kind, path):
-        QSettings("ursoSOFT", "ursoDATA").setValue(f"template_{kind}", path); self.tpl[kind].setText(path)
+    # ------------------------------------------------------------ panel figures
+    def _pan_new(self, number=1):
+        from ..report.panels import DEFAULTS
+        return dict(lay=dict(DEFAULTS), panels=[], auto=True, number=number, was=0, title="", legend="")          # was: the number it was saved with
 
-    def _rep_all(self, on):
-        for i in range(self.rep_list.count()): self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
+    # Figure 1, 2, 3 ... of this folder: self.pans in the order of their numbers; self.pan is the one in view
+    @property
+    def pan(self): return self.pans[self.pan_i]
+    @pan.setter
+    def pan(self, s): self.pans[self.pan_i] = s
 
-    def _report_fill(self):
-        if not hasattr(self, "rep_list"): return
-        from ..report import plots, defaults, methods
-        keep = {self.rep_list.item(i).data(Qt.UserRole): self.rep_list.item(i).checkState() for i in range(self.rep_list.count())}
-        self.rep_list.clear()
-        if not getattr(self, "R", None): return
-        keep.update({self.pan_list.item(i).data(Qt.UserRole): self.pan_list.item(i).checkState() for i in range(self.pan_list.count())})
-        self.pan_list.clear()
-        for r in plots.figures(self.R):   # single figures in the report list, multi-panel figures in their own list
-            lst = self.pan_list if r.get("kind") == "composite" else self.rep_list
-            it = QListWidgetItem(QIcon(r["files"]["png"]), f"{r['title']}    ({r['id']})"); it.setData(Qt.UserRole, r["id"])
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable); it.setCheckState(keep.get(r["id"], Qt.Checked)); lst.addItem(it)
-        self.pan_list.setVisible(self.pan_list.count() > 0); self.pan_none.setVisible(self.pan_list.count() == 0)
-        d = defaults(self.R)
-        for k in ("title", "subtitle", "file_name"): self.rep[k].setPlaceholderText(d[k])
+    def _pan_book(self, figs=None, at=0): self.pans = figs or [self._pan_new()]; self.pan_i = max(0, min(at, len(self.pans) - 1)); self.pan_sel = None
+
+    def _pan_from(self, r):
+        from ..report import panels as PN
+        f = PN.from_record(r); return f and dict(self._pan_new(), **f, was=f["number"], auto=False, own=True)
+
+    def _pan_open(self):
+        """The figures of this folder: the ones being made when it was last open, and the saved ones."""
+        from ..report import plots
+        recs = plots.figures(self.R) if self.R else []; ids = {r["id"] for r in recs if r.get("kind") != "composite"}; figs, at = [], 0
+        try: d = json.loads(QSettings("ursoSOFT", "ursoDATA").value("panel_figures") or "{}").get(str(self.R.outdir)) or {}; figs = [dict(self._pan_new(), **f) for f in d.get("figs", [])]; at = int(d.get("at", 0))
+        except Exception: figs = []
+        have = {f[k] for f in figs for k in ("number", "was")}
+        for r in recs:
+            f = self._pan_from(r) if r.get("kind") == "composite" else None
+            if f and f["number"] not in have: figs.append(f)
+        now = figs[at] if at < len(figs) else None; figs = [f for f in figs if any(p["id"] in ids for p in f["panels"])]; figs.sort(key=lambda f: f["number"]); self._pan_book(figs, next((i for i, f in enumerate(figs) if f is now), 0)); self._pan_known(ids); self.pan_hist.reset(); self._pan_sync()
+
+    def _pan_known(self, ids=None):
+        """Leave out panels whose saved figure is gone."""
+        ids = {k for k, r in self.recs.items() if r.get("kind") != "composite"} if ids is None else ids; i = self.pan_i
+        for k, f in enumerate(self.pans):
+            ps = [p for p in f["panels"] if p["id"] in ids]
+            if len(ps) != len(f["panels"]): f["panels"] = ps; self.pan_i = k; self._pan_layout(); self.pan_sel = None
+        self.pan_i = i
+
+    def _pan_keep(self):
+        """Remember the figures of this folder, also the ones not saved yet (the last 20 folders)."""
+        if not self.R: return
+        q = QSettings("ursoSOFT", "ursoDATA")
+        try: d = json.loads(q.value("panel_figures") or "{}")
+        except Exception: d = {}
+        d.pop(str(self.R.outdir), None); d[str(self.R.outdir)] = dict(figs=self.pans, at=self.pan_i); q.setValue("panel_figures", json.dumps(dict(list(d.items())[-20:])))
+
+    def _pan_state(self, f):
+        from ..report import panels as PN
+        return "" if not f["panels"] else "saved" if PN.is_saved(f, self.recs.get(f"Figure_{f['number']}")) else "changed"
+
+    def _pan_tabs_fill(self):
+        if hasattr(self, "fig_tabs"): self.fig_tabs.fill([(f"Figure {f['number']}", self._pan_state(f)) for f in self.pans], self.pan_i); n = sum(bool(f["panels"]) for f in self.pans); self.pan_all.setVisible(n > 1); self.pan_all.setText(f"Make all {n} figures")
+
+    def _pan_show(self):
+        """Another figure is in view."""
+        self.pan_sel = None; self._strip_marks(); self._pan_pick(None); self._drawn.pop("panel", None); self._pan_keep()
+        if self.current == "plots" and self.studio_mode == "panel": self._pan_timer.start()
+
+    def _pan_go(self, i):
+        if i == self.pan_i: return self._pan_tabs_fill()
+        if self.pan_hist.t.isActive(): self.pan_hist.note()
+        self.pan_i = i
+        if self.pan_hist.now: self.pan_hist.now["at"] = i          # looking at another figure is not a step to undo
+        self._pan_show()
+
+    def _pan_free(self, after=0):
+        """The first number that is not in use."""
+        used = {f["number"] for f in self.pans} | {int(k.split("_")[1]) for k, r in self.recs.items() if r.get("kind") == "composite" and k.split("_")[-1].isdigit()}
+        return next(n for n in range(after + 1, 1000) if n not in used)
+
+    def _pan_sorted(self, f):
+        """Keep the figures in the order of their numbers, with f in view."""
+        self.pans.sort(key=lambda x: x["number"]); self.pan_i = next(i for i, x in enumerate(self.pans) if x is f); self._pan_show(); self.pan_hist.soon()
+
+    def _pan_add(self):
+        n = self._pan_new(self._pan_free()); L = self.pan["lay"]; n["lay"].update({k: L[k] for k in L if k not in ("height", "arrange", "ncols")}); self.pans.append(n); self._pan_sorted(n)          # same width, spaces, letters and look as the figure before it
+
+    def _pan_twin(self):
+        import copy
+        n = copy.deepcopy(self.pan); n.update(number=self._pan_free(self.pan["number"]), was=0); self.pans.append(n); self._pan_sorted(n)
+
+    def _pan_renumber(self, n):
+        """Give the figure in view another number; a figure that has it takes the old one."""
+        f = self.pan
+        if n == f["number"]: return
+        for o in self.pans:
+            if o["number"] == n: o["number"] = f["number"]
+        f["number"] = n; self._pan_sorted(f)
+
+    def _pan_move(self, d):
+        i = self.pan_i + d
+        if 0 <= i < len(self.pans): self._pan_renumber(self.pans[i]["number"])
+
+    def _pan_delete(self):
+        from ..report import plots
+        f = self.pan; n = f["was"] or f["number"]; r = self.recs.get(f"Figure_{n}")
+        if any(o is not f and n in (o["number"], o["was"]) for o in self.pans): r = None          # that place now belongs to another figure
+        if r and QMessageBox.question(self, "Delete figure", f"Take Figure {f['number']} out of Plot studio and Report? Its PNG and PDF stay in the figures folder.") != QMessageBox.Yes: return
+        self.pans.pop(self.pan_i); self._pan_book(self.pans, self.pan_i)
+        if r: plots.remove_figure(self.R, r["id"]); self._gallery_fill(); self._report_fill()
+        self._pan_show(); self.pan_hist.soon()
+
+    def _pan_menu(self, i, pos): self._pan_go(i); m = QMenu(self); self._pan_menu_fill(m); m.exec(pos); m.deleteLater()
+
+    def _pan_menu_fill(self, m):
+        m.clear(); i, n = self.pan_i, self.pan["number"]; m.addAction("Duplicate", self._pan_twin).setEnabled(bool(self.pan["panels"]))
+        if i: m.addAction(f"Move left (swap with Figure {self.pans[i - 1]['number']})", lambda: self._pan_move(-1))
+        if i < len(self.pans) - 1: m.addAction(f"Move right (swap with Figure {self.pans[i + 1]['number']})", lambda: self._pan_move(1))
+        m.addSeparator(); m.addAction(f"Delete Figure {n}", self._pan_delete)
+
+    def _panel_page(self):
+        from ..report import panels as PN
+        self._pan_book(); w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(u(24)); m = QVBoxLayout(); m.setSpacing(u(8)); self.fig_tabs = FigTabs(); self.fig_tabs.picked.connect(self._pan_go); self.fig_tabs.added.connect(self._pan_add); self.fig_tabs.menu.connect(self._pan_menu); self.fig_tabs.more.menu().aboutToShow.connect(lambda: self._pan_menu_fill(self.fig_tabs.more.menu())); m.addWidget(self.fig_tabs); self.canvas = PanelCanvas(); self.canvas.picked.connect(self._pan_pick); self.canvas.placed.connect(self._pan_placed); self.canvas.removed.connect(self._pan_remove); self.canvas.double.connect(lambda i: self._pan_edit_fig()); m.addWidget(self.canvas, 1)
+        col_ = QWidget(); col_.setFixedWidth(u(300)); T.BUS.changed.connect(lambda: col_.setFixedWidth(u(300)))
+        self.canvas_hint = dim("Drag a panel to move it, or a corner to resize it. Pink lines show what it lines up with.", wrap=False, k=.9); self.cap_l = QHBoxLayout(); self.cap_l.setSpacing(u(10)); self.pan_fig = scaled(QLabel(), 1.0, True); self.cap_l.addWidget(self.pan_fig); m.addLayout(self.cap_l); m.addWidget(self.canvas_hint); h.addLayout(m, 1); R = QVBoxLayout(col_); R.setContentsMargins(0, 0, 0, 0); R.setSpacing(u(12)); h.addWidget(col_)
+        self.pan_tabs = Segmented([("Layout", "layout"), ("Panel", "panel"), ("Letters", "letters"), ("Legend", "legend")], "layout", fill=True); self.pan_tabs.setProperty("strong", True); th = QHBoxLayout(); th.setContentsMargins(0, 0, u(12), 0); th.addWidget(self.pan_tabs); R.addLayout(th); self.pan_stack = QStackedWidget(); R.addWidget(self.pan_stack, 1); self.pan_tabs.picked.connect(lambda k: self.pan_stack.setCurrentIndex(("layout", "panel", "letters", "legend").index(k)))
+        def mm(lo, hi, fn, step=1.0, tip=""):
+            s = QDoubleSpinBox(); s.setDecimals(1); s.setRange(lo, hi); s.setSingleStep(step); s.setSuffix(" mm"); s.setKeyboardTracking(False); s.setToolTip(tip); s.valueChanged.connect(lambda v: None if self._syncing else fn(v)); f = StepField(s); f.val = s; return f
+        def pair(a, la, b, lb):
+            q = QWidget(); g = QHBoxLayout(q); g.setContentsMargins(0, 0, 0, 0); g.setSpacing(u(10))
+            for l, x in ((la, a), (lb, b)): c = QVBoxLayout(); c.setSpacing(u(3)); c.addWidget(dim(l, wrap=False, k=.9)); c.addWidget(x); g.addLayout(c, 1)
+            return q
+        lay = lambda k, again=True: lambda v: self._lay_set(k, v, again); LK = [("Same as each figure", "")] + [(b, a) for a, b in self.STYLE["look"]["choices"]]; W = self.pan_w = {}
+        # Layout
+        sc, v = side_column(300); self.pan_stack.addWidget(sc); v.addWidget(h2("Figure size")); W["preset"] = Combo([(b, a) for a, b in PN.WIDTHS] + [("Own size", 0)], lambda k: k and self._lay_set("width", float(k))); v.addWidget(W["preset"]); W["width"], W["height"] = mm(40, 400, lay("width")), mm(30, 400, lay("height")); v.addWidget(pair(W["width"], "Width", W["height"], "Height"))
+        v.addSpacing(u(4)); v.addWidget(h2("Arrange")); W["arrange"] = Tiles(ArrangeTile, PN.ARRANGE); W["arrange"].picked.connect(lay("arrange")); v.addWidget(W["arrange"]); g = Form(); v.addLayout(g); W["ncols"] = g.add("Panels per row", Combo([("Automatic", 0)] + [(str(i), i) for i in range(1, 7)], lay("ncols"))); self._grid_form = g
+        v.addSpacing(u(4)); v.addWidget(h2("Space")); f = Form(); v.addLayout(f); W["gap_x"], W["gap_y"], W["edge"] = f.add("Side by side", mm(0, 40, lay("gap_x"), .5)), f.add("Above and below", mm(0, 40, lay("gap_y"), .5)), f.add("Around the edge", mm(0, 40, lay("edge"), .5))
+        v.addSpacing(u(4)); f = Form(); v.addLayout(f)
+        for k, lbl, tip in (("line_up", "Line up the axes", "The plot areas of panels in one row or column start and end at the same place"), ("same_height", "Same height in each row", "Changing the height of a panel changes the ones next to it")): s = Switch(tip); s.toggled.connect(lambda on, k=k: None if self._syncing else self._lay_set(k, on, False)); q = row(lbl, s); f.add("", q, wide=True); W[k] = s
+        W["look"] = f.add("Look", Combo(LK, lay("look", False))); v.addStretch(1)
+        # Panel
+        sc, v = side_column(300); self.pan_stack.addWidget(sc); self.pan_none = dim("Click a panel in the figure to change it.", k=1.0); v.addWidget(self.pan_none); b = QWidget(); self.pan_box = b; v.addWidget(b); v.addStretch(1); v = QVBoxLayout(b); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(u(10)); q = QHBoxLayout(); self.pan_name = scaled(QLabel(), 1.06, True); self.pan_name.setWordWrap(True); q.addWidget(self.pan_name, 1); q.addWidget(button("Edit figure", self._pan_edit_fig, "link", "Open it under Single figure")); v.addLayout(q)
+        place = lambda k: lambda x: self._pan_num(k, x); W["w"], W["h"], W["x"], W["y"] = (mm(PN.MIN_MM if k in "wh" else 0, 400, place(k)) for k in "whxy"); v.addWidget(pair(W["w"], "Width", W["h"], "Height")); v.addWidget(pair(W["x"], "From left", W["y"], "From top"))
+        al = Segmented([(ic, k) for ic, k, _ in ALIGN], icons=True, tight=True, fill=True, tips=[t for _, _, t in ALIGN]); al.picked.connect(lambda k: (al.set(None), self._pan_align(k))); self.no_tools.append(al); v.addWidget(al); f = Form(); v.addLayout(f); W["plook"] = f.add("Look", Combo(LK[1:], lambda k: self._pan_set("look", k)))
+        for k, lbl, tip in (("text7", "Keep text at 7 pt", "Off: the panel uses the saved picture as it is"), ("legend", "Show color key", "")): s = Switch(tip); s.toggled.connect(lambda on, k=k: None if self._syncing else self._pan_set(k, on)); f.add("", row(lbl, s), wide=True); W[k] = s
+        self.pan_text7 = f; q = QHBoxLayout(); q.setSpacing(u(8)); self.pan_swap = button("Swap", self._pan_swap); q.addWidget(self.pan_swap, 1); q.addWidget(button("Remove", lambda: self._pan_remove(self.pan_sel)), 1); v.addLayout(q)
+        # Letters
+        sc, v = side_column(300); self.pan_stack.addWidget(sc); v.addWidget(h2("Letters")); W["letters"] = Segmented([(b, a) for a, b in PN.LETTERS], fill=True, tight=True); W["letters"].picked.connect(lay("letters", False)); v.addWidget(W["letters"]); f = Form(); v.addLayout(f)
+        def pt(k, lo, hi): s = QDoubleSpinBox(); s.setDecimals(1); s.setRange(lo, hi); s.setSuffix(" pt"); s.setKeyboardTracking(False); s.valueChanged.connect(lambda x: None if self._syncing else self._lay_set(k, x, False)); q = StepField(s); q.val = s; return q
+        W["letter_size"] = f.add("Letter size", pt("letter_size", 5, 36)); s = Switch("Bold letters"); s.toggled.connect(lambda on: None if self._syncing else self._lay_set("letter_bold", on, False)); W["letter_bold"] = s; f.add("", row("Bold letters", s), wide=True); W["font_size"] = f.add("Text in panels", pt("font_size", 4, 14))
+        v.addStretch(1)
+        # Legend, and the number and title under the figure
+        sc, v = side_column(300); self.pan_stack.addWidget(sc); v.addWidget(h2("Figure")); f = Form(); v.addLayout(f); n = QSpinBox(); n.setRange(1, 99); n.setKeyboardTracking(False); n.valueChanged.connect(lambda x: None if self._syncing else self._pan_renumber(x)); q = StepField(n); q.val = n; W["number"] = f.add("Number", q)
+        self.pan_title = QLineEdit(); self.pan_title.setAccessibleName("Title of the figure"); self.pan_title.setToolTip("Title of the figure in the report. Empty: written for you"); self.pan_title.textEdited.connect(lambda t: self._pan_word("title", t)); self.cap_l.addWidget(self.pan_title, 1); v.addWidget(dim("Legend", wrap=False, k=.9)); self.pan_legend = HintText(); self.pan_legend.setAccessibleName("Legend of the figure"); self.pan_legend.setMinimumHeight(u(230)); self.pan_legend.textChanged.connect(lambda: None if self._syncing else self._pan_word("legend", self.pan_legend.toPlainText())); v.addWidget(self.pan_legend, 1)
+        q = QHBoxLayout(); q.setContentsMargins(0, 0, u(12), 0); q.setSpacing(u(8)); cl = button("Clear", self._pan_clear); self.no_tools.append(cl); q.addWidget(cl); self.pan_make = button("Make figure", self._pan_make, "primary"); q.addWidget(self.pan_make, 1); R.addLayout(q); self.pan_all = button("Make all figures", self._pan_make_all, None, "Save every figure again as PNG and PDF, in the order of their numbers"); q = QHBoxLayout(); q.setContentsMargins(0, 0, u(12), 0); q.addWidget(self.pan_all, 1); R.addLayout(q); return w
+
+    # ---- state
+    def _places(self): return [(p["x"], p["y"], p["w"], p["h"]) for p in self.pan["panels"]]
+
+    def _set_places(self, ps):
+        for p, q in zip(self.pan["panels"], ps): p.update(zip("xywh", (round(float(v), 2) for v in q)))
+
+    def _pan_layout(self):
+        """Put the panels where the arrangement says."""
+        from ..report import panels as PN
+        L, n = self.pan["lay"], len(self.pan["panels"])
+        if self.pan["auto"] and n: L["height"] = PN.auto_height(n, L)
+        self._set_places(PN.arrange(n, L)); self.pan["own"] = False
+
+    def _pan_changed(self, draw=True):
+        self._pan_sync(); self.pan_hist.soon(); self._pan_keep(); self._drawn.pop("panel", None)
+        if draw and self.current == "plots" and self.studio_mode == "panel": self._pan_timer.start()
+
+    def _pan_put(self, s):
+        """Undo and redo put a whole state back."""
+        sel = self.pan_sel if s["at"] == self.pan_i else None; self._pan_book(s["figs"], s["at"]); self.pan_sel = sel; self._pan_known(); s = self.pan; self._pan_keep()
+        if self.pan_sel is not None and self.pan_sel >= len(s["panels"]): self.pan_sel = None
+        self._strip_marks(); self._pan_sync(); self._drawn.pop("panel", None); self._pan_timer.start()
+
+    def _pan_sync(self):
+        """Every control shows the figure as it is now."""
+        from ..report import panels as PN
+        if not hasattr(self, "pan_title"): return
+        self._pan_tabs_fill(); self.pan_fig.setText(f"Figure {self.pan['number']}.")
+        L, ps, i = self.pan["lay"], self.pan["panels"], self.pan_sel; W = self.pan_w; self._syncing = True; low = L["letters"] in ("lower", "paren"); name = lambda k: PN.letter(k, "lower" if low else "upper")
         try:
-            from ..report import _version
-            para, refs = methods.methods(self.R, _version()); self._refs = refs
-            self.rep_methods.setPlainText(para + "\n\nReferences\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(refs, 1)))
-        except Exception as e:
-            self.rep_methods.setPlainText(f"(methods not available: {e})")
+            W["preset"].set(next((a for a, _ in PN.WIDTHS if abs(a - L["width"]) < .1), 0))
+            for k in ("width", "height", "gap_x", "gap_y", "edge", "letter_size", "font_size"): W[k].val.setValue(L[k])
+            for k in ("line_up", "same_height", "letter_bold"): W[k].setChecked(L[k])
+            W["arrange"].set("" if self.pan.get("own") else L["arrange"]); W["ncols"].set(L["ncols"]); self._grid_form.show_row(W["ncols"], L["arrange"] in ("grid", "custom")); W["look"].set(L["look"]); W["letters"].set(L["letters"]); W["number"].val.setValue(self.pan["number"])
+            if self.pan_title.text() != self.pan["title"]: self.pan_title.setText(self.pan["title"])
+            if self.pan_legend.toPlainText() != self.pan["legend"]: self.pan_legend.setPlainText(self.pan["legend"])
+            ids = [p["id"] for p in ps]; self.pan_title.setPlaceholderText(PN.auto_title(self.R, ids) if self.R and ids else "Automatic"); on = i is not None and i < len(ps); self.pan_box.setVisible(on); self.pan_none.setVisible(not on); self.pan_tabs.label("panel", f"Panel {name(i)}" if on else "Panel")
+            if on:
+                p = ps[i]; r = self.recs.get(p["id"], {}); self.pan_name.setText(r.get("title", "")); [W[k].val.setValue(p[k]) for k in "whxy"]; W["plook"].set(p.get("look") or L["look"] or (r.get("style") or {}).get("look", "ursodata")); W["text7"].setChecked(p.get("text7", True)); W["legend"].setChecked(p.get("legend", True)); drawn = r.get("kind") not in TABLES
+                for k in ("plook",): self.pan_text7.show_row(W[k], drawn)
+                [W[k].parentWidget().setVisible(drawn) for k in ("text7", "legend")]; self.pan_swap.setVisible(len(ps) > 1); self.pan_swap.setText(f"Swap with {name(i - 1 if i else 1)}")
+        finally: self._syncing = False
+        for t in getattr(self, "al_tools", []): t.setEnabled(on)
+        for t, need in zip(getattr(self, "same_tools", []), (2, 2, 3, 3)): t.setEnabled(on and len(ps) >= need)
+        self.pan_make.setEnabled(bool(ps)); self.canvas.set_state(L["width"], L["height"], L["edge"], self._places(), i, [name(k) for k in range(len(ps))])
 
-    def _rep_opts(self):
-        o = {k: (w.isChecked() if isinstance(w, QCheckBox) else w.text().strip()) for k, w in self.rep.items()}
-        for k, e in getattr(self, "tpl", {}).items(): o[f"template_{k}"] = e.text().strip()
-        return o
+    def _legend_hint(self):
+        from ..report import panels as PN
+        ps = self.pan["panels"]
+        try: t = PN.auto_legend(self.R, [p["id"] for p in ps], self.pan["lay"]["letters"], ps, self.pan["lay"]) if ps else ""
+        except Exception: t = ""
+        self.pan_legend.set_hint(t or "Automatic")
 
-    def _rep_make(self, kind, panels=False):
-        if not getattr(self, "R", None): return QMessageBox.information(self, "Report", "Load a results folder first.")
-        from .. import report as RP
-        lst, out = (self.pan_list, self.pan_out) if panels else (self.rep_list, self.rep_out)
-        ids = [lst.item(i).data(Qt.UserRole) for i in range(lst.count()) if lst.item(i).checkState() == Qt.Checked]
-        if panels and not ids: return QMessageBox.information(self, "Multi-panel figure report", "Tick at least one multi-panel figure (make them in the Plot studio).")
-        R, o, done = self.R, self._rep_opts(), {}
-        tp = o.get(f"template_{kind}")
-        if tp and not Path(tp).is_file():
-            QMessageBox.warning(self, "Template", f"The template file is missing:\n{tp}\n\nThe report will use plain black Arial."); o[f"template_{kind}"] = ""
-        if panels: fn = lambda *a, **k: RP.build_panels(*a[:2], kind=kind, options=a[2], **k)
-        else: fn = {"pptx": RP.build_pptx, "docx": RP.build_docx, "pdf": RP.build_pdf}[kind]
-        def job(log): done["p"] = fn(R, ids, o, log=log)
+    # ---- changes
+    def _lay_set(self, k, v, again=True):
+        L = self.pan["lay"]
+        if L.get(k) == v: return
+        old = L["width"], L["height"]; L[k] = v
+        if k == "height": self.pan["auto"] = False
+        if k == "look":
+            for p in self.pan["panels"]: p.pop("look", None)
+        if again and k in ("width", "height") and self.pan.get("own"):          # panels moved by hand keep their proportions
+            fx, fy = L["width"] / old[0], L["height"] / old[1]; self._set_places([(x * fx, y * fy, w * fx, h * fy) for x, y, w, h in self._places()])
+        elif again: self._pan_layout()
+        self._strip_marks(); self._pan_changed()
+
+    def _pan_word(self, k, v): self.pan[k] = v; self.pan_hist.soon(); self._pan_keep(); self._pan_tabs_fill()
+
+    def _pan_toggle(self, fid):
+        ps = self.pan["panels"]; i = next((k for k, p in enumerate(ps) if p["id"] == fid), None); ps.append(dict(id=fid)) if i is None else ps.pop(i); self.pan_sel = None; self._pan_layout(); self._strip_marks(); self._pan_changed()
+
+    def _pan_pick(self, i):
+        self.pan_sel = i if i is not None and i >= 0 else None; self._pan_sync(); k = "panel" if self.pan_sel is not None else "layout"
+        if self.pan_tabs.key() not in ("letters", "legend") or self.pan_sel is not None: self.pan_tabs.set(k); self.pan_stack.setCurrentIndex(("layout", "panel").index(k))
+
+    def _pan_place(self, i, q, done=True):
+        """Panel i gets this place; the ones next to it follow when a row keeps one height."""
+        from ..report import panels as PN
+        L = self.pan["lay"]; ps = self._places(); old = ps[i]; q = PN.clamp(q, L["width"], L["height"])
+        if L["same_height"] and (abs(q[3] - old[3]) > .01):
+            for k, p in enumerate(ps):
+                if k != i and abs(p[1] - old[1]) <= 3: ps[k] = PN.clamp((p[0], q[1] if abs(q[1] - old[1]) > .01 else p[1], p[2], q[3]), L["width"], L["height"])
+        ps[i] = q; self.pan["own"] = True; self._set_places(ps); self._pan_changed(done)
+
+    def _pan_placed(self, i, q): self._pan_place(i, q)
+
+    def _pan_num(self, k, v):
+        i = self.pan_sel
+        if i is not None: p = self.pan["panels"][i]; q = dict({a: p[a] for a in "xywh"}, **{k: v}); self._pan_place(i, (q["x"], q["y"], q["w"], q["h"]))
+
+    def _pan_many(self, ps): self.pan["own"] = True; self._set_places(ps); self._pan_changed()
+
+    def _pan_align(self, how):
+        from ..report import panels as PN
+        L = self.pan["lay"]; ps = self._places()
+        if self.pan_sel is not None: ps[self.pan_sel] = PN.align(ps, self.pan_sel, how, L["width"], L["height"], L["edge"]); self._pan_many(ps)
+
+    def _pan_match(self, how):
+        from ..report import panels as PN
+        L = self.pan["lay"]
+        if self.pan_sel is not None: self._pan_many(PN.match(self._places(), self.pan_sel, how, L["width"], L["height"]))
+
+    def _pan_spread(self, how):
+        from ..report import panels as PN
+        if self.pan_sel is not None: self._pan_many(PN.spread(self._places(), self.pan_sel, how))
+
+    def _pan_set(self, k, v):
+        if self.pan_sel is not None: self.pan["panels"][self.pan_sel][k] = v; self._pan_changed()
+
+    def _pan_swap(self):
+        """The two figures change places; the frames stay."""
+        i = self.pan_sel; ps = self.pan["panels"]
+        if i is None or len(ps) < 2: return
+        o = i - 1 if i else 1; q = self._places(); ps[i], ps[o] = ps[o], ps[i]; self._set_places(q); self.pan_sel = o; self._strip_marks(); self._pan_changed()
+
+    def _pan_remove(self, i):
+        if i is None or i >= len(self.pan["panels"]): return
+        self.pan["panels"].pop(i); self.pan_sel = None
+        if not self.pan.get("own"): self._pan_layout()
+        self._strip_marks(); self._pan_pick(None); self._pan_changed()
+
+    def _pan_clear(self): self.pan = dict(self._pan_new(self.pan["number"]), was=self.pan["was"]); self.pan_sel = None; self._strip_marks(); self._pan_pick(None); self._pan_changed()
+
+    def _pan_edit_fig(self):
+        i = self.pan_sel; r = self.recs.get(self.pan["panels"][i]["id"]) if i is not None else None
+        if r: self._studio_mode("single"); self._fig_load(r)
+
+    def _pan_load(self, r):
+        """A panel figure made earlier, to change it."""
+        f = self._pan_from(r)
+        if not f: return self._open_link(r["files"]["png"])      # made by an older version: only its picture is known
+        i = next((i for i, o in enumerate(self.pans) if f["number"] == o["was"]), None)
+        if i is None: i = next((i for i, o in enumerate(self.pans) if f["number"] == o["number"]), None)
+        if i is not None: return self._pan_go(i)
+        self.pans.append(f); self._pan_sorted(f)
+
+    def _pan_draw(self):
+        if not self.R or self.current != "plots" or self.studio_mode != "panel" or self._drawn.get("panel"): return
+        if self.canvas.busy(): return self._pan_timer.start()
+        from ..report import panels as PN
+        self._drawn["panel"] = True; ps = self.pan["panels"]; self.canvas_hint.setVisible(bool(ps)); self._legend_hint()
+        if not ps: return self.canvas.set_png(None, "Click Save all figures below, or save your own under Single figure." if not any(r.get("kind") != "composite" for r in self.recs.values()) else "Click the saved figures below in the order you want them: A, B, C.")
+        try: QGuiApplication.setOverrideCursor(Qt.WaitCursor); self.canvas.set_png(PN.preview_png(self.R, ps, self.pan["lay"], dpi=self.canvas.dpi()))
+        except Exception as e: self.canvas.set_png(None, f"This figure can't be drawn: {e}")
+        finally: QGuiApplication.restoreOverrideCursor()
+
+    def _pan_copy(self):
+        if self.canvas.pm is not None: QGuiApplication.clipboard().setPixmap(self.canvas.pm); self.status.showMessage("The figure is copied")
+
+    def _pan_make(self): self._pan_save([self.pan])
+    def _pan_make_all(self): self._pan_save(self.pans)
+
+    def _pan_save(self, figs):
+        figs = [f for f in figs if f["panels"]]
+        if not self.R or not figs: return
+        import copy
+        from ..report import panels as PN, plots
+        R, todo = self.R, copy.deepcopy(figs); ns = [f["number"] for f in todo]; keep = {f["number"] for f in self.pans if f["was"]}; old = {f["was"] for f in todo} - keep - {0}
+        def job(log):
+            for f in todo: PN.save(R, f["panels"], f["lay"], f["number"], f["title"], f["legend"], log=log)
+            for n in old: plots.remove_figure(R, f"Figure_{n}")          # saved under another number before
         def after():
-            p = done.get("p")
-            if p: out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp; ({len(ids)} figures) &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>")
-        name = {"pptx": "PowerPoint", "docx": "Word", "pdf": "PDF"}[kind]
-        self.bg(f"Make {name} " + ("multi-panel figure report" if panels else "report"), job, after=after)
-
-    def _pkg_report(self, fmt):
-        from ..report import session
-        R, only, done = getattr(self, "R", None), not self.pkg_all.isChecked(), {}
-        def job(log): done["p"] = session.build(R, fmt, log=log, only_used=only)
-        def after():
-            p = done.get("p")
-            if p: self.pkg_out.setText(f"✓ <a href='{p}'>{Path(p).name}</a> &nbsp;·&nbsp; <a href='folder:{Path(p).parent}'>Show in folder</a>"
-                                       + ("" if R else " &nbsp;(no results folder loaded: machine and packages only)"))
-        self.bg(f"Package report (.{fmt})", job, after=after)
-
-    def _rep_ris(self):
-        if not getattr(self, "R", None) or not getattr(self, "_refs", None): return
-        from ..report import methods
-        p = self.R.report_dir() / "references.ris"; p.write_text(methods.ris(self._refs)); self._open_link(f"folder:{p.parent}")
+            for f, n in zip(figs, ns): f["was"] = n
+            self._pan_keep(); self._gallery_fill(); self._report_fill(); self._pan_sync(); one = len(ns) == 1; self.status.showMessage((f"Figure {ns[0]} is" if one else f"{len(ns)} figures are") + " saved as PNG and PDF. " + ("It is" if one else "They are") + " also in Report.", 8000)
+        self.bg(f"Make Figure {ns[0]}" if len(ns) == 1 else f"Make {len(ns)} figures", job, after=after)

@@ -4,7 +4,7 @@ import gzip, shutil
 from pathlib import Path
 from ..config import Job, CHEMISTRIES, norm_chem
 from ..tools import run, need, star_read_cmd, star_check_reads
-from .fastq import find_fastqs, run_fastqc
+from .fastq import find_fastqs, run_fastqc, run_multiqc
 from .. import references as R
 
 
@@ -142,16 +142,12 @@ def run_singlecell(job: Job, log=print) -> dict:
         log(f"=== {sid}: FASTQ -> {job.backend} ===")
         if str(s.get("chemistry") or "").strip().lower() in ("", "auto", "detect"):
             from ..chemistry import resolve
-            s = dict(s, chemistry=resolve(s, job.whitelist_dir, log=log))
+            s["chemistry"] = resolve(s, job.whitelist_dir, log=log)      # kept in run_summary.json too
         if job.fastqc:
             fq = find_fastqs(s["fastq_dir"], s.get("fastq_prefix") or sid)
-            run_fastqc(sum(fq.values(), []), qc / sid, job.threads, log=log, dry_run=job.dry_run, multiqc=False)   # one MultiQC for all samples below
+            from .vdj import fastqs
+            vdj = [f for c in ("vdj_bcr", "vdj_tcr") for fs in (fastqs(s.get(c)) or {}).values() for f in fs]
+            run_fastqc(sum(fq.values(), []) + vdj, qc / sid, job.threads, log=log, dry_run=job.dry_run, multiqc=False)   # one MultiQC for all samples below
         out[sid] = RUNNERS[job.backend](job, s, outd, log)
-    if job.fastqc:
-        try:
-            run(["multiqc", "-f", "-o", qc, qc], log=log, dry_run=job.dry_run)
-        except FileNotFoundError:
-            log("⚠ MultiQC is not installed: no combined QC page (the FastQC reports are in the qc folder). Install fastqc in Packages to get both.")
-        except RuntimeError as e:
-            log(f"⚠ MultiQC failed ({e}); the FastQC reports are still in the qc folder.")
+    if job.fastqc: run_multiqc(qc, root, log=log, dry_run=job.dry_run)      # FastQC and STAR on one page
     return out

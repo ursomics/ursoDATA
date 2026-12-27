@@ -3,7 +3,7 @@
 # Card descriptions (shown under each card title)
 CARDS = {
     "experiment": "Tell ursoDATA what kind of data you have and where you are starting from. The explanation below changes with your choices.",
-    "your_data": "Pick the folder(s) with your data. Each sample found becomes one row of the sample sheet in step 3.",
+    "your_data": "Pick the folder(s) with your data. Each sample found becomes one row of the sample sheet.",
     "project": "Where the results go and which files to make. Both files hold the same counts and metadata, so most people keep both.",
     "reference": "The genome is used to align FASTQ reads and to add gene names and flags (mitochondrial, ribosomal) to the objects.",
     "own_genome": "Use this for a species or genome version that isn't in the table: a genome FASTA plus a matching gene annotation GTF.",
@@ -23,7 +23,7 @@ ABOUT = {
                  does="Looks through the folders you pick: FASTQ files, or existing pipeline output (Cell Ranger, STARsolo, kb, alevin-fry, Space Ranger…). It sees which one you have, sets the experiment, groups the files into samples and works out each sample's type.",
                  check="Every sample you expect is listed with the right type badge, and the outputs you want are ticked.",
                  more="FASTQ files are grouped by sample name (the part before _S1_L001_R1_001). Pipeline output is one folder per sample. "
-                      "VDJ / BCR / TCR folders are skipped. Untick a folder or a sample to leave it out. The project name labels the run; "
+                      "BCR and TCR libraries are listed apart from the samples and attached to the sample with the same name. Untick a folder or a sample to leave it out. The project name labels the run; "
                       "the file name is what the .rds and .h5ad files are called."),
     "refs": dict(icon="🧬", step="Genome", inp="Species", out="Index + gene names",
                  why="Reads are aligned to a genome, and every gene needs a name and flags such as mitochondrial or ribosomal.",
@@ -99,7 +99,7 @@ OPTIONS = {
 
 ASSAY = {
     "bulk": "Bulk RNA-seq: one expression profile per sample (tissue or sorted population). You get a samples × genes object.",
-    "singlecell": "Single-cell RNA-seq (10x Chromium and similar): thousands of cells per sample, each with its own barcode. You get a cells × genes object from the gene-expression (GEX) library. BCR / TCR (VDJ) clonotypes from Cell Ranger VDJ output are added to each cell; VDJ FASTQ files are recognised but not assembled here.",
+    "singlecell": "Single-cell RNA-seq (10x Chromium and similar): thousands of cells per sample, each with its own barcode. You get a cells × genes object from the gene-expression (GEX) library. BCR and TCR (VDJ) libraries are added to the cells too: from Cell Ranger or TRUST4 results, or from FASTQ files, which are assembled with TRUST4.",
     "spatial": "Spatial transcriptomics: expression plus each spot's or cell's position in the tissue (Visium, Visium HD, Xenium, CosMx).",
 }
 START = {

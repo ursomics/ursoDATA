@@ -1,7 +1,8 @@
-"""Package report (sessionInfo style) as Word (.docx) or PDF.
+"""The Methods and packages report as Word (.docx), PDF, or a page for the app.
 
-Lists the machine (OS, Python, R), the Python and R packages and command-line tools ursoDATA uses with their versions and whether
-they are installed (by default only the ones this run used), and the methods and settings of the run. Adapted from ursoTYPE.
+First the Methods section of a manuscript with its references (methods.full), then the Python and R packages and command-line
+tools with their versions (by default only the ones this run used), the settings of the run, and this computer (sessionInfo
+style). _parts() lists the content once; html(), _docx() and _pdf() only draw it. Adapted from ursoTYPE.
 """
 from __future__ import annotations
 import importlib.metadata as MD
@@ -27,10 +28,10 @@ PY_PACKAGES = [
     ("pyyaml", ["pyyaml", "PyYAML"], "yaml", "Settings files"),
     ("truststore", ["truststore"], "truststore", "Downloads with the system's security certificates"),
     ("certifi", ["certifi"], "certifi", "Fallback certificate list for downloads"),
-    ("matplotlib", ["matplotlib"], "matplotlib", "Plot studio figures and the PDF package report"),
+    ("matplotlib", ["matplotlib"], "matplotlib", "Plot studio figures and the PDF of this report"),
     ("pillow", ["pillow", "Pillow"], "PIL", "Images in reports"),
     ("python-pptx", ["python-pptx"], "pptx", "PowerPoint report"),
-    ("python-docx", ["python-docx"], "docx", "Word report and Word package report"),
+    ("python-docx", ["python-docx"], "docx", "Word reports"),
     ("flask", ["flask", "Flask"], "flask", "Web UI"),
     ("PySide6", ["PySide6"], "PySide6", "Desktop app"),
 ]
@@ -55,6 +56,7 @@ TOOLS = [
     ("HISAT2", "hisat2", ["--version"], "Bulk alignment"),
     ("featureCounts", "featureCounts", ["-v"], "Gene counts after HISAT2"),
     ("samtools", "samtools", ["--version"], "BAM sorting and indexing"),
+    ("TRUST4", "run-trust4", [], "BCR and TCR from FASTQ files"),
     ("FastQC", "fastqc", ["--version"], "Read quality reports"),
     ("MultiQC", "multiqc", ["--version"], "Summary of the FastQC reports"),
 ]
@@ -177,16 +179,8 @@ def _git_rev():
 
 
 def _ud_version():
-    """Version of the running code: pyproject.toml when run from a source folder (pip -e), else the installed metadata."""
-    try:
-        import re
-        pp = Path(__file__).resolve().parents[3] / "pyproject.toml"
-        m = re.search(r'^version\s*=\s*"([^"]+)"', pp.read_text(), re.M) if pp.exists() else None
-        if m: return m.group(1)
-    except Exception:
-        pass
-    try: return MD.version("ursodata")
-    except Exception: return ""
+    from ..updates import current_version
+    return current_version()
 
 
 def machine_info():
@@ -245,6 +239,9 @@ def used(job, res=None):
         if b == "star" or job.get("star_bam"): tl.add("samtools")
         if job.get("fastqc"): tl |= {"FastQC", "MultiQC"}
         py.add("truststore")
+    from ..pipelines.vdj import fastqs
+    if res is not None and res.vdj_only: tl = {"FastQC"} if res.fastqc_html() else set(); r = set()
+    if (res is not None and any((res.outdir / "vdj").glob("*/*_barcode_report.tsv"))) or any(fastqs(r.get(f"vdj_{c}")) for r in job.get("samples") or [] for c in ("bcr", "tcr")): tl.add("TRUST4")
     if "rds" in (job.get("formats") or []): r |= {"Seurat", "SeuratObject", "Matrix", "jsonlite"}
     if str(job.get("cell_metadata") or "").lower().endswith((".xlsx", ".xls")): py.add("openpyxl")
     if res is not None:
@@ -255,32 +252,47 @@ def used(job, res=None):
     return py, r, tl
 
 
+def run_versions(job, outdir):
+    """{name: version} of what a run that just finished used, for run_summary.json, so the methods stay right after an update."""
+    from types import SimpleNamespace
+    upy, ur, ut = used(job, SimpleNamespace(outdir=Path(outdir), vdj_only=False, fastqc_html=lambda: []))
+    out = {"ursoDATA": _ud_version(), "Python": platform.python_version()}
+    out.update({x["name"]: x["version"] for x in python_packages() if x["name"] in upy and x["version"]})
+    if ut: out.update({x["name"]: x["version"] for x in tool_versions(ut) if x["version"]})
+    if ur:
+        r = r_info(job); out.update({k: v for k, v in r["packages"].items() if v})
+        if r["version"]: out["R"] = r["version"]
+    return out
+
+
 def collect(res=None, log=None, only_used=True):
     """res: a report.Results (or None). only_used: list only what this run used; otherwise everything ursoDATA can use."""
     log = log or (lambda m: None)
     job = dict(res.job) if res is not None else {}
-    log("Package report: reading Python packages")
+    log("Methods and packages: reading Python packages")
     m = machine_info(); py = python_packages()
     upy, ur, ut = used(job, res)
     has = bool(job); only = bool(only_used and has)
-    log("Package report: asking the command-line tools for their versions")
+    log("Methods and packages: asking the command-line tools for their versions")
     tools = tool_versions(ut if only else None)
     need_r = (not only) or bool(ur)
-    if need_r: log("Package report: asking R for its version and packages (a few seconds)")
+    if need_r: log("Methods and packages: asking R for its version and packages (a few seconds)")
     r = r_info(job) if need_r else dict(rscript="", version="(not used)", platform="", running="", blas="", lapack="", lib="", bioc="", packages={})
     for x in py: x["used"] = x["name"] in upy
     for x in tools: x["used"] = x["name"] in ut
     rp = [dict(name=n, version=r["packages"].get(n, ""), installed=bool(r["packages"].get(n)), what=w, used=n in ur) for n, w in R_PACKAGES]
+    rec = (res.summary.get("versions") or {}) if res is not None else {}      # written down when the run finished
+    for x in py + tools + rp:
+        if x["used"] and rec.get(x["name"]): x["version"] = rec[x["name"]]
     proj = None
     if res is not None:
-        f = res.facts()
-        try:
-            from .methods import methods as _m
-            meth = _m(res, m["ursodata"])[0]
-        except Exception:
-            meth = ""
+        from . import methods as M
+        f = res.facts(); names = lambda lst: [x["name"] for x in lst if x["used"]]
+        vers = {**{x["name"]: x["version"] for x in py + tools + rp if x["used"] and x["version"]}, "ursoDATA": rec.get("ursoDATA") or m["ursodata"],
+                "Python": rec.get("Python") or m["python"], "R": rec.get("R") or r["version"]}
+        meth = M.full(res, dict(versions=vers, python=names(py), r=names(rp), tools=names(tools), os=f"{m['os']} ({m['machine']})", recorded=bool(rec)))
         proj = dict(name=res.name, outdir=str(res.outdir), cells=(f"{f['n_cells']:,} cells × {f['n_genes']:,} genes" if f.get("n_cells") and f.get("n_genes") else ""),
-                    samples=str(f.get("n_samples") or ""), reference=f.get("reference") or "", method=meth, settings=run_settings(job) if job else [])
+                    samples=str(f.get("n_samples") or ""), reference=f.get("reference") or "", methods=meth, settings=run_settings(job) if job else [])
     if only:
         py = [x for x in py if x["used"]]; rp = [x for x in rp if x["used"]]; tools = [x for x in tools if x["used"]]
     return dict(machine=m, python=py, r=r, r_packages=rp, tools=tools, project=proj, generated=time.strftime("%Y-%m-%d %H:%M"),
@@ -308,7 +320,7 @@ def session_text(info):
 def _pkg_rows(lst, used_col, first="Package"):
     rows = []
     for x in lst:
-        row = [x["name"], x["version"] if x["installed"] else "–", "installed" if x["installed"] else "not installed"]
+        row = [x["name"], x["version"] or "–", "installed" if x["installed"] else "not installed"]
         if used_col: row.append("yes" if x.get("used") else "")
         rows.append(row + [x["what"]])
     return [first, "Version", "Status"] + (["Used here"] if used_col else []) + ["Used for"], rows
@@ -328,34 +340,36 @@ def _machine_rows(info):
 
 def _project_rows(pr):
     rows = [("Run", pr["name"]), ("Output folder", pr["outdir"])]
-    for k, lab in (("cells", "Data"), ("samples", "Samples"), ("reference", "Reference")):
+    for k, lab in (("cells", "Data"), ("samples", "Samples")):
         if pr[k]: rows.append((lab, pr[k]))
     return rows
 
 
 # ---------------------------------------------------------------------------------------------------- writers
-def build(res=None, fmt="docx", out=None, log=None, only_used=True):
+def build(res=None, fmt="docx", out=None, log=None, only_used=True, parts=None):
+    """parts: names from PARTS to include (None: all)."""
+    if parts is not None and (not parts or set(parts) - set(PARTS)): raise ValueError("Choose at least one part of: " + ", ".join(PARTS))
     fmt = fmt.lower().lstrip(".")
     if fmt not in ("docx", "pdf"): raise ValueError("Format must be docx or pdf")
     if fmt == "docx" and importlib.util.find_spec("docx") is None:
         raise RuntimeError("python-docx is not installed. Choose PDF, or install python-docx.")
     log = log or print
-    info = collect(res, log, only_used)
+    info = dict(collect(res, log, only_used), parts=parts)
     if out is None:
         base = res.report_dir() if res is not None else Path.home() / "ursodata_out" / "report"
         base.mkdir(parents=True, exist_ok=True)
         from .plots import slug
-        out = base / f"{slug(res.name) if res is not None else 'ursodata'}_packages.{fmt}"
+        out = base / f"{slug(res.name) if res is not None else 'ursodata'}_methods_packages.{fmt}"
     out = Path(out); out.parent.mkdir(parents=True, exist_ok=True)
     (_docx if fmt == "docx" else _pdf)(info, out)
-    log(f"Package report → {out}")
+    log(f"Methods and packages report → {out}")
     return str(out)
 
 
 def _subtitle(info):
-    what = ("only the packages and tools this analysis actually used" if info["only_used"] else
-            "every package and tool ursoDATA can use" + (", with the ones this analysis used marked" if info["has_project"] else ""))
-    return f"Generated {info['generated']} · sessionInfo-style record of the software behind this analysis · {what}"
+    if info.get("parts") is not None and not {"packages", "tools"} & set(info["parts"]): return f"Written by ursoDATA {info['machine']['ursodata']} on {info['generated']}."
+    what = "The tables list what this run used" if info["only_used"] else "The tables list everything ursoDATA can use" + (", with what this run used marked" if info["has_project"] else "")
+    return f"Written by ursoDATA {info['machine']['ursodata']} on {info['generated']}. {what}."
 
 
 def _pkg_heading(info, lang):
@@ -365,7 +379,64 @@ def _pkg_heading(info, lang):
 
 def _title(info):
     pr = info["project"]
-    return "ursoDATA package report" + (f": {pr['name']}" if pr else "")
+    return "Methods and packages" + (f": {pr['name']}" if pr else "")
+
+
+PARTS = ("methods", "references", "check", "packages", "tools", "settings", "computer")      # what can be left out, in order
+_PART = {"r": "packages", "session": "computer"}
+
+
+def _parts(info):
+    """What the report holds: all parts, or the ones named in info["parts"]. Without the references, their numbers leave the text too."""
+    import re
+    want = info.get("parts"); on = True
+    if want is None: yield from _all_parts(info); return
+    for x in _all_parts(info):
+        if x[0] == "h1": now = _PART.get(x[2], x[2]); on = now in want
+        if on: yield ("p", re.sub(r" \[\d+(?:, \d+)*\]", "", x[1])) if x[0] == "p" and now == "methods" and "references" not in want else x
+
+
+def _all_parts(info):
+    """The report in order: ("h1" | "h2", text, anchor), ("p", text), ("list", numbered lines), ("notes", lines), ("mono", lines),
+    ("table", header, rows, column shares)."""
+    pr = info["project"]; hp = info["used_col"]; w = [.18, .14, .14, .10, .44] if hp else [.20, .16, .16, .48]; out = []
+    if pr:
+        m = pr["methods"]; out.append(("h1", "Methods", "methods"))
+        for t, x in m["sections"]: out += [("h2", t, ""), ("p", x)]
+        out += [("h1", "References", "references"), ("list", m["refs"])]
+        if m["notes"]: out += [("h1", "Check before you use the text", "check"), ("notes", m["notes"])]
+    out += [("h1", _pkg_heading(info, "Python"), "packages"), ("table", *_pkg_rows(info["python"], hp), w), ("h1", _pkg_heading(info, "R"), "r")]
+    if not info["r_packages"]: out.append(("p", "No R package was used in this analysis."))
+    else:
+        if not info["r"]["rscript"]: out.append(("p", "R (Rscript) was not found on this machine, so no R package is available. The Seurat .rds output needs it."))
+        out.append(("table", *_pkg_rows(info["r_packages"], hp), w))
+    out.append(("h1", _pkg_heading(info, "Command-line"), "tools"))
+    out.append(("table", *_pkg_rows(info["tools"], hp, "Tool"), w) if info["tools"] else ("p", "No command-line tool was used in this analysis (it started from existing pipeline output)."))
+    if pr:
+        out += [("h1", "Settings of this run", "settings"), ("table", ["Setting", "Value"], _project_rows(pr) + [x for x in pr["settings"] if x[0] != "Samples"], [.38, .62])]
+    return out + [("h1", "This computer", "computer"), ("table", ["Item", "Value"], _machine_rows(info), [.26, .74]), ("h1", "Session info", "session"), ("mono", session_text(info))]
+
+
+def html(info, line="#cccccc", head="#eeeeee", muted="#666666", mono="monospace"):
+    """The report as a page to look at in the app."""
+    from html import escape as E
+
+    def table(hdr, rows, shares):
+        cell = lambda v, w, tag, more="": f"<td width='{w * 100:.0f}%' style='border-bottom:1px solid {line}'{more}>{f'<b>{E(str(v))}</b>' if tag else E(str(v))}</td>"
+        return (f"<table width='100%' cellspacing='0' cellpadding='5' border='0' style='border-collapse:collapse'><tr>" + "".join(cell(v, w, True, f" bgcolor='{head}'") for v, w in zip(hdr, shares)) + "</tr>"
+                + "".join("<tr>" + "".join(cell(v, w, j == 0) for j, (v, w) in enumerate(zip(r, shares))) + "</tr>" for r in rows) + "</table>")
+
+    def items(tag, lines): return f"<{tag} style='margin-left:0'>" + "".join(f"<li style='margin-bottom:7px; line-height:135%'>{E(x)}</li>" for x in lines) + f"</{tag}>"
+    out = [f"<p style='color:{muted}'>{E(_subtitle(info))}</p>"]
+    for k, *a in _parts(info):
+        if k == "h1": out.append(f"<p style='margin-top:26px; margin-bottom:8px; font-size:large'><a name='{a[1]}'></a><b>{E(a[0])}</b></p>")
+        elif k == "h2": out.append(f"<p style='margin-top:14px; margin-bottom:4px'><b>{E(a[0])}</b></p>")
+        elif k == "p": out.append(f"<p style='margin-top:0; line-height:145%'>{E(a[0])}</p>")
+        elif k == "list": out.append(items("ol", a[0]))
+        elif k == "notes": out.append(items("ul", a[0]))
+        elif k == "mono": out.append(f"<p style='font-family:{mono}; white-space:pre-wrap'>" + "<br>".join(E(x) for x in a[0]) + "</p>")
+        else: out.append(table(*a))
+    return "".join(out)
 
 
 def _docx(info, out):
@@ -383,9 +454,10 @@ def _docx(info, out):
     st.element.rPr.rFonts.set(qn("w:eastAsia"), "Arial")
     acc = RGBColor.from_string(ACCENT[1:]); mute = RGBColor.from_string(MUTE[1:])
 
-    def heading(text, size=14, color=acc, space=10):
-        para = doc.add_paragraph(); para.paragraph_format.space_before = Pt(space); para.paragraph_format.space_after = Pt(4)
-        r = para.add_run(text); r.bold = True; r.font.size = Pt(size); r.font.color.rgb = color
+    def heading(text, size=14, color=acc, space=10, level=1):
+        para = doc.add_heading(level=level); para.paragraph_format.keep_with_next = True; para.paragraph_format.space_before = Pt(space); para.paragraph_format.space_after = Pt(4)
+        r = para.add_run(text); r.bold = True; r.font.name = "Arial"; r.font.size = Pt(size); r.font.color.rgb = color
+        r._element.rPr.rFonts.set(qn("w:eastAsia"), "Arial")
         return para
 
     def shade(cell, hexcolor):
@@ -408,51 +480,29 @@ def _docx(info, out):
                 if i % 2:
                     shade(cells[j], STRIPE)
         if widths:
+            t.autofit = False
+            for j, w in enumerate(widths): t.columns[j].width = Cm(w)
             for row in t.rows:
                 for j, w in enumerate(widths):
                     row.cells[j].width = Cm(w)
         return t
 
-    p0 = doc.add_paragraph(); r = p0.add_run(_title(info)); r.bold = True; r.font.size = Pt(20)
+    p0 = doc.add_paragraph(); r = p0.add_run(_title(info)); r.bold = True; r.font.size = Pt(18)
     p1 = doc.add_paragraph(); r = p1.add_run(_subtitle(info)); r.font.size = Pt(9.5); r.font.color.rgb = mute
-
-    heading("Session info")
-    para = doc.add_paragraph(); para.paragraph_format.space_after = Pt(0)
-    for i, line in enumerate(session_text(info)):
-        r = para.add_run(line); r.font.name = "Menlo"; r._element.rPr.rFonts.set(qn("w:eastAsia"), "Menlo"); r.font.size = Pt(8)
-        if i < len(session_text(info)) - 1:
-            r.add_break()
-
-    heading("Machine")
-    table(["Item", "Value"], _machine_rows(info), [4.2, 13.2], 9)
-
-    hp = info["used_col"]
-    w = [3.2, 2.4, 2.2, 1.6, 8.0] if hp else [3.4, 2.6, 2.4, 9.0]
-    heading(_pkg_heading(info, "Python"))
-    table(*_pkg_rows(info["python"], hp), w)
-    heading(_pkg_heading(info, "R"))
-    if not info["r_packages"]:
-        doc.add_paragraph("No R package was used in this analysis.")
-    else:
-        if not info["r"]["rscript"]:
-            doc.add_paragraph("R (Rscript) was not found on this machine, so no R package is available. The Seurat .rds output needs it.")
-        table(*_pkg_rows(info["r_packages"], hp), w)
-    heading(_pkg_heading(info, "Command-line"))
-    if not info["tools"]:
-        doc.add_paragraph("No command-line tool was used in this analysis (it started from existing pipeline output).")
-    else:
-        table(*_pkg_rows(info["tools"], hp, "Tool"), w)
-
-    pr = info["project"]
-    heading("Methods and settings of this run")
-    if not pr:
-        doc.add_paragraph("No results folder was loaded, so only the machine and packages are listed.")
-    else:
-        table(["Item", "Value"], _project_rows(pr), [4.2, 13.2], 9)
-        if pr["method"]:
-            heading("Methods", 11.5, RGBColor.from_string(DARK[1:]), 8); doc.add_paragraph(pr["method"]).paragraph_format.space_after = Pt(4)
-        if pr["settings"]:
-            heading("Settings", 11.5, RGBColor.from_string(DARK[1:]), 8); table(["Setting", "Value"], pr["settings"], [7.0, 10.4], 8.5)
+    for k, *a in _parts(info):
+        if k == "h1": heading(a[0], 14, space=14, level=1)
+        elif k == "h2": heading(a[0], 11, space=8, level=2)
+        elif k == "p": para = doc.add_paragraph(a[0]); para.paragraph_format.space_after = Pt(4); para.paragraph_format.line_spacing = 1.15
+        elif k in ("list", "notes"):
+            for i, x in enumerate(a[0], 1):
+                para = doc.add_paragraph((f"{i}. " if k == "list" else "• ") + x); f = para.paragraph_format; f.left_indent = Pt(16); f.first_line_indent = Pt(-16); f.space_after = Pt(3)
+                if k == "list": para.runs[0].font.size = Pt(9.5)
+        elif k == "mono":
+            para = doc.add_paragraph(); para.paragraph_format.space_after = Pt(0)
+            for i, line in enumerate(a[0]):
+                r = para.add_run(line); r.font.name = "Menlo"; r._element.rPr.rFonts.set(qn("w:eastAsia"), "Menlo"); r.font.size = Pt(8)
+                if i < len(a[0]) - 1: r.add_break()
+        else: table(a[0], a[1], [17.4 * x for x in a[2]])
 
     foot = sec.footer.paragraphs[0]; r = foot.add_run(f"ursoDATA {info['machine']['ursodata']} · {info['generated']} · © 2026 J. Ursus (@ursomics)")
     r.font.size = Pt(8); r.font.color.rgb = mute
@@ -525,7 +575,7 @@ def _pdf(info, out):
 
     def para(s, size=9.5, color=DARK, bold=False, gap=0.06, mono=False):
         lh = size * 1.35 / 72
-        for line in wrap(s, CW, size, mono):
+        for line in wrap(s, CW, size, mono, bold):
             need(lh); put(L, state["y"], line, size, color, bold, MONO if mono else FONT); state["y"] -= lh
         state["y"] -= gap
 
@@ -570,36 +620,14 @@ def _pdf(info, out):
         state["y"] -= 0.12
 
     new_page()
-    put(L, state["y"], _title(info), 18, DARK, True); state["y"] -= 0.36
-    para(_subtitle(info), 9, MUTE)
-    heading("Session info")
-    for line in session_text(info):
-        para(line, 7.5, DARK, gap=0, mono=True)
-    heading("Machine")
-    table(["Item", "Value"], _machine_rows(info), [0.24, 0.76], 8)
-    hp = info["used_col"]
-    fr = [0.17, 0.13, 0.13, 0.09, 0.48] if hp else [0.18, 0.14, 0.14, 0.54]
-    heading(_pkg_heading(info, "Python")); table(*_pkg_rows(info["python"], hp), fr)
-    heading(_pkg_heading(info, "R"))
-    if not info["r_packages"]:
-        para("No R package was used in this analysis.")
-    else:
-        if not info["r"]["rscript"]:
-            para("R (Rscript) was not found on this machine, so no R package is available. The Seurat .rds output needs it.")
-        table(*_pkg_rows(info["r_packages"], hp), fr)
-    heading(_pkg_heading(info, "Command-line"))
-    if not info["tools"]:
-        para("No command-line tool was used in this analysis (it started from existing pipeline output).")
-    else:
-        table(*_pkg_rows(info["tools"], hp, "Tool"), fr)
-    pr = info["project"]
-    heading("Methods and settings of this run")
-    if not pr:
-        para("No results folder was loaded, so only the machine and packages are listed.")
-    else:
-        table(["Item", "Value"], _project_rows(pr), [0.24, 0.76], 8)
-        if pr["method"]:
-            heading("Methods", 11, DARK, 0.12); para(pr["method"], 9)
-        if pr["settings"]:
-            heading("Settings", 11, DARK, 0.12); table(["Setting", "Value"], pr["settings"], [0.42, 0.58])
+    para(_title(info), 17, DARK, bold=True, gap=0.04); para(_subtitle(info), 9, MUTE)
+    for k, *a in _parts(info):
+        if k == "h1": heading(a[0])
+        elif k == "h2": heading(a[0], 10.5, DARK, 0.08)
+        elif k == "p": para(a[0], 9.5, gap=0.08)
+        elif k in ("list", "notes"):
+            for i, x in enumerate(a[0], 1): para((f"{i}. " if k == "list" else "• ") + x, 8.5, gap=0.05)
+        elif k == "mono":
+            for line in a[0]: para(line, 7.5, DARK, gap=0, mono=True)
+        else: table(a[0], a[1], a[2], 8)
     finish(); pdf.close()

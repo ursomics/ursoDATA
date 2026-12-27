@@ -15,6 +15,38 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.0
+
+A new desktop app: simpler, calmer and easier to follow, in light and dark. Your settings, genomes and earlier results all keep working.
+
+- **Four pages**: Setup (Data, Samples, Options, Run), Results, Plot studio and Report.
+- **Try the demo data**: 800 real blood cells come with the app, so you can see a full run in seconds.
+- **Options with a live preview** of the object you will get, read from your own files.
+- **Run map**: how each sample becomes a file, and where the run is. Click a sample, a step or a file to go to it. **Stop** now also ends the program that is running.
+- **Results page**: every figure of the run and the numbers of every sample right after the run, and the R or Python line that opens each file.
+- **Figure looks**: ursoDATA, or the original Scanpy or Seurat style. QC violins can be violins, curves or dots. Axis lines (x and y to start with, a box, one or none) and the color key can be set in every look.
+- **FastQC, MultiQC and STAR figures**: every plot of the FastQC report for one file or for all files, a FastQC summary, alignment scores and reads in genes, and a button that opens the original report. The MultiQC page now holds the STAR results too.
+- **Panel figures**: figure size in mm, spacing, size and place of each panel. Drag, resize, line up, equal gaps, one look for all. **Figure 1, 2, 3** side by side in tabs: add, duplicate, reorder, and make them all at once.
+- **BCR and TCR (VDJ)**: raw VDJ FASTQ files are now assembled with TRUST4 (human and mouse, on Mac and Linux) and attached to the sample they belong to. Every cell gets its clone, clone size, V and J genes, CDR3 as amino acids and DNA, and antibody class.
+- **BCR or TCR on its own**: no gene expression needed. You get a cell table, a clone table and an `.h5ad`, with the figures and the report. A library sequenced twice is put together.
+- **RNA and ATAC together** (10x Multiome): Cell Ranger ARC output becomes one `.h5ad` and one `.rds` with genes and peaks. Peaks of several samples are merged and counted again from the fragments.
+- **Finished files**: Show opens the folder of each file, and *Open in R* and *Open in Python* give the code to copy.
+- **TRUE and FALSE columns** of the Seurat file (`has_tcr`, `mt`) are now logical in R, so `subset(obj, has_tcr)` works.
+- **BCR and TCR figures** in Results, Plot studio and the report: cells with a receptor, clone size, antibody class, V genes, CDR3 length and clones shared between samples.
+- **Clone names hold the sample name**, so clonotype 1 of two samples is no longer mixed up.
+- **Report preview**: see the pages before you make the Word, PowerPoint or PDF file.
+- **Toolbar** that changes with the page: large icons with names, a slim row, or hidden. **Undo and redo** for the sample table, figures and panels.
+- **Methods and packages** is one report now: a full Methods section for your paper, with settings, the reference genome, the version of every program and only the references you need, followed by tables of all packages, tools and settings. Switch off the parts you don't need, and see it before you make the Word or PDF file. Each run writes down its versions when it finishes.
+- **Packages** are listed in the left panel, with a green dot for installed, a red dot for missing, and Install next to it.
+- **Start over**: one button clears the data, sample table and options for a new project.
+- **Sort by clicking a column title**, in the list of found samples and in the sample table.
+- **Chemistry in one line** when all samples share it; samples that differ are named.
+- **Left menu** with the four pages and the setup steps. Drag its edge to make it wider or narrower.
+- **Theme colors**: choose the accent, the left menu and the window color, in light and dark.
+- **Update notifications**: when a newer version is out, a bar at the top says so, with **Download** and **What's new**. The automatic check can be turned off in the Help menu.
+- Fixed: results counted with an older genome stopped at "Annotating", because some genes are no longer in the current one. They now keep their name.
+- Fixed: legends in the PDF report stopped short of the right edge. The title slide of the panel figure PowerPoint was off center, a Word report could split a figure from its legend, a preview of existing results wrote files, and About showed the wrong version.
+
 ## New in 0.1.23
 - Reports in a plain scientific style: black Arial, three-line tables, bold "Figure N." legends, Methods and References.
 - New PDF report next to Word and PowerPoint.

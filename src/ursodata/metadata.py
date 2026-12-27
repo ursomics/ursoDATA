@@ -18,6 +18,8 @@ TEMPLATES = {
         Col("sample_id", True, desc="Unique name, no spaces (letters, numbers, _ . -)"),
         Col("fastq_dir", True, desc="Folder with this sample's FASTQ files"),
         Col("fastq_prefix", False, desc="Sample name prefix in FASTQ file names (default = sample_id)"),
+        Col("vdj_bcr", False, desc="Optional: BCR FASTQ files (a folder, or folder/file prefix; two with ; between them = one library sequenced twice) or BCR results for this sample; without gene expression, leave fastq_dir empty; adds bcr_* columns (clone, clone size, CDR3, V and J genes)"),
+        Col("vdj_tcr", False, desc="Optional: TCR FASTQ files (a folder, or folder/file prefix; two with ; between them = one library sequenced twice) or TCR results for this sample; without gene expression, leave fastq_dir empty; adds tcr_* columns (clone, clone size, CDR3, V and J genes)"),
         Col("species", True, SPECIES, "Reference genome to use", "human"),
         Col("chemistry", False, CHEMISTRY, "10x chemistry (auto = detect)", "auto"),
         Col("condition", False, desc="e.g. control / treated"),
@@ -27,8 +29,8 @@ TEMPLATES = {
     "singlecell_processed": [
         Col("sample_id", True, desc="Unique name, no spaces"),
         Col("path", True, desc="CellRanger/STARsolo/kb/alevin output folder (or .h5)"),
-        Col("vdj_bcr", False, desc="Optional: Cell Ranger VDJ (BCR) folder for this sample; adds bcr_* clonotype columns"),
-        Col("vdj_tcr", False, desc="Optional: Cell Ranger VDJ (TCR) folder for this sample; adds tcr_* clonotype columns"),
+        Col("vdj_bcr", False, desc="Optional: BCR results (a Cell Ranger VDJ or TRUST4 folder) for this sample; adds bcr_* columns (clone, clone size, CDR3, V and J genes)"),
+        Col("vdj_tcr", False, desc="Optional: TCR results (a Cell Ranger VDJ or TRUST4 folder) for this sample; adds tcr_* columns (clone, clone size, CDR3, V and J genes)"),
         Col("species", False, SPECIES, "", "human"),
         Col("condition", False), Col("batch", False), Col("tissue", False),
         Col("replicate", False), Col("notes", False),
@@ -88,6 +90,12 @@ def write_sheet(df: pd.DataFrame, path) -> Path:
     return p
 
 
+def vdj_only(row) -> bool:
+    """A sample with a BCR or TCR library and no gene expression."""
+    has = lambda c: str(row.get(c) or "").strip().lower() not in ("", "nan")
+    return (has("vdj_bcr") or has("vdj_tcr")) and not has("path") and not has("fastq_dir")
+
+
 def validate(df: pd.DataFrame, template: str, check_paths: bool = False) -> list:
     """Return list of dict(row, column, level, message). Empty list = OK."""
     issues = []
@@ -110,7 +118,7 @@ def validate(df: pd.DataFrame, template: str, check_paths: bool = False) -> list
             continue
         for i, v in enumerate(df[name].astype(str)):
             v = v.strip()
-            if c["required"] and v == "" and name != "sample_id":
+            if c["required"] and v == "" and name != "sample_id" and not (name in ("path", "fastq_dir") and vdj_only(df.iloc[i])):
                 issues.append(dict(row=i, column=name, level="error", message=f"'{name}' is required"))
             if c["choices"] and v != "" and v not in c["choices"]:
                 issues.append(dict(row=i, column=name, level="warning", message=f"'{v}' not in {c['choices']}"))
@@ -204,20 +212,56 @@ def _base_name(n: str) -> str:
     return _re.sub(r"[_\-. ]+$", "", n).lower()
 
 
+def gex_key(row: dict) -> str:
+    """What names a sample's files: its results folder, or the FASTQ folder and file prefix."""
+    if str(row.get("path") or "").strip(): return str(row["path"])
+    return str(Path(str(row["fastq_dir"])) / str(row.get("fastq_prefix") or row.get("sample_id") or "")) if str(row.get("fastq_dir") or "").strip() else ""
+
+
+def match_vdj(name: str, keys) -> str:
+    """The gene-expression sample (one of `keys`, see gex_key) a BCR / TCR library belongs to by its name, or ""."""
+    import re as _re
+    b = _base_name(name)
+    for want in (b, _re.sub(r"[_\-. ][tb]$", "", b)):       # 10x also names them <sample>_t and <sample>_b
+        m = [k for k in keys if want and _base_name(Path(k).name) == want]
+        if m: return m[0]
+    return ""
+
+
+def split_vdj_fastq(rows: list) -> tuple:
+    """(gene-expression rows, [BCR / TCR libraries]) of scanned FASTQ samples, told apart by their reads and names."""
+    from .libtype import detect
+    gex, vdj = [], []
+    for r in rows:
+        try: lib = detect(r["fastq_dir"], r.get("fastq_prefix") or r.get("sample_id"))["lib"]
+        except Exception: lib = "GEX"
+        if lib == "GEX": gex.append(r)
+        else: vdj.append(dict(name=r["sample_id"], path=gex_key(r), chain="BCR" if lib == "BCR" else "TCR", has_contigs=False, fastq=True))
+    keys = [gex_key(r) for r in gex]
+    for v in vdj: v["match_path"] = match_vdj(v["name"], keys) or (keys[0] if len(keys) == 1 else "")
+    return gex, vdj
+
+
+def own_name(name: str) -> str:
+    """The sample name of a BCR / TCR library on its own: PBMC_1k_vdj_b and PBMC_1k_vdj_t are both PBMC_1k."""
+    b = re.sub(r"(?i)[_\-. ]*(5'?)?(GEX|VDJ|BCR|TCR|IG|TR)([_\-. ]*(B|T|BCR|TCR))?(?=$|[_\-. ])", "", str(name)); b = re.sub(r"[_\-. ][bt]$", "", b)
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", b).strip("_.- ") or "sample"
+
+
 def find_vdj(folder, gex_rows: list | None = None) -> list:
     """VDJ (BCR/TCR) output folders directly in `folder` (or `folder` itself), each with a guessed matching GEX sample path."""
     from .io.vdj import is_vdj_folder, find_contigs, chain_type
     d = Path(folder).expanduser()
     if not d.is_dir():
         return []
-    gex = {_base_name(Path(r["path"]).name): r["path"] for r in (gex_rows or []) if r.get("path")}
+    keys = [k for k in map(gex_key, gex_rows or []) if k]
     out = []
     for p in [d] + sorted(x for x in d.iterdir() if x.is_dir()):
         if not is_vdj_folder(p):
             continue
         f = find_contigs(p)
         out.append(dict(name=p.name, path=str(p), chain=chain_type(f, p.name) if f else ("TCR" if "TCR" in p.name.upper() else "BCR"),
-                        match_path=gex.get(_base_name(p.name), ""), has_contigs=bool(f)))
+                        match_path=match_vdj(p.name, keys), has_contigs=bool(f)))
     return out
 
 
@@ -249,6 +293,9 @@ def input_type(template: str, row: dict) -> str:
         return "kb"
     if has("af_quant", "quants_mat.mtx"):
         return "alevin"
+    from .io.arc import is_arc
+    if is_arc(p):
+        return "RNA, ATAC"
     try:
         from .io.cellranger import find_cellranger_matrix
         m = find_cellranger_matrix(p)
