@@ -15,6 +15,10 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.4
+
+- Report page: **Select all** is lit when every figure is ticked, and **Unselect all** when none is. Their icons no longer look like tick boxes.
+
 ## New in 0.2.3
 
 - **Fixed**: figures saved with a clear background were black in reports. They are on white paper now, also the ones saved before.

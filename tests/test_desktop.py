@@ -60,7 +60,7 @@ def test_demo_run_to_report(win):
     from ursodata.qt.toolbar import Tool
     for size in ("large", "slim"):
         w.set_tools(size); pump(.1); tool = {t.label: t for t in w.findChildren(Tool) if t.isVisible() and t.label in ("Select all", "Unselect all")}
-        QTest.mouseClick(tool["Unselect all"], Qt.LeftButton); assert not L.ids(); pump(until=lambda: w._drawn.get("report")); few = len(w._pages); QTest.mouseClick(tool["Select all"], Qt.LeftButton); assert len(L.ids()) == n; pump(until=lambda: w._drawn.get("report")); assert len(w._pages) > few
+        QTest.mouseClick(tool["Unselect all"], Qt.LeftButton); assert not L.ids() and w.rep_off.isChecked() and not w.rep_on.isChecked(); pump(until=lambda: w._drawn.get("report")); few = len(w._pages); QTest.mouseClick(tool["Select all"], Qt.LeftButton); assert len(L.ids()) == n and w.rep_on.isChecked() and not w.rep_off.isChecked(); QTest.mouseClick(tool["Select all"], Qt.LeftButton); assert w.rep_on.isChecked(); pump(until=lambda: w._drawn.get("report")); assert len(w._pages) > few; L.flip(L.item(0)); assert not w.rep_on.isChecked() and not w.rep_off.isChecked(); L.flip(L.item(0))
     w._rep_format("pptx"); w._rep_make(); pump(until=lambda: made); assert os.path.getsize(made[0]) > 10000
 
 

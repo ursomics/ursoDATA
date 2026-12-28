@@ -89,7 +89,7 @@ ICONS = {
     "receptor": '<path d="M12 21v-7.500L5.500 5.500M12 13.500l6.500-8M3 8.500l3.500 4.300M21 8.500l-3.500 4.300"/>',
     "read": '<path d="M12 4v11M7.500 10.500L12 15l4.500-4.500M5 19.500h14"/>', "sun": '<circle cx="12" cy="12" r="3.600"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800"/>',
     "moon": '<path d="M19.500 14.200A8 8 0 0 1 9.800 4.500a8 8 0 1 0 9.700 9.700z"/>', "grip": '<g fill="{c}" stroke="none"><circle cx="9.500" cy="6.500" r="1.300"/><circle cx="14.500" cy="6.500" r="1.300"/><circle cx="9.500" cy="12" r="1.300"/><circle cx="14.500" cy="12" r="1.300"/><circle cx="9.500" cy="17.500" r="1.300"/><circle cx="14.500" cy="17.500" r="1.300"/></g>',
-    "ticks": '<path d="M4 4.500h16v15H4zM8 12l3 3 5.500-6"/>', "noticks": '<path d="M4 4.500h16v15H4z"/>', "reset": '<path d="M5 12a7 7 0 1 0 2.200-5.100M5 4.500v4h4"/>', "bin_col": '<path d="M4 5h10v14H4zM9 5v14M16.500 12h5"/>', "share": '<path d="M12 4.500v10.500M8 11.500l4 4 4-4M5 14v5.500h14V14"/>',
+    "ticks": '<path d="M4 7.200l1.800 1.800L9 5.500M4 16.700l1.800 1.800L9 15M12.500 7.500H20M12.500 17H20"/>', "noticks": '<path d="M4.200 5.200h4.300v4.300H4.200zM4.200 14.700h4.300V19H4.200zM12.500 7.500H20M12.500 17H20"/>', "reset": '<path d="M5 12a7 7 0 1 0 2.200-5.100M5 4.500v4h4"/>', "bin_col": '<path d="M4 5h10v14H4zM9 5v14M16.500 12h5"/>', "share": '<path d="M12 4.500v10.500M8 11.500l4 4 4-4M5 14v5.500h14V14"/>',
     "undo": '<path d="M8.500 5L4.500 9l4 4M4.500 9h9.500a5 5 0 0 1 0 10h-4"/>', "redo": '<path d="M15.500 5l4 4-4 4M19.500 9H10a5 5 0 0 0 0 10h4"/>',
     "folder_add": '<path d="M12 18.500H3.500v-12h6l2 2.500h9v3.500M17.500 15v6M14.500 18h6"/>', "column": '<path d="M4 5h10v14H4zM9 5v14M18.500 9.500v5M16 12h5"/>', "table": '<path d="M4 5h16v14H4zM4 10h16M10 10v9"/>',
     "row_add": '<path d="M4 5h16v5H4zM4 10v5h8M17.500 13.500v6M14.500 16.500h6"/>', "row_del": '<path d="M4 5h16v5H4zM4 10v5h8M14.500 16.500h6"/>', "fill": '<path d="M5 4.500h14v4H5zM12 12v7.500M8.500 16l3.500 3.500 3.500-3.500"/>',
@@ -125,7 +125,7 @@ TONES = {
     "same_w": ("", '<path d="M7 12h10M9.500 9.500L7 12l2.500 2.500M14.500 9.500L17 12l-2.500 2.500" stroke="{t}"/>'), "same_h": ("", '<path d="M12 7v10M9.500 9.500L12 7l2.500 2.500M9.500 14.500L12 17l2.500-2.500" stroke="{t}"/>'),
     "spread_h": ('<path d="M9.500 8h5v8h-5z" fill="{t}" stroke="none" opacity=".5"/>', ""), "spread_v": ('<path d="M8 9.500h8v5H8z" fill="{t}" stroke="none" opacity=".5"/>', ""),
     "al_left": ("", '<path d="M5 4.500v15" stroke="{a}"/>'), "al_right": ("", '<path d="M19 4.500v15" stroke="{a}"/>'), "al_hcenter": ("", '<path d="M12 4.500v15" stroke="{a}"/>'), "al_top": ("", '<path d="M4.500 5h15" stroke="{a}"/>'), "al_bottom": ("", '<path d="M4.500 19h15" stroke="{a}"/>'), "al_vcenter": ("", '<path d="M4.500 12h15" stroke="{a}"/>'),
-    "cross": ("", '<path d="M6.500 6.500l11 11M17.500 6.500l-11 11" stroke="{r}"/>'), "ticks": ('<path d="M4 4.500h16v15H4z" fill="{t}" stroke="none" opacity=".28"/>', '<path d="M8 12l3 3 5.500-6" stroke="{t}" stroke-width="2"/>'),
+    "cross": ("", '<path d="M6.500 6.500l11 11M17.500 6.500l-11 11" stroke="{r}"/>'), "ticks": ("", '<path d="M4 7.200l1.800 1.800L9 5.500M4 16.700l1.800 1.800L9 15" stroke="{t}" stroke-width="2"/>'),
     "book": ('<path d="M12 6.500c2-1.500 5-2 8-1.500v13c-3-.5-6 0-8 1.500z" fill="{a}" stroke="none" opacity=".45"/>', ""),
 }
 

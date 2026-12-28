@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.3 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.4 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -385,7 +385,7 @@ The six BCR and TCR figures appear when the cells have a receptor. The FastQC an
 
 ![Report](screenshots/desktop-11-report.png)
 
-* **Single figures** makes a report with a data summary, your figures with legends, and Methods. **Panel figures** makes one with the panel figures. Tick what goes in, and drag to change the order.
+* **Single figures** makes a report with a data summary, your figures with legends, and Methods. **Panel figures** makes one with the panel figures. Tick what goes in, and drag to change the order. **Select all** and **Unselect all** are in the toolbar; the one that matches your ticks is lit.
 * The pages in the middle are what you will get. Choose **Word**, **PowerPoint** (16:9) or **PDF** in the toolbar.
 * Reports are plain black Arial. **Choose** uses your own Word (`.docx`, `.dotx`) or PowerPoint (`.pptx`, `.potx`) template instead.
 * Files go to `<results folder>/report/`.

@@ -70,7 +70,8 @@ class ReportMixin:
         w = QWidget(); w.setObjectName("page"); v = QVBoxLayout(w); v.setContentsMargins(u(40), u(18), u(28), u(18)); v.setSpacing(u(14)); h = QHBoxLayout(); self.rep_seg = Segmented([("Single figures", "single"), ("Panel figures", "panel"), ("Methods and packages", "methods")], "single"); self.rep_seg.picked.connect(self._rep_mode); h.addWidget(self.rep_seg); h.addStretch(1); h.addWidget(dim("Report on", wrap=False, k=1.0)); h.addWidget(self._folder_btn()); v.addLayout(h)
         self.rep_stack = QStackedWidget(); v.addWidget(self.rep_stack, 1); self.rep_stack.addWidget(self._report_view()); self.rep_stack.addWidget(self._methods_view()); self._rep_timer = QTimer(self, singleShot=True, interval=350); self._rep_timer.timeout.connect(self._rep_draw); show = lambda: self.R and self._open_link(f"folder:{self.R.report_dir()}")
         fmt = Segmented(FORMATS, self.rep_kind); fmt.picked.connect(self._rep_format); self.rep_fmts.append(fmt)
-        self.toolbar.add("report", [[Field(fmt, "Report as")], [Tool("ticks", "Select all", "Put every figure in the report", lambda: self._rep_all(True)), Tool("noticks", "Unselect all", "Start from an empty report", lambda: self._rep_all(False))], [Tool("left", tip="Page before", fn=lambda: self._rep_turn(-1)), Tool("chevron", tip="Next page", fn=lambda: self._rep_turn(1))], None, [Tool("folder", "Show folder", "Open the folder with the finished reports", show)]])
+        self.rep_on, self.rep_off = Tool("ticks", "Select all", "Put every figure in the report", lambda *_: self._rep_all(True), check=True), Tool("noticks", "Unselect all", "Start from an empty report", lambda *_: self._rep_all(False), check=True)
+        self.toolbar.add("report", [[Field(fmt, "Report as")], [self.rep_on, self.rep_off], [Tool("left", tip="Page before", fn=lambda: self._rep_turn(-1)), Tool("chevron", tip="Next page", fn=lambda: self._rep_turn(1))], None, [Tool("folder", "Show folder", "Open the folder with the finished reports", show)]])
         self.toolbar.add("report_methods", [[Tool("copy", "Copy methods", "Copy the methods and their references", self._rep_copy), Tool("book", "Save references", "A file for EndNote or Zotero (.ris)", self._rep_ris)], None, [Tool("folder", "Show folder", "Open the folder with the finished reports", show)]])
         return self._with_empty(w, "Run your data first, or open the output folder of an earlier run.")
 
@@ -135,7 +136,7 @@ class ReportMixin:
             if (r.get("kind") == "composite") != pan: continue
             pm = QPixmap(r["files"].get("png", "")); it = QListWidgetItem(r["title"]); it.setData(Qt.UserRole, r["id"]); it.setData(Qt.UserRole + 1, pm.scaled(240, 180, Qt.KeepAspectRatio, Qt.SmoothTransformation) if not pm.isNull() else pm); it.setToolTip(r["title"] if len(r["title"]) > 40 else "")
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled | Qt.ItemIsUserCheckable); it.setCheckState(Qt.Checked if self._tick.get((key, r["id"]), True) else Qt.Unchecked); self.rep_list.addItem(it)
-        self.rep_list.blockSignals(False); n = self.rep_list.count(); self.rep_none.setVisible(not n); self.rep_list.setVisible(bool(n)); self.rep_none.setText("No panel figures yet." if pan else "No saved figures yet."); self.rep_allb.setText("Unselect all" if self.rep_list.ids() else "Select all")
+        self.rep_list.blockSignals(False); n = self.rep_list.count(); self.rep_none.setVisible(not n); self.rep_list.setVisible(bool(n)); self.rep_none.setText("No panel figures yet." if pan else "No saved figures yet."); self._rep_lit()
 
     def _rep_ticked(self, moved):
         from ..report import plots
@@ -143,11 +144,16 @@ class ReportMixin:
         for i in range(self.rep_list.count()): it = self.rep_list.item(i); self._tick[(key, it.data(Qt.UserRole))] = it.checkState() == Qt.Checked
         if moved:
             ids = self.rep_list.ids(False); rest = [r["id"] for r in plots.figures(self.R) if r["id"] not in ids]; plots.set_order(self.R, rest + ids if self.rep_mode == "panel" else ids + rest); QTimer.singleShot(0, self._gallery_fill)
-        self.rep_allb.setText("Unselect all" if self.rep_list.ids() else "Select all"); self._rep_again()
+        self._rep_lit(); self._rep_again()
+
+    def _rep_lit(self):
+        """Select all is lit when every figure is ticked, Unselect all when none is."""
+        k, n = len(self.rep_list.ids()), self.rep_list.count(); self.rep_allb.setText("Unselect all" if k else "Select all")
+        for t, on in ((self.rep_on, k == n), (self.rep_off, not k)): t.setChecked(bool(n) and on); t.setEnabled(bool(n))
 
     def _rep_all(self, on):
         self.rep_list.blockSignals(True); [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())]; self.rep_list.blockSignals(False); self.rep_list.viewport().repaint()          # the ticks first, then the preview
-        if self.R: self._rep_ticked(False)
+        self._rep_ticked(False) if self.R else self._rep_lit()
 
     # ------------------------------------------------------------ the preview
     def _rep_again(self, *_): self._drawn.pop("report", None); self._rep_timer.start()
