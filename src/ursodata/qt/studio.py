@@ -12,15 +12,15 @@ from . import theme as T
 from .panel_canvas import PanelCanvas
 from .theme import col, u
 from .toolbar import Field, History, Tool, UndoButtons
-from .widgets import ArrangeTile, Combo, Fold, Form, LookTile, Picture, Segmented, StepField, Strip, Switch, FigTabs, HintText, Tiles, button, dim, h2, row, scaled, swatch
+from .widgets import ArrangeTile, Combo, Fold, Form, GeneField, LookTile, Picture, Segmented, StepField, Strip, Switch, FigTabs, HintText, Tiles, button, dim, h2, row, scaled, swatch
 
 KIND_SUB = {"qc_violin": "Genes, UMIs, % MT", "cells_per_sample": "Bars", "qc_scatter": "Scatter", "umi_rank": "Lines", "top_genes": "Boxes", "qc_table": "Per sample", "reads": "Bars", "fastqc_table": "Table per file", "fastqc": "Quality, GC, adapters", "alignment": "STAR, reads in genes",
-            "vdj_cells": "BCR and TCR", "clone_size": "BCR and TCR", "isotype": "BCR", "v_genes": "BCR and TCR", "cdr3_length": "BCR and TCR", "shared_clones": "Between samples"}
-KIND_ORDER = ["qc_violin", "cells_per_sample", "qc_scatter", "umi_rank", "top_genes", "vdj_cells", "clone_size", "isotype", "v_genes", "cdr3_length", "shared_clones", "qc_table", "reads", "fastqc", "fastqc_table", "alignment"]
+            "vdj_cells": "BCR and TCR", "clone_size": "BCR and TCR", "isotype": "BCR", "v_genes": "BCR and TCR", "cdr3_length": "BCR and TCR", "shared_clones": "Between samples", "tissue": "Genes, clusters, counts"}
+KIND_ORDER = ["tissue", "qc_violin", "cells_per_sample", "qc_scatter", "umi_rank", "top_genes", "vdj_cells", "clone_size", "isotype", "v_genes", "cdr3_length", "shared_clones", "qc_table", "reads", "fastqc", "fastqc_table", "alignment"]
 TABLES = ("qc_table", "fastqc_table")
 NO_KEY = TABLES + ("reads", "top_genes", "shared_clones")
 USES = {"show_median": (("qc_violin",), "This figure has no median line"), "show_n": (("qc_violin", "cells_per_sample", "reads", "vdj_cells", "clone_size", "isotype", "cdr3_length"), "This figure has no cell counts"),
-        "legend": (NO_KEY, "This figure has no color key"), "frame": (TABLES, "A table has no axis lines"), "grid": (TABLES, "A table has no grid lines")}      # the first two: figures that have it; the others: figures that don't
+        "legend": (NO_KEY, "This figure has no color key"), "frame": (TABLES, "A table has no axis lines"), "grid": (TABLES + ("tissue",), "This figure has no grid lines")}      # the first two: figures that have it; the others: figures that don't
 READS = ("fastqc", "fastqc_table", "reads", "alignment")      # figures about the FASTQ files
 OWN = dict(shape="curves", show_median=True, show_n=True)      # what Scanpy and Seurat violins draw in their own way
 ARG_NAME = {"metric": "Show", "x": "Across", "y": "Up", "n": "Genes", "per": "One bar per"}
@@ -249,8 +249,9 @@ class StudioMixin:
 
     def _arg_items(self, k, t):
         """The choices of a setting of type t for figure k, as [(text, value), ...] (Plot studio and Results)."""
-        from ..report import clones, reads
+        from ..report import clones, reads, tissue
         from ..report.results import QC_LABEL
+        if t in ("tsample", "tcolor", "tzoom", "tpicture"): return {"tsample": lambda: [(s, s) for s in tissue.samples(self.R)], "tcolor": lambda: tissue.color_items(self.R), "tzoom": lambda: tissue.ZOOM, "tpicture": lambda: tissue.PICTURE}[t]()
         cells = self.R.has_cells; gs = [(g, g) for g in self.R.group_cols()] if cells and t in ("group", "color", "qc+group") else []; qc = [(QC_LABEL[c], c) for c in self.R.qc_cols()] if cells and t in ("qc", "qc+group") else []
         return {"qc": qc, "group": gs, "color": [("Automatic", "auto")] + gs, "qc+group": gs + qc, "per": [("FASTQ file", "file"), ("Sample", "sample")],
                 "receptor": [(clones.NAMES[p], p) for p in clones.receptors(self.R.obs)] if t == "receptor" else [], "locus": clones.loci(self.R.obs) if t == "locus" else [],
@@ -263,7 +264,11 @@ class StudioMixin:
         recs = clones.receptors(self.R.obs) if cells and k in clones.KINDS else []
         if d.get("chain") == "auto" and recs: d["chain"] = recs[0]
         if d.get("locus") == "auto" and recs: d["locus"] = clones._locus(self.R, {})
+        self._arg_keep = {}
+        if k == "tissue": from ..report import tissue; d = tissue.settings(self.R, d)
         for key, label, t in plots.KINDS[k]["args"]:
+            if t == "hidden": self._arg_keep[key] = d.get(key); continue
+            if t == "gene": w = GeneField(self.R.gene_names(), d.get(key) or self.R.good_gene(), lambda *_: self._fig_changed()); f.add(label, w); self._arg_w[key] = w; continue
             if t == "num": e = self.w_cut[key]; e.setText("" if d.get(key) in (None, "") else str(d[key])); self._arg_w[key] = e; continue
             if t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(d.get(key) or 20)); sb.valueChanged.connect(self._fig_changed); w = StepField(sb); w.val = sb
             else:
@@ -272,6 +277,7 @@ class StudioMixin:
                 if v == "auto" and t == "qc+group": v = "condition" if any(g == "condition" for g, _ in gs) else "sample_id"
                 w.set(v)
             f.add(ARG_NAME.get(key, label), w); self._arg_w[key] = w
+            if t == "tsample": f.show_row(w, len(items) > 1)
         if k in READS: self.b_report = button("", self._open_reads_report, "link"); f.add("", self.b_report, wide=True)
 
     def _reads_report(self, args=None):
@@ -281,8 +287,14 @@ class StudioMixin:
 
     def _open_reads_report(self): self._open_link(self._reads_report()[1])
 
+    def _tissue_click(self, fx, fy):
+        """A click on the tissue map in Plot studio: closer, around that place."""
+        from ..report import tissue
+        at = tissue.place(fx, fy)
+        if at: a = tissue.zoom_in(self._fig_args(), at); self._arg_keep["at"] = at; w = self._arg_w["zoom"]; w.set(a["zoom"]); self._fig_changed()
+
     def _fig_args(self):
-        out = {}
+        out = dict(self._arg_keep) if getattr(self, "_arg_keep", None) else {}
         for k, w in self._arg_w.items(): out[k] = w.currentData() if isinstance(w, Combo) else w.val.value() if isinstance(w, StepField) else w.text().strip()
         return out
 
@@ -293,7 +305,9 @@ class StudioMixin:
     def _fig_uses(self):
         """Only the settings that change this figure are shown."""
         from ..report.results import QC_COLS
-        k = self._kind; vio, sca = k == "qc_violin", k == "qc_scatter"; num = sca and self._fig_args().get("color") in QC_COLS; s = self.fig_style; self.fig_form.show_row(self.w_shape, vio); self.col_form.show_row(self.w_cmap, num)
+        k = self._kind; vio, sca = k == "qc_violin", k == "qc_scatter"; c = self._fig_args().get("color"); tis = k == "tissue"; num = sca and c in QC_COLS or tis and (c in QC_COLS + ["gene", "cell_area"]); s = self.fig_style; self.fig_form.show_row(self.w_shape, vio); self.col_form.show_row(self.w_cmap, num)
+        if tis: self.args_form.show_row(self._arg_w["gene"], c == "gene")
+        self.preview.set_click(self._tissue_click if tis else None, "Click a place to look closer")
         if k in READS and (self.R.multiqc or self.R.fastqc_html()): self.b_report.setText(self._reads_report()[0])
         elif k in READS: self.b_report.hide()
         a = self._fig_args() if k in ("fastqc", "alignment") else {}; tab, fixed = self._own_colors(k, a)
@@ -302,7 +316,7 @@ class StudioMixin:
             for t, w in self.style_w.get(key, []):
                 if t in ("tool", "menu"): on = k in kinds if key in ("show_median", "show_n") else k not in kinds; on = on and not (tab and key in ("legend", "frame", "grid")); w.setEnabled(on); w.setToolTip(w.accessibleName() if on else why)
         for e in self.w_cut.values(): self._fold_forms["lines"].show_row(e, vio)
-        self._fold_forms["lines"].show_row(self.cut_note, not vio and self.tools_on()); self.folds["points"].setVisible(sca or k == "v_genes" or (vio and s["shape"] == "violin"))
+        self._fold_forms["lines"].show_row(self.cut_note, not vio and self.tools_on()); self.folds["points"].setVisible(sca or tis or k == "v_genes" or (vio and s["shape"] == "violin"))
 
     def _fig_changed(self, hist=True, *_):
         self._drawn.pop("single", None)
@@ -378,6 +392,7 @@ class StudioMixin:
         """The figures of this folder: the ones being made when it was last open, and the saved ones."""
         from ..report import plots
         recs = plots.figures(self.R) if self.R else []; ids = {r["id"] for r in recs if r.get("kind") != "composite"}; figs, at = [], 0
+        self.recs = {r["id"]: r for r in recs}          # the tabs below need them, and the list of saved figures is filled later
         try: d = json.loads(QSettings("ursoSOFT", "ursoDATA").value("panel_figures") or "{}").get(str(self.R.outdir)) or {}; figs = [dict(self._pan_new(), **f) for f in d.get("figs", [])]; at = int(d.get("at", 0))
         except Exception: figs = []
         have = {f[k] for f in figs for k in ("number", "was")}

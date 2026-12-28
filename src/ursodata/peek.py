@@ -11,10 +11,15 @@ SETS = [("T cells", ["CD3D", "CD3E", "CD3G", "IL7R", "LTB", "TRAC", "CD2", "CD27
         ("B cells", ["CD79A", "CD79B", "MS4A1", "CD74", "HLA-DRA"]), ("Monocytes", ["LYZ", "S100A9", "S100A8", "FCN1", "VCAN", "CD14", "CTSS", "CST3", "FCGR3A", "MS4A7"])]
 
 
-def find(path, source=""):
+def find(path, source="", hd=None):
     """The matrix file (.h5 or matrix.mtx) of one sample, or None."""
     p = Path(str(path)).expanduser()
     if p.is_file(): return p if p.name.endswith((".h5", ".mtx", ".mtx.gz")) else None
+    if source == "spaceranger" and hd:
+        from .io.spatial import locate_spatial
+        try: f = locate_spatial(p, hd)[0]
+        except (FileNotFoundError, ValueError): return None
+        return f if f.is_file() else None
     if source in ("cellranger", "spaceranger"):
         from .io.cellranger import find_cellranger_matrix
         try: f = find_cellranger_matrix(p)
@@ -66,7 +71,7 @@ def peek(rows, source="cellranger", cells=12, genes=28, read=60):
     """{sample_id: dict(cells=, genes=, image=cells × genes in 0..1)}, "sets": [(name, first, last)] of the genes drawn."""
     raw, out = {}, {}
     for r in rows:
-        f = find(r.get("path") or "", source)
+        f = find(r.get("path") or "", source, r.get("hd_bin_um"))
         if not f: continue
         try: raw[str(r.get("sample_id"))] = (_h5 if f.name.endswith(".h5") else _mtx)(f, read)
         except Exception: continue

@@ -39,7 +39,7 @@ TEMPLATES = {
         Col("sample_id", True, desc="Unique name, no spaces"),
         Col("path", True, desc="Space Ranger output folder (outs/)"),
         Col("species", False, SPECIES, "", "human"),
-        Col("hd_bin_um", False, ["", "2", "8", "16"], "Visium HD bin size (blank for standard Visium)"),
+        Col("hd_bin_um", False, ["", "cells", "2", "8", "16"], "Visium HD: cells (segmented by Space Ranger 4) or a bin size in µm. Blank = automatic"),
         Col("slide", False), Col("condition", False), Col("batch", False), Col("tissue", False), Col("notes", False),
     ],
     "bulk": [
@@ -120,7 +120,7 @@ def validate(df: pd.DataFrame, template: str, check_paths: bool = False) -> list
             v = v.strip()
             if c["required"] and v == "" and name != "sample_id" and not (name in ("path", "fastq_dir") and vdj_only(df.iloc[i])):
                 issues.append(dict(row=i, column=name, level="error", message=f"'{name}' is required"))
-            if c["choices"] and v != "" and v not in c["choices"]:
+            if c["choices"] and v != "" and v not in c["choices"] and not (name == "hd_bin_um" and v.isdigit()):      # Space Ranger can make other bin sizes too
                 issues.append(dict(row=i, column=name, level="warning", message=f"'{v}' not in {c['choices']}"))
             if check_paths and v and name in ("fastq_dir", "path", "fastq_1", "fastq_2") and not Path(v).expanduser().exists():
                 issues.append(dict(row=i, column=name, level="error", message=f"Path not found: {v}"))
@@ -185,7 +185,7 @@ def scan_folder(template: str, folder, max_rows: int = 500) -> pd.DataFrame:
     else:
         keys = ("matrix.mtx", "matrix.mtx.gz", "filtered_feature_bc_matrix", "filtered_feature_bc_matrix.h5",
                 "sample_filtered_feature_bc_matrix", "Solo.out", "counts_filtered", "counts_unfiltered", "quants_mat.mtx",
-                "af_quant", "spatial", "binned_outputs", "outs", "cell_feature_matrix.h5", "cell_feature_matrix", "experiment.xenium")
+                "af_quant", "spatial", "binned_outputs", "segmented_outputs", "outs", "cell_feature_matrix.h5", "cell_feature_matrix", "experiment.xenium")
         from .io.vdj import is_vdj_folder
         from .io.parse import scan_parse, is_parse
         if template == "singlecell_processed" and (is_parse(d) or any(is_parse(p) for p in d.iterdir() if p.is_dir())):
@@ -193,6 +193,11 @@ def scan_folder(template: str, folder, max_rows: int = 500) -> pd.DataFrame:
         else:
             cands = [d] + sorted(p for p in d.iterdir() if p.is_dir())
         for p in cands:
+            if p != d and rows and rows[0]["path"] == str(d) and p.name in keys:
+                continue  # a part of the run itself (binned_outputs, segmented_outputs, spatial, outs), not another sample
+            if template == "spatial" and _re.match(r"square_\d+um$", p.name) and d.name == "binned_outputs":
+                rows = [{"sample_id": _re.sub(r"[^A-Za-z0-9_.-]", "_", d.parent.name), "path": str(d.parent)}]
+                break
             if template == "singlecell_processed" and is_vdj_folder(p):
                 continue  # VDJ (BCR/TCR) runs are listed separately by find_vdj()
             if any((p / k).exists() for k in keys) or any(p.glob("*exprMat_file.csv*")):
@@ -266,7 +271,7 @@ def find_vdj(folder, gex_rows: list | None = None) -> list:
 
 
 def input_type(template: str, row: dict) -> str:
-    """Short label of what will be read for a sample row: FASTQ, H5, MTX, STARsolo, kb, alevin, Visium, Xenium, CosMx."""
+    """Short label of what will be read for a sample row: FASTQ, H5, MTX, STARsolo, kb, alevin, Visium, Visium HD, Xenium, CosMx."""
     if template in ("singlecell_fastq", "bulk") or row.get("fastq_dir") or row.get("fastq_1"):
         return "FASTQ"
     v = str(row.get("path") or "")
@@ -285,7 +290,9 @@ def input_type(template: str, row: dict) -> str:
         return "Xenium"
     if any(p.glob("*exprMat_file.csv*")):
         return "CosMx"
-    if has("spatial", "binned_outputs"):
+    if has("binned_outputs", "segmented_outputs"):
+        return "Visium HD"
+    if has("spatial"):
         return "Visium"
     if has("Solo.out"):
         return "STARsolo"

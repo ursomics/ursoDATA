@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, os, re, shutil
 from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
-from .config import Job
+from .config import Job, hd_label, hd_list
 from . import annotate as A, metadata as M, references as R
 from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
 from .io import arc
@@ -40,7 +40,7 @@ def _read_one(kind: str, path: str, job: Job, row: dict, log=print):
         return read_cellranger(path, job.matrix, log)
     if kind == "spaceranger":
         hb = row.get("hd_bin_um") or job.hd_bin
-        return read_spatial(path, int(hb) if str(hb).strip() not in ("", "0", "nan", "None") else None, row.get("sample_id"))
+        return read_spatial(path, hb, row.get("sample_id"))
     if kind == "starsolo":
         return read_starsolo(path, which=job.matrix, velocyto=job.include_unspliced)
     if kind in ("kallisto", "kb"):
@@ -62,13 +62,14 @@ def _combine(adatas: dict) -> ad.AnnData:
         a.obs["barcode"] = a.obs_names.astype(str)
         return a
     parts = []
-    spatial = {}
+    spatial, outlines = {}, []
     src0 = next((a.uns.get("source") for a in adatas.values() if a.uns.get("source")), None)
     for sid, a in adatas.items():
         a = a.copy()
         a.obs["barcode"] = a.obs_names.astype(str)
         a.obs_names = [f"{sid}_{b}" for b in a.obs_names]
         spatial.update(a.uns.get("spatial", {}))
+        if "outlines" in a.uns: outlines.append(a.uns["outlines"].assign(cell=f"{sid}_" + a.uns["outlines"]["cell"].astype(str)))
         a.uns = {}
         parts.append(a)
     layers = set.intersection(*[set(layer_names(p)) for p in parts]) if parts else set()
@@ -91,6 +92,8 @@ def _combine(adatas: dict) -> ad.AnnData:
             comb.var[col] = [ids.get(g, g) for g in comb.var_names]
     if spatial:
         comb.uns["spatial"] = spatial
+    if outlines:
+        comb.uns["outlines"] = pd.concat(outlines, ignore_index=True)
     if src0:
         comb.uns["source"] = dict(src0)
     return comb
@@ -100,6 +103,9 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     """Run the full job. Returns {'h5ad': path, 'rds': path, 'adata': AnnData, 'warnings': [...] , 'qc': dir}."""
     if isinstance(job, dict):
         job = Job.from_dict(job)
+    if job.assay == "spatial" and job.source == "spaceranger" and "," in str(job.hd_bin):
+        if len(hd_list(job.hd_bin)) > 1: return _build_hd_parts(job, log)
+        job.hd_bin = (hd_list(job.hd_bin) or [0])[0]
     out = Path(job.outdir); out.mkdir(parents=True, exist_ok=True)
     warnings = []
     sheet = pd.DataFrame(job.samples)
@@ -178,13 +184,10 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             kind, path = todo[sid]
             log(f"Reading {sid} ({kind}) [{i + 1}/{len(job.samples)}]: {path}")
             a = _read_one(kind, path, job, r, log)
-            if a.uns.get("source", {}).get("type") in ("visium", "visium_hd"):
-                spatial_samples.append(dict(sample_id=sid, outs=str(Path(a.uns["source"]["spatial_dir"]).parent if a.uns["source"].get("hd_bin") == 0 else Path(path)),
-                                            hd_bin=int(a.uns["source"].get("hd_bin", 0))))
-                # HD: data.dir must contain binned_outputs -> use the Space Ranger outs folder
-                if a.uns["source"].get("hd_bin"):
-                    base = Path(path)
-                    spatial_samples[-1]["outs"] = str(base / "outs" if (base / "outs").exists() else base)
+            src = a.uns.get("source", {})
+            if src.get("type") in ("visium", "visium_hd"):
+                spatial_samples.append(dict(sample_id=sid, outs=str(Path(src["spatial_dir"]).parent), hd_bin=str(src["hd_bin"])))
+                if src["hd_bin"] != "0": log(f"Visium HD: {'segmented cells' if src['hd_bin'] == 'cells' else src['hd_bin'] + ' µm bins'}, {a.n_obs:,}")
             M.add_to_adata(a, sheet, sid)
             for chain in ("bcr", "tcr"):
                 vp = str(r.get(f"vdj_{chain}") or "").strip()
@@ -245,9 +248,9 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
         if not shutil.which(job.rscript):
             warnings.append("Rscript not found: .rds not written. Install R + Seurat (see README) or use the Docker image. "
                             "The staged files are in <outdir>/seurat_stage so you can run: Rscript to_seurat.R seurat_stage out.rds")
-            from .export.seurat import stage_for_seurat
+            from .export.seurat import stage_for_seurat, assay_name
             stage_for_seurat(adata, out / "seurat_stage", dict(split_by="sample_id" if len(adatas) > 1 else "", normalize=job.normalize, project=name,
-                                                                spatial={"samples": spatial_samples} if spatial_samples else {}, assay="Spatial" if spatial_samples else "RNA"))
+                                                                spatial={"samples": spatial_samples} if spatial_samples else {}, assay=assay_name({"samples": spatial_samples})))
         else:
             p = write_seurat(adata, out / f"{fname}.rds", split_by="sample_id" if (job.split_layers and job.assay != "bulk") else None, normalize=job.normalize,
                              project=name, rscript=job.rscript, spatial={"samples": spatial_samples} if spatial_samples else None, log=log)
@@ -257,6 +260,30 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
         "layers": layer_names(adata), "outputs": {k: v for k, v in result.items() if k in ("h5ad", "rds")}, **({"n_peaks": int(adata.obsm["atac"].shape[1]), "peaks_merged": merged} if "atac" in adata.obsm else {}),
         "chemistry": {str(r["sample_id"]): r["chemistry"] for r in job.samples if r.get("chemistry")}, "versions": _versions(job, out, log), "warnings": warnings}, indent=2))
     return result
+
+
+def _build_hd_parts(job: Job, log) -> dict:
+    """Visium HD read in several ways (cells and bin sizes): they are different cells, so each gets its own folder with its own files."""
+    from .io.spatial import hd_choices
+    out = Path(job.outdir); picks = hd_list(job.hd_bin); tag = lambda x: x if x == "cells" else f"{x}um"
+    for r in job.samples:                          # say what is missing before anything is made
+        p = str(r.get("path") or "").strip(); have = hd_choices(Path(p).expanduser()) if p else []; no = [hd_label(x) for x in picks if x not in have]
+        if no and not (job.dry_run and not have): raise ValueError(f"{r.get('sample_id')}: {' and '.join(no)} not found in {p or 'an empty path'}. " + (f"It has {', '.join(hd_label(x) for x in have)}." if have else "It is not a Visium HD folder."))
+    out.mkdir(parents=True, exist_ok=True); job.save(out / "job.json"); pd.DataFrame(job.samples).to_csv(out / "sample_metadata.csv", index=False)
+    if any(str(r.get("hd_bin_um") or "").strip() for r in job.samples): log("Several kinds of cells or bins are chosen, so the Bin column of the sample table is not used.")
+    parts, warn, first = [], [], {}
+    for k, x in enumerate(picks):
+        def said(m, k=k):                          # the steps count on over all parts
+            q = re.match(r"(▶ Step )(\d+)/(\d+)(: .*)", str(m)); log(f"{q[1]}{int(q[2]) + k * int(q[3])}/{int(q[3]) * len(picks)}{q[4]}" if q else m)
+        if hasattr(log, "stop"): said.stop = log.stop
+        d = out / tag(x); log(f"=== {hd_label(x)} ({k + 1} of {len(picks)}) ===")
+        r = build_objects(Job.from_dict(dict(job.to_dict(), hd_bin=int(x) if x.isdigit() else x, outdir=str(d), file_name=f"{_file_name(job)}_{tag(x)}", samples=[{a: b for a, b in s.items() if a != "hd_bin_um"} for s in job.samples])), log=said)
+        a = r.pop("adata", None); warn += [w for w in r.get("warnings", []) if w not in warn]
+        if job.dry_run: continue
+        parts.append(dict(label=hd_label(x), dir=tag(x), n_cells=int(a.n_obs), **{f: r[f] for f in ("h5ad", "rds") if f in r})); del a
+        first = first or r
+        (out / "run_summary.json").write_text(json.dumps(dict(name=job.name, parts=parts, samples=[str(s["sample_id"]) for s in job.samples], warnings=warn), indent=2))      # after each part, so that a stopped run can be opened too
+    return dict(dry_run=True, warnings=warn) if job.dry_run else dict(first, parts=parts, warnings=warn)
 
 
 def _file_name(job: Job) -> str:

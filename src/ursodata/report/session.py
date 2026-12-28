@@ -200,7 +200,7 @@ SETTINGS = [   # job.json key, label, shown when
     ("include_unspliced", "Velocity layers", "fastq"), ("kb_workflow", "kb workflow", "kallisto"), ("kb_filter", "bustools filtering", "kallisto"),
     ("alevin_resolution", "Alevin-fry resolution", "alevin"), ("alevin_cells", "Alevin-fry cell calling", "alevin"), ("expect_cells", "Expected cells", "alevin"),
     ("star_bam", "STARsolo BAM", "starsolo"), ("bulk_strand", "Strandedness", "bulk"), ("matrix", "Matrix loaded", "processed"),
-    ("hd_bin", "Visium HD bin (µm)", "spatial"), ("split_layers", "One counts layer per sample", None), ("normalize", "Normalized layer", None),
+    ("hd_bin", "Visium HD (cells, or bin in µm)", "spatial"), ("split_layers", "One counts layer per sample", None), ("normalize", "Normalized layer", None),
     ("annotate_genes", "Gene annotation from the GTF", None), ("gene_names", "Gene names", None), ("cell_metadata", "Extra cell metadata table", None),
 ]
 

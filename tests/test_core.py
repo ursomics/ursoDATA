@@ -124,3 +124,21 @@ def test_scan_imaging(tmp_path):
     synth.xenium_dir(tmp_path / "X1"); synth.cosmx_dir(tmp_path / "C1")
     df = M.scan_folder("spatial", tmp_path)
     assert {"X1", "C1"} == set(df["sample_id"])
+
+
+def test_chemistry_when_its_list_is_missing(tmp_path):
+    """Reads that fit none of the lists on this computer can still be the chemistry whose list is not here yet."""
+    import gzip
+    from ursodata import chemistry as CH
+    r = np.random.default_rng(1); seq = lambda n: "".join(r.choice(list("ACGT"), n)); wl = tmp_path / "wl"; wl.mkdir(); mine = [seq(16) for _ in range(200)]
+    with gzip.open(tmp_path / "s_S1_L001_R1_001.fastq.gz", "wt") as f, gzip.open(tmp_path / "s_S1_L001_R2_001.fastq.gz", "wt") as g:
+        for i in range(2000): f.write(f"@{i}\n{mine[i % 200]}{seq(12)}\n+\n{'I' * 28}\n"); g.write(f"@{i}\n{seq(60)}\n+\n{'I' * 60}\n")
+    (wl / "3M-february-2018.txt").write_text("\n".join(seq(16) for _ in range(500)) + "\n"); real = CH.find_whitelist
+    CH.find_whitelist = lambda n, d=None: (wl / n) if (wl / n).exists() else None
+    try:
+        a = CH.detect(tmp_path, "s"); assert a["chem"] == "SC3Pv4" and not a["sure"] and a["note"].startswith("not 10x 3' v3") and "is this 10x" not in a["note"]
+        (wl / "3M-3pgex-may-2023.txt").write_text("\n".join(mine) + "\n"); b = CH.detect(tmp_path, "s"); assert b["chem"] == "SC3Pv4" and b["sure"]
+        wl = tmp_path / "wl2"; wl.mkdir()
+        for n in ("3M-february-2018.txt", "3M-3pgex-may-2023.txt", "3M-5pgex-jan-2023.txt"): (wl / n).write_text("\n".join(seq(16) for _ in range(300)) + "\n")
+        assert "is this 10x data" in CH.detect(tmp_path, "s")["note"]
+    finally: CH.find_whitelist = real

@@ -197,14 +197,20 @@ def detect(fastq_dir, prefix=None, whitelist_dir=None, n=20000) -> dict:
         if frac >= 0.5:
             best, sure = c, True
             note = f"{frac:.0%} of barcodes are in {CHEMISTRIES[c][2]}"
-        else:
-            note = f"only {frac:.0%} of barcodes matched a 10x list; is this 10x data?"
+        else:                       # not one of the lists on this computer: it can still be one that is not here yet
+            left = [x for x in cands if CHEMISTRIES[x][2] not in hits]
+            if left:
+                best = left[0]
+                note = f"not {' or '.join(CHEM_LABEL[x] for x in cands if x not in left)}: {frac:.0%} of barcodes match"
+                cands = left
+            else:
+                note = f"only {frac:.0%} of barcodes matched a 10x list; is this 10x data?"
     missing = sorted({CHEMISTRIES[c][2] for c in cands} - set(hits))
     if not sure:
-        sure = len(cands) == 1
-        if missing and len(cands) > 1:
-            note = (note + "; " if note else "") + "could also be " + " or ".join(CHEM_LABEL[c] for c in cands if c != best) + \
-                   "; downloading the list confirms it"
+        sure = len(cands) == 1 and not scored
+        if missing and not sure:
+            other = [CHEM_LABEL[c] for c in cands if c != best]
+            note = "; ".join([note] * bool(note) + ["could also be " + " or ".join(other)] * bool(other) + ["downloading the list confirms it"])
     return dict(chem=best, label=CHEM_LABEL[best], whitelist=CHEMISTRIES[best][2], r1_len=r1, end=end, hits=hits,
                 sure=sure, note=note, candidates=cands)
 

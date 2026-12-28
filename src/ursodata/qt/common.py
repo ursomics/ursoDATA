@@ -3,7 +3,7 @@ from __future__ import annotations
 import re, subprocess, sys
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, QUrl, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QStandardPaths, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemDelegate, QAbstractItemView, QApplication, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit, QMenu,
                                QMessageBox, QStyledItemDelegate, QTableView, QWidget)
@@ -59,6 +59,11 @@ def template_kind(assay, fastq):
     return {"singlecell": ("singlecell_fastq", "singlecell_processed"), "spatial": ("spatial", "spatial"), "bulk": ("bulk", "singlecell_processed")}[assay][0 if fastq else 1]
 
 
+def start_dir():
+    """Where Open and Save windows start: the Documents folder (the home folder when there is none)."""
+    d = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation); return d if d and Path(d).is_dir() else str(Path.home())
+
+
 def home_path(p):
     """~/… for paths in the home folder."""
     p, h = str(p), str(Path.home()); return "~" + p[len(h):] if p.startswith(h) else p
@@ -75,7 +80,7 @@ def path_row(placeholder="", folder=True, parent=None, caption="Choose"):
     e = QLineEdit(); e.setPlaceholderText(placeholder); h.addWidget(e, 1)
 
     def pick():
-        start = e.text() or str(Path.home())
+        start = e.text() or start_dir()
         p = QFileDialog.getExistingDirectory(parent, caption, start) if folder else QFileDialog.getOpenFileName(parent, caption, start)[0]
         if p: e.setText(p)
     h.addWidget(button("Choose", pick)); return w, e
@@ -182,9 +187,10 @@ class SheetModel(QAbstractTableModel):
         if role == Qt.DisplayRole:
             if o == Qt.Horizontal: return HEAD.get(self.cols[s]) or self.cols[s][:1].upper() + self.cols[s][1:].replace("_", " ")
             return str(s + 1)
+        if role == Qt.UserRole and o == Qt.Horizontal: return bool(self.spec.get(self.cols[s], {}).get("required"))
         if role == Qt.TextAlignmentRole and o == Qt.Horizontal: return int(Qt.AlignLeft | Qt.AlignVCenter)
         if role == Qt.ToolTipRole and o == Qt.Horizontal:
-            sp = self.spec.get(self.cols[s], {}); return self.cols[s] + (" (required)" if sp.get("required") else "") + (": " + sp["desc"] if sp.get("desc") else "")
+            sp = self.spec.get(self.cols[s], {}); return self.cols[s] + (" (required)" if sp.get("required") else " (optional)") + (": " + sp["desc"] if sp.get("desc") else "")
         return None
 
     def flags(self, ix): return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable
@@ -244,11 +250,15 @@ class SortHeader(QHeaderView):
 
     def title_width(self, j):
         """Room a title needs together with its button."""
-        return self.fontMetrics().horizontalAdvance(str(self.model().headerData(j, Qt.Horizontal) or "")) + T.u(8 + 4 + 16 + 8)
+        return self.fontMetrics().horizontalAdvance(str(self.model().headerData(j, Qt.Horizontal) or "")) + T.u(8 + 4 + 16 + 8) + self._star(j)
+
+    def _star(self, j): return T.u(11) if self.model().headerData(j, Qt.Horizontal, Qt.UserRole) is True else 0
 
     def paintSection(self, p, rect, j):
         p.save(); super().paintSection(p, rect, j); p.restore()
         on = self.isSortIndicatorShown() and self.sortIndicatorSection() == j; s = T.u(16); x = min(rect.left() + self.title_width(j) - s - T.u(8), rect.right() - s)
+        if self._star(j):           # a required column
+            p.save(); f = p.font(); f.setBold(True); p.setFont(f); p.setPen(T.col("accent")); p.drawText(int(x) - T.u(11), rect.top(), T.u(11), rect.height(), int(Qt.AlignLeft | Qt.AlignVCenter), "*"); p.restore()
         name = ("down" if self.sortIndicatorOrder() == Qt.DescendingOrder else "up") if on else "updown"
         p.drawPixmap(int(x), int(rect.center().y() - s / 2 + 1), T.pixmap(name, T.C["accent" if on else "muted"], s, 2.2 if on else 1.8))
 

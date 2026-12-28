@@ -20,7 +20,7 @@ SCANPY = ["#1f77b4", "#ff7f0e", "#279e68", "#d62728", "#aa40fc", "#8c564b", "#e3
           "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#dbdb8d", "#9edae5", "#ad494a", "#8c6d31"]
 
 
-from . import looks as L, clones, reads  # noqa: E402
+from . import looks as L, clones, reads, tissue  # noqa: E402
 from .style import F, FONTS, STYLE_FIELDS, STYLE_DEFAULTS, upgrade  # noqa: E402,F401
 
 
@@ -372,10 +372,10 @@ KINDS = {
     "qc_table": dict(label="Summary table", make=qc_table, args=[]),
     "reads": dict(label="Reads per sample (FastQC)", make=reads_per_file, args=[("per", "Per", "per")], needs="fastqc"),
 }
-KINDS.update(clones.KINDS); KINDS.update(reads.KINDS)
+KINDS.update(clones.KINDS); KINDS.update(reads.KINDS); KINDS.update(tissue.KINDS)
 ARG_DEFAULTS = {"qc_violin": dict(metric="nCount_RNA", groupby="sample_id", color_by="auto"), "qc_scatter": dict(x="nCount_RNA", y="nFeature_RNA", color="percent.mt"),
                 "top_genes": dict(n=20), "reads": dict(per="file"), "vdj_cells": dict(groupby="sample_id"), "clone_size": dict(chain="auto", groupby="sample_id"), "isotype": dict(groupby="sample_id"),
-                "v_genes": dict(locus="auto", groupby="sample_id", n=20), "cdr3_length": dict(locus="auto", groupby="sample_id"), "shared_clones": dict(chain="auto"), **reads.ARG_DEFAULTS}
+                "v_genes": dict(locus="auto", groupby="sample_id", n=20), "cdr3_length": dict(locus="auto", groupby="sample_id"), "shared_clones": dict(chain="auto"), "tissue": tissue.DEFAULTS, **reads.ARG_DEFAULTS}
 
 
 def available(res):
@@ -383,6 +383,7 @@ def available(res):
     ok = {"cells"} if res.has_cells else set()
     if res.has_cells and "nCount_RNA" in res.obs or res.has_cells and not res.vdj_only: ok.add("genes")
     ok |= {k for k, f in reads.NEEDS.items() if f(res)}
+    if res.has_cells and res.has_spatial: ok.add("tissue")
     r = clones.receptors(res.obs) if res.has_cells else []
     if r: ok.add("vdj")
     if "bcr" in r and "bcr_isotype" in res.obs: ok.add("bcr")
@@ -402,6 +403,7 @@ def auto_title(kind, args):
     if kind == "qc_violin": return f"{QC_LABEL.get(a['metric'], a['metric'])} by {a.get('groupby', 'sample_id').replace('_id', '')}"
     if kind == "qc_scatter": return f"{QC_LABEL.get(a['y'], a['y']).replace(' per cell', '')} vs {QC_LABEL.get(a['x'], a['x'])}"
     if kind in clones.KINDS: return clones.title(None, kind, a)
+    if kind == "tissue": return tissue.title(None, a)
     if kind == "fastqc": return reads.title(a)
     if kind == "alignment": return reads.ALIGN.get(a.get("plot"), "Alignment scores").split(" (")[0]
     return KINDS[kind]["label"].split(" (")[0]
@@ -429,6 +431,7 @@ def caption(res, kind, args, style=None):
     n = f"{len(o):,} cells from {o['sample_id'].nunique()} samples" if o is not None else ""
     a = dict(ARG_DEFAULTS.get(kind, {})); a.update(args or {})
     if kind in clones.KINDS: return clones.caption(res, kind, a)
+    if kind == "tissue": return tissue.caption(res, a)
     if kind in ("fastqc", "alignment"): return reads.caption(res, kind, a)
     return {
         "cells_per_sample": f"Number of cells kept per sample ({n}).",
@@ -447,7 +450,7 @@ def preview_png(res, kind, args=None, style=None, dpi=None, target_px=None):
     w, h = fig.get_size_inches()
     # draw at the pixel size the preview pane really shows (Retina included), so it is as sharp as the screen allows
     d = dpi or (max(100, min(600, int(target_px / max(w, 1)))) if target_px else 220)
-    buf = io.BytesIO(); fig.savefig(buf, format="png", dpi=d, bbox_inches="tight", pad_inches=0.05, facecolor="white"); plt.close(fig)
+    buf = io.BytesIO(); fig.savefig(buf, format="png", dpi=d, bbox_inches="tight", pad_inches=0.05, facecolor="white"); tissue.remember(fig) if kind == "tissue" else None; plt.close(fig)
     return buf.getvalue()
 
 
@@ -515,7 +518,7 @@ def _write(res, recs):
 
 
 def default_name(kind, args):
-    return slug(kind + "_" + "_".join(str(v) for k, v in sorted((args or {}).items()) if v not in ("", "auto", None) and k in ("metric", "groupby", "color", "color_by", "chain", "locus", "plot", "file")))
+    return slug(kind + "_" + "_".join(str(v) for k, v in sorted((args or {}).items()) if v not in ("", "auto", None) and k in ("metric", "groupby", "color", "color_by", "chain", "locus", "plot", "file", "sample", "gene", "zoom") and not (kind == "tissue" and (k == "zoom" and str(v) == "1" or k == "gene" and (args or {}).get("color") != "gene"))))
 
 
 def set_order(res, ids):
@@ -548,14 +551,15 @@ def remove_figure(res, fid):
     _write(res, [r for r in figures(res) if r["id"] != fid])
 
 
-STANDARD = [("qc_table", {}), ("cells_per_sample", {}), ("qc_violin", dict(metric="nCount_RNA")), ("qc_violin", dict(metric="nFeature_RNA")),
+STANDARD = [("qc_table", {}), ("tissue", {}), ("cells_per_sample", {}), ("qc_violin", dict(metric="nCount_RNA")), ("qc_violin", dict(metric="nFeature_RNA")),
             ("qc_violin", dict(metric="percent.mt")), ("qc_scatter", {}), ("qc_violin", dict(metric="nCount_ATAC")), ("qc_violin", dict(metric="percent.in_peaks")), ("qc_scatter", dict(x="nCount_RNA", y="nCount_ATAC", color="percent.mt")), ("umi_rank", {}), ("top_genes", {}), ("vdj_cells", {}), ("clone_size", dict(chain="tcr")), ("clone_size", dict(chain="bcr")), ("isotype", {}), ("v_genes", dict(locus="TRB")), ("v_genes", dict(locus="IGH")),
             ("cdr3_length", dict(locus="TRB")), ("cdr3_length", dict(locus="IGH")), ("fastqc_table", {}), ("fastqc", {}), ("alignment", {}), ("reads", dict(per="sample"))]
 
 
 def standard_figures(res, style=None, log=print):
     av = set(available(res)); made = []
-    for kind, a in STANDARD:
+    many = lambda kind, a: [dict(a, sample=s) for s in tissue.samples(res)] if kind == "tissue" and kind in av else [a]      # a map of every sample
+    for kind, a in [(k, x) for k, a in STANDARD for x in many(k, a)]:
         if kind not in av: continue
         if kind == "qc_violin" and a["metric"] not in res.obs: continue
         if kind == "qc_scatter" and a.get("y", "nFeature_RNA") not in res.obs: continue

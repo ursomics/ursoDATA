@@ -122,6 +122,42 @@ def test_package_list(win):
     w.tools, w.seurat, w._seurat_known = had; w.refresh_tools()
 
 
+def test_install_all_and_remove(win, monkeypatch):
+    import ursodata.qt.app as A
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    w = win; w.resize(1440, 1000); w.settings.setValue("packages_open", "true"); had = dict(w.tools), w.seurat, w._seurat_known; asked, did = [], []
+    monkeypatch.setattr(A, "install_info", lambda: dict(available=True, reason="", conda="conda", prefix="/t", packages={k: [k] for k in w._shown_tools()}))
+    monkeypatch.setattr(A, "removable", lambda: {"salmon": ["/t"], "Rscript": ["/t"]})
+    monkeypatch.setattr(A, "removal_plan", lambda k, p: dict(packages=[k], tools=["Seurat"] if k == "Rscript" else [], prefix=p))
+    monkeypatch.setattr(A, "remove_tools", lambda k, log=None: did.append(k)); monkeypatch.setattr(A, "detect_tools", lambda: dict(w.tools, **{k: None for k in did}))
+    monkeypatch.setattr(A.QMessageBox, "question", staticmethod(lambda *a, **k: (asked.append(a[2]), A.QMessageBox.Yes)[1])); monkeypatch.setattr(w, "install", lambda names, then=None: did.append(names))
+    w.tools = {k: "/x/" + k for k in w._shown_tools()}; w.tools.update({"simpleaf": None, "run-trust4": None}); w.seurat = w._seurat_known = True; w.refresh_tools(); w._pkg_fit(); pump(.1)
+    assert not w.pkg_rest.isHidden() and w.pkg_rest.title == "2 not installed" and w.pkg_rows["salmon"].act == "Remove" and w.pkg_rows["STAR"].act == ""
+    w.pkg_rest.click(); assert did.pop() == ["simpleaf", "run-trust4"] and "TRUST4" in asked[-1]
+    w.tools["simpleaf"] = "/x"; w.refresh_tools(); assert w.pkg_rest.isHidden()          # one missing: its own Install is enough
+    r = w.pkg_rows["salmon"]; QTest.mouseClick(r, Qt.LeftButton, Qt.NoModifier, QPoint(30, 10)); w.pkg_win.hide(); assert not did       # the name shows the details
+    QTest.mouseClick(r, Qt.LeftButton, Qt.NoModifier, QPoint(r.width() - 20, 10)); pump(.5); assert did == ["salmon"] and r.dot == "err" and "Seurat" not in asked[-1]
+    w.remove("Rscript"); pump(.5); assert did[-1] == "Rscript" and "Seurat 5 (R) cannot work without it" in asked[-1]
+    n = len(did); w.busy_t0["x"] = 0; monkeypatch.setattr(A.QMessageBox, "information", staticmethod(lambda *a, **k: None)); w.remove("salmon"); w.busy_t0.pop("x"); assert len(did) == n
+    monkeypatch.undo(); w.tools, w.seurat, w._seurat_known = had; w.refresh_tools()
+
+
+def test_own_genome_is_open(win):
+    f = win.own_fold; assert not f.body.isHidden()
+    f.head.click(); assert f.body.isHidden() and win.settings.value("own_genome_open") == "false"      # closing it is remembered
+    f.head.click(); assert not f.body.isHidden() and win.settings.value("own_genome_open") == "true"
+
+
+def test_windows_start_in_documents(win, monkeypatch, tmp_path):
+    import ursodata.qt.app as A
+    from PySide6.QtCore import QStandardPaths
+    monkeypatch.setattr(QStandardPaths, "writableLocation", staticmethod(lambda k: str(tmp_path))); seen = []
+    monkeypatch.setattr(A.QFileDialog, "getOpenFileName", staticmethod(lambda p, t, d="", *a: (seen.append(d), ("", ""))[1])); monkeypatch.setattr(A.QFileDialog, "getSaveFileName", staticmethod(lambda p, t, d="", *a: (seen.append(d), ("", ""))[1]))
+    win.open_job(); win.save_job(); assert seen == [str(tmp_path), str(tmp_path / "job.json")]
+    monkeypatch.setattr(QStandardPaths, "writableLocation", staticmethod(lambda k: str(tmp_path / "none"))); seen.clear(); win.open_job(); assert seen == [str(A.Path.home())]
+
+
 def test_sorting(win):
     from ursodata.qt.common import sort_rows
     assert [r["a"] for r in sort_rows([{"a": x} for x in ("s10", "", "S2", "s1")], lambda r: r["a"])] == ["s1", "S2", "s10", ""] and [r["a"] for r in sort_rows([{"a": x} for x in ("s1", "", "s2")], lambda r: r["a"], True)] == ["s2", "s1", ""]
@@ -281,6 +317,64 @@ def test_several_panel_figures(win, monkeypatch):
     w._pan_delete(); assert order() == ["Figure_1", "Figure_2"] and names() == ["Figure 1", "Figure 2"]
     w._pan_add(); w._strip_click(ids[3]); assert names()[-1] == "Figure 3" and state()[-1] == "changed"; w._pan_open(); w._gallery_fill(); assert names() == ["Figure 1", "Figure 2", "Figure 3"] and w.pan["panels"][0]["id"] == ids[3]          # not saved yet, still there
     ST.QSettings("ursoSOFT", "ursoDATA").remove("panel_figures"); w._pan_open(); w._gallery_fill(); assert names() == ["Figure 1", "Figure 2"] and state() == ["saved"] * 2
+    del w.recs; w.load_results(str(w.R.outdir)); pump(.3); assert names() == ["Figure 1", "Figure 2"] and state() == ["saved"] * 2 and w.recs; w._studio_mode("panel")          # opened first thing after a start
     w._strip_click("Figure_2"); assert w.pan_i == 1
     w.fig_tabs.more.menu().aboutToShow.emit(); assert [a.text() for a in w.fig_tabs.more.menu().actions() if a.text()] == ["Duplicate", "Move left (swap with Figure 1)", "Delete Figure 2"]
     w._pan_add(); w._pan_open(); assert names() == ["Figure 1", "Figure 2"]          # an empty one is not kept
+
+
+def test_project_name_in_three_places(win):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    old = win.name.text(); win.go("data"); pump(.1); win.name_data.setText("liver"); assert win.name.text() == win.top_name.full() == "liver"
+    win.name.setText("liver 2"); assert win.name_data.text() == "liver 2"
+    QTest.mouseClick(win.top_name, Qt.LeftButton); pump(.05); assert win.top_edit.isVisible() and win.top_edit.text() == "liver 2"
+    win.top_edit.setText("kidney"); QTest.keyClick(win.top_edit, Qt.Key_Return); assert win.name.text() == win.name_data.text() == win.build_job().name == "kidney" and win.top_name.isVisible()
+    win.top_pen.click(); assert win.top_edit.isVisible() and not win.top_pen.isVisible(); QTest.keyClick(win.top_edit, Qt.Key_Escape); assert win.top_pen.isVisible() and win.name.text() == "kidney"
+    QTest.mouseClick(win.top_name, Qt.LeftButton); win.top_edit.setText("no"); QTest.keyClick(win.top_edit, Qt.Key_Escape); assert win.name.text() == "kidney" and not win.top_edit.isVisible()
+    win.name.setText(old)
+
+
+def test_visium_hd_choice_and_map(win, tmp_path):
+    from test_spatial import QUIET, build_objects, hd_dir
+    from ursodata.report import tissue
+    d = tmp_path / "brain"; hd_dir(d); win._set_mode("spatial", False); win.load_template(); win.add_paths([str(d)]); pump(until=lambda: "8" in win.hd_data.btns and len(win.model.rows) == 1); pump(.2); assert win.source.currentData() == "spaceranger" and list(win.hd_data.btns) == ["cells", "8"] and win.hd_data.keys() == ["8"] and not win.r_hd.isHidden()
+    c = win.hd_data.btns; c["cells"].click(); assert win.hd_bin.keys() == ["cells", "8"] and win.build_job().hd_bin == "cells,8" and "2 sets" in win.hd_note.text() and "_8um.h5ad" in win.pv_txt["files"].text() + "".join(f"{b}.h5ad" for b in win.base_names())
+    both = win.build_job(); c["8"].click(); c["cells"].click(); assert win.hd_data.keys() == ["cells"]      # one always stays on
+    j = win.build_job(); assert j.hd_bin == "cells"
+    win.hd_data.set(["8"]); assert win.build_job().hd_bin == 8; win.apply_job(both); assert win.hd_data.keys() == win.hd_bin.keys() == ["cells", "8"]; win.apply_job(j); assert win.hd_data.keys() == win.hd_bin.keys() == ["cells"]
+    j.outdir, j.formats, j.annotate_genes, j.reference = str(tmp_path / "out"), ["h5ad"], False, ""; build_objects(j, **QUIET)
+    win.load_results(str(tmp_path / "out")); win.go("results"); pump(until=lambda: win.res_kind == "tissue" and win.res_pic._pm is not None and win.res_pic._at is not None)
+    win._res_arg("color", "gene"); pump(.3); assert not win.res_gene.isHidden() and win.res_gene.text()
+    b = tissue.VIEW["at"]; win._res_click((b[0] + b[1]) / 2, (b[2] + b[3]) / 2); pump(.3); assert win._res_vals["tissue"]["zoom"] == "2"
+    win.go("plots"); win._tissue_click(0, 0); pump(.3); assert "tissue" in win.res_kinds
+
+
+def test_every_barcode_list_is_named(win, tmp_path, monkeypatch):
+    from ursodata import chemistry as CH
+    v3, v2 = "3M-february-2018.txt", "737K-august-2016.txt"; got = []; here = set()
+    monkeypatch.setattr(CH, "find_whitelist", lambda n, d=None: tmp_path / n if n in here else None); monkeypatch.setattr(win, "_chem_samples", lambda: [1]); monkeypatch.setattr(win, "_chem_show", lambda: None); monkeypatch.setattr(win, "_wl_needed", lambda: True); monkeypatch.setattr(win, "_wl_download", got.append)
+    win._set_mode("singlecell", True); r = lambda w: dict(whitelist=w); win.chem_res = {"a": r(v3), "b": r(v3), "c": r(v2), "d": dict(fixed="SC3Pv2")}
+    win._wl_refresh(); t = win.wl_status.text(); assert v3 in t and v2 in t and win.wl_dl.text() == "Download both (20 MB)"; win.wl_dl.click(); assert set(got[0]) == {v2, v3}
+    here.add(v3); win._wl_refresh(); assert win.wl_dl.text() == "Download (2 MB)" and not win.wl_show.isHidden(); win.wl_dl.click(); assert got[1] == [v2]
+    here.add(v2); win._wl_refresh(); assert win.wl_dl.isHidden() and "needs" not in win.wl_status.text(); win.chem_res = {}
+
+
+def test_required_columns_are_marked(win):
+    from PySide6.QtCore import Qt
+    for fastq, need in ((True, "Sample, Folder and Species"), (False, "Sample and Folder")):
+        win._set_mode("singlecell", fastq); win.load_template(); assert f"Required: {need}," in win.samples_sub.text()
+        m = win.model; assert m.headerData(m.cols.index("sample_id"), Qt.Horizontal, Qt.UserRole) and not m.headerData(m.cols.index("batch"), Qt.Horizontal, Qt.UserRole)
+
+
+def test_cells_and_bins_in_one_run(win, tmp_path):
+    from test_spatial import hd_dir
+    d = tmp_path / "brain"; hd_dir(d); win._set_mode("spatial", False); win.load_template(); win.add_paths([str(d)]); pump(until=lambda: "8" in win.hd_data.btns and len(win.model.rows) == 1); pump(.2)
+    win.hd_data.set(["cells", "8"]); old = win.outdir.text(), win.f_rds.isChecked(), win.name.text(); win.outdir.setText(str(tmp_path / "out")); win.f_rds.setChecked(False); win.name.setText("b"); assert win.steps["options"] is not None
+    win.run_job(); pump(until=lambda: win.run_state in ("done", "failed")); assert win.run_state == "done", win.out.toPlainText()
+    pump(until=lambda: win.R is not None and win.R.part == "Cells"); assert win.run_prog[:2] == (6, 6) and [f[0] for f in win.run_map.files] == ["b_cells", "b_8um"] and all(f[2] == "done" for f in win.run_map.files)
+    assert win._map_file(1).endswith("b_8um.h5ad") and len(win.done_box.more) == 1
+    win.go("results"); pump(.3); assert not win.res_part.isHidden() and win.res_part.count() == 2; win._res_arg("color", "nCount_RNA"); win._res_vals["tissue"]["zoom"] = "2"
+    win._pick_part(str(tmp_path / "out" / "8um")); pump(.3); assert win.R.part == "8 µm bins" and win.R.summary["n_cells"] == 60 and win._res_vals["tissue"]["zoom"] == "2"
+    m = win._folder_btns[0].menu(); win._part_menu(m); assert [a.text() for a in m.actions()][:2] == ["Cells", "8 µm bins"] and m.actions()[1].isChecked()
+    win.outdir.setText(old[0]); win.f_rds.setChecked(old[1]); win.name.setText(old[2])

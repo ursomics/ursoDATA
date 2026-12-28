@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QPixmap, QTex
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QButtonGroup, QCheckBox, QFileDialog, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
                                QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QVBoxLayout, QWidget)
 
+from .common import start_dir
 from . import theme as T
 from .studio import side_column
 from .theme import col, u
@@ -186,7 +187,7 @@ class ReportMixin:
         k = self.rep_kind; s = QSettings("ursoSOFT", "ursoDATA")
         if s.value(f"template_{k}"): s.setValue(f"template_{k}", "")
         else:
-            f, _ = QFileDialog.getOpenFileName(self, "Choose a template", str(Path.home()), "Word (*.docx *.dotx)" if k == "docx" else "PowerPoint (*.pptx *.potx)")
+            f, _ = QFileDialog.getOpenFileName(self, "Choose a template", start_dir(), "Word (*.docx *.dotx)" if k == "docx" else "PowerPoint (*.pptx *.potx)")
             if f: s.setValue(f"template_{k}", f)
         self._rep_words(); self._rep_again()
 

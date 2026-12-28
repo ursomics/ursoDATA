@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QFontMetricsF, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from . import theme as T
@@ -45,6 +45,10 @@ class Elide(QLabel):
         if name: self.setObjectName(name)
         self.set(text)
 
+    def on_click(self, fn, tip=""): self._go, self._tip = fn, tip; self.setCursor(Qt.PointingHandCursor if fn else Qt.ArrowCursor); self._fit()
+    def mouseReleaseEvent(self, e):
+        if getattr(self, "_go", None) and e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()): self._go()
+        else: super().mouseReleaseEvent(e)
     def set(self, text): self._full = text; self._fit(); self.updateGeometry()
     def full(self): return self._full
     def sizeHint(self): return QSize(self.fontMetrics().horizontalAdvance(self._full) + 4, super().sizeHint().height())
@@ -52,7 +56,7 @@ class Elide(QLabel):
     def resizeEvent(self, e): super().resizeEvent(e); self._fit()
 
     def _fit(self):
-        t = self.fontMetrics().elidedText(self._full, self._mode, max(10, self.width())); super().setText(t); self.setToolTip(self._full if t != self._full else "")
+        t = self.fontMetrics().elidedText(self._full, self._mode, max(10, self.width())); super().setText(t); self.setToolTip(self._full if t != self._full else getattr(self, "_tip", ""))
 
 
 # ---------------------------------------------------------------- switches and choices
@@ -97,6 +101,38 @@ class Segmented(QFrame):
             self.g.setExclusive(False); [b.setChecked(False) for b in self.btns.values()]; self.g.setExclusive(True)
     def key(self): return next((k for k, b in self.btns.items() if b.isChecked()), None)
     def label(self, key, text): self.btns[key].setText(text)
+
+
+class Chips(QWidget):
+    """Buttons that can be on together; at least one stays on. items = [(label, key), ...]"""
+    changed = Signal()
+
+    def __init__(self, items=()):
+        super().__init__(); self.h = QHBoxLayout(self); self.h.setContentsMargins(0, 0, 0, 0); self.h.setSpacing(u(6)); self.h.addStretch(1); self.btns = {}; self.set_items(items); T.BUS.changed.connect(self._paint)
+
+    def set_items(self, items):
+        on = self.keys()
+        for b in self.btns.values(): self.h.removeWidget(b); b.hide(); b.deleteLater()
+        self.btns = {}
+        for lbl, key in items:
+            b = QPushButton(lbl); b.setObjectName("chip"); b.setCheckable(True); b.setCursor(Qt.PointingHandCursor); b.setToolTip(self.toolTip()); b.clicked.connect(lambda _=False, k=key: self._click(k)); self.h.addWidget(b); self.btns[key] = b
+        self.set(on)
+
+    def _click(self, k):
+        if not self.keys(): self.btns[k].setChecked(True); return
+        self._paint(); self.changed.emit()
+
+    def _paint(self):
+        for b in self.btns.values(): b.setIcon(T.icon("check", "accent", 18) if b.isChecked() else QIcon()); b.setIconSize(QSize(u(14), u(14)))
+
+    def items(self): return [(b.text(), k) for k, b in self.btns.items()]
+    def keys(self): return [k for k, b in self.btns.items() if b.isChecked()]
+    def set(self, keys, quiet=False):
+        """Turns on these keys; the first item when none of them is there."""
+        was = self.keys(); keys = [k for k in keys if k in self.btns] or list(self.btns)[:1]
+        for k, b in self.btns.items(): b.setChecked(k in keys)
+        self._paint()
+        if was != self.keys() and not quiet: self.changed.emit()
 
 
 class Tabs(QWidget):
@@ -387,15 +423,21 @@ class SideRow(QAbstractButton):
 
 
 class PackageRow(QAbstractButton):
-    """One program in the left panel: a green, red or amber dot, its name, and what a click does (Install) when it is missing."""
-    def __init__(self, title): super().__init__(); self.title, self.sub, self.dot = title, "", "faint"; self.setCursor(Qt.PointingHandCursor); self.setFocusPolicy(Qt.TabFocus); self.setAttribute(Qt.WA_Hover); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); T.BUS.changed.connect(self.updateGeometry)
+    """One program in the left panel: a green, red or amber dot, its name, and what a click does: Install when it is
+    missing, Remove (under the mouse) when it is there. Without a dot: the Install all line."""
+    def __init__(self, title): super().__init__(); self.title, self.sub, self.dot, self.act, self.hit = title, "", "faint", "", False; self.setMouseTracking(True); self.setCursor(Qt.PointingHandCursor); self.setFocusPolicy(Qt.TabFocus); self.setAttribute(Qt.WA_Hover); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); T.BUS.changed.connect(self.updateGeometry)
     def sizeHint(self): return QSize(u(200), u(27))
-    def set(self, dot, sub, tip, state): self.dot, self.sub = dot, sub; self.setToolTip(tip); self.setAccessibleName(f"{self.title}: {state}"); self.update()
+    def on_action(self, x): return bool(self.act) and x >= self.width() - u(SIDE_IN + 10) - QFontMetricsF(T.font(.92)).horizontalAdvance(self.act)
+    def mouseMoveEvent(self, e): self.update(); super().mouseMoveEvent(e)
+    def mouseReleaseEvent(self, e): self.hit = self.on_action(e.position().x()); super().mouseReleaseEvent(e); self.hit = False
+    def set(self, dot, sub, tip, state, act=""): self.dot, self.sub, self.act = dot, sub, act; self.setToolTip(tip); self.setAccessibleName(f"{self.title}: {state}"); self.update()
     def paintEvent(self, e):
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); h = self.height()
         if self.underMouse() or self.hasFocus(): p.setPen(Qt.NoPen); p.setBrush(scol("sel", .6)); p.drawRoundedRect(self.rect(), u(6), u(6))
-        d = u(9); p.setPen(Qt.NoPen); p.setBrush(scol(self.dot)); p.drawEllipse(QRectF(u(14), (h - d) / 2, d, d)); p.setFont(T.font(.92)); p.setPen(scol("text")); fm = p.fontMetrics(); w = self.width() - u(38 + SIDE_IN); p.drawText(QRectF(u(38), 0, w, h), Qt.AlignVCenter, fm.elidedText(self.title, Qt.ElideRight, int(w - (fm.horizontalAdvance(self.sub) + u(8) if self.sub else 0))))
-        if self.sub: p.setPen(scol("accent" if self.sub == "Install" else "muted")); p.drawText(QRectF(u(38), 0, self.width() - u(38 + SIDE_IN), h), Qt.AlignVCenter | Qt.AlignRight, self.sub)
+        d = u(9); sub = self.act if self.act and (self.underMouse() or self.hasFocus()) else self.sub
+        if self.dot: p.setPen(Qt.NoPen); p.setBrush(scol(self.dot)); p.drawEllipse(QRectF(u(14), (h - d) / 2, d, d))
+        p.setFont(T.font(.92)); p.setPen(scol("text" if self.dot else "muted")); fm = p.fontMetrics(); w = self.width() - u(38 + SIDE_IN); p.drawText(QRectF(u(38), 0, w, h), Qt.AlignVCenter, fm.elidedText(self.title, Qt.ElideRight, int(w - (fm.horizontalAdvance(sub) + u(8) if sub else 0))))
+        if sub: p.setPen(scol("accent" if sub.startswith("Install") and sub != "Installing" else "text" if sub == self.act and self.on_action(self.mapFromGlobal(QCursor.pos()).x()) else "muted")); p.drawText(QRectF(u(38), 0, self.width() - u(38 + SIDE_IN), h), Qt.AlignVCenter | Qt.AlignRight, sub)
 
 
 class Toast(QFrame):
@@ -418,10 +460,16 @@ class Toast(QFrame):
 class Picture(QWidget):
     """A figure on white paper with round corners, scaled to fit."""
     def __init__(self, msg="", paper=True):
-        super().__init__(); self._pm = None; self.msg = msg; self.paper = paper; self.frame = False; self.setMinimumSize(200, 160); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); self.on_resize = None
+        super().__init__(); self._pm = None; self.msg = msg; self.paper = paper; self.frame = False; self.on_click = None; self._at = None; self.setMinimumSize(200, 160); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); self.on_resize = None
     def set_png(self, data): pm = QPixmap(); pm.loadFromData(data); self._pm = pm; self.update()
     def set_msg(self, t): self._pm = None; self.msg = t; self.update()
     def set_paper(self, on): self.paper = on; self.update()
+    def set_click(self, fn, tip=""): self.on_click = fn; self.setToolTip(tip if fn else ""); self.setCursor(Qt.CrossCursor if fn else Qt.ArrowCursor)
+    def mouseReleaseEvent(self, e):
+        """A click on the figure, as parts of its width and height."""
+        b, q = self._at, e.position()
+        if self.on_click and self._pm is not None and b is not None and e.button() == Qt.LeftButton and b.contains(q): self.on_click((q.x() - b.x()) / b.width(), (q.y() - b.y()) / b.height())
+        super().mouseReleaseEvent(e)
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if self.on_resize and (abs(e.size().width() - e.oldSize().width()) > 10 or abs(e.size().height() - e.oldSize().height()) > 10): self.on_resize()
@@ -432,8 +480,18 @@ class Picture(QWidget):
         pad = 0
         if self.paper: p.setPen(QPen(col("border"), 1) if not T.is_dark() else Qt.NoPen); p.setBrush(QColor("white")); p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), u(9), u(9)); pad = u(18)
         s = self._pm.size(); a = r.adjusted(pad, pad, -pad, -pad); k = min(a.width() / max(1, s.width()), a.height() / max(1, s.height())); w, h = s.width() * k, s.height() * k
-        b = QRectF(a.center().x() - w / 2, a.center().y() - h / 2, w, h); p.drawPixmap(b, self._pm, QRectF(self._pm.rect()))
+        b = QRectF(a.center().x() - w / 2, a.center().y() - h / 2, w, h); self._at = b; p.drawPixmap(b, self._pm, QRectF(self._pm.rect()))
         if self.frame and not T.is_dark(): p.setPen(QPen(col("border"), 1)); p.setBrush(Qt.NoBrush); p.drawRect(b)
+
+
+class GeneField(QLineEdit):
+    """The name of a gene, with suggestions from this dataset."""
+    def __init__(self, names, value, on_pick):
+        super().__init__(value); c = QCompleter(names, self); c.setCaseSensitivity(Qt.CaseInsensitive); c.setFilterMode(Qt.MatchStartsWith); c.setMaxVisibleItems(12); self.setCompleter(c); self.setPlaceholderText("Gene name"); self._was = value; self.on_pick = on_pick
+        self.editingFinished.connect(self._go); c.activated.connect(lambda t: (self.setText(t), self._go()))
+    def _go(self):
+        t = self.text().strip()
+        if t != self._was: self._was = t; self.on_pick(t)
 
 
 class Thumb(QAbstractButton):

@@ -56,16 +56,29 @@ def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
         json.dump({str(k): str(v) for k, v in adata.uns.get("atac_fragments", {}).items()}, open(stage / "atac_fragments.json", "w"))
     extra = [k[len("assay_"):] for k in list(adata.obsm.keys()) if k.startswith("assay_")]
     src = adata.uns.get("source", {}) if isinstance(adata.uns.get("source", {}), dict) else {}
-    coords = False
-    if "spatial" in adata.obsm and str(src_t := (adata.uns.get("source", {}) or {}).get("type", "")) in ("xenium", "cosmx"):
+    coords = False; sp_s = (opts.get("spatial") or {}).get("samples") or []; own = any(str(s.get("hd_bin", "0")) != "0" for s in sp_s)      # Visium HD: the object is built from the staged files
+    if own:
+        for s in sp_s:
+            d = Path(s["outs"]) / "spatial"; up = [d, *(q / "spatial" for q in Path(s["outs"]).parents[:2])]
+            s["image"] = next((str(q / "tissue_lowres_image.png") for q in up if (q / "tissue_lowres_image.png").exists()), ""); s["scales"] = str(d / "scalefactors_json.json")
+    if "spatial" in adata.obsm and str(src_t := (adata.uns.get("source", {}) or {}).get("type", "")) in ("xenium", "cosmx") or own:
         xy = np.asarray(adata.obsm["spatial"])
         sid = adata.obs["sample_id"].astype(str).values if "sample_id" in adata.obs else np.array(["sample"] * adata.n_obs)
         pd.DataFrame({"cell": adata.obs_names, "x": xy[:, 0], "y": xy[:, 1], "sample": sid}).to_csv(stage / "coords.csv", index=False)
         coords = True
-    manifest = dict(opts, coords=coords, atac=peaks, layers=layers, embeddings=emb, extra_assays=extra, n_cells=int(adata.n_obs), n_genes=int(adata.n_vars),
+        if "outlines" in adata.uns: adata.uns["outlines"].to_csv(stage / "outlines.csv", index=False, float_format="%.2f")
+    manifest = dict(opts, coords=coords, spatial_own=own, atac=peaks, layers=layers, embeddings=emb, extra_assays=extra, n_cells=int(adata.n_obs), n_genes=int(adata.n_vars),
                     source_type=str(src.get("type", "")))
     json.dump(manifest, open(stage / "manifest.json", "w"), indent=2)
     return stage
+
+
+def assay_name(spatial) -> str:
+    """The names Seurat's own loader gives: Spatial, Spatial.008um, Spatial.Polygons."""
+    k = {str(s.get("hd_bin", "0")) for s in (spatial or {}).get("samples") or []}
+    if not k: return "RNA"
+    k = k.pop() if len(k) == 1 else "0"
+    return "Spatial" if k == "0" else "Spatial.Polygons" if k == "cells" else f"Spatial.{int(k):03d}um"
 
 
 def r_script_path() -> Path:
@@ -75,12 +88,13 @@ def r_script_path() -> Path:
 def write_seurat(adata: ad.AnnData, out_rds, split_by: str | None = "sample_id", normalize: bool = True,
                  project: str = "ursoDATA", rscript: str = "Rscript", spatial: dict | None = None,
                  log=print, dry_run: bool = False, keep_stage: bool = False, stage_dir=None) -> Path:
-    """spatial: {'samples': [{'sample_id':..., 'outs': path, 'hd_bin': int}], } -> uses Seurat Load10X_Spatial for images."""
+    """spatial: {'samples': [{'sample_id':..., 'outs': path, 'hd_bin': "0" | "cells" | bin size}]}. Standard Visium is loaded by Seurat's
+    Load10X_Spatial; Visium HD is built here, so the arrow and sf packages are not needed."""
     out = Path(out_rds); out.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(stage_dir) if stage_dir else out.parent / f".stage_{out.stem}"
     n_samples = adata.obs[split_by].nunique() if split_by and split_by in adata.obs else 1
     opts = dict(split_by=split_by if (split_by and n_samples > 1) else "", normalize=bool(normalize), project=project,
-                spatial=spatial or {}, assay="Spatial" if spatial else "RNA")
+                spatial=spatial or {}, assay=assay_name(spatial))
     stage_for_seurat(adata, stage, opts)
     run([rscript, str(r_script_path()), str(stage), str(out)], log=log, dry_run=dry_run)
     if not keep_stage and not dry_run:

@@ -28,7 +28,7 @@ class JobRecord:
 
     def summary(self, since: int = 0):
         return dict(id=self.id, status=self.status, error=self.error, log=self.log[since:], n=len(self.log),
-                    outputs={k: v for k, v in self.result.items() if k in ("h5ad", "rds", "clones", "cells")}, warnings=self.result.get("warnings", []),
+                    outputs={k: v for k, v in self.result.items() if k in ("h5ad", "rds", "clones", "cells")}, parts=self.result.get("parts", []), warnings=self.result.get("warnings", []),
                     elapsed=(self.ended or time.time()) - self.started)
 
 

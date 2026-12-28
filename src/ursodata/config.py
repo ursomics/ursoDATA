@@ -21,6 +21,14 @@ def norm_chem(c: str) -> str:
     return CHEM_ALIASES.get(c.lower(), c) if c.lower() in CHEM_ALIASES else c
 
 
+def hd_list(v) -> list:
+    """The Visium HD choice as a list: 0 -> [], "cells,8" -> ["cells", "8"]."""
+    return list(dict.fromkeys(x for x in str(v or "").replace(" ", "").split(",") if x not in ("", "0")))
+
+
+def hd_label(x) -> str: return "Cells" if x == "cells" else f"{x} µm bins"
+
+
 @dataclass
 class Job:
     name: str = "project"
@@ -41,7 +49,7 @@ class Job:
     fastqc: bool = True
     # processed-input options
     matrix: str = "filtered"             # filtered | raw
-    hd_bin: int = 0
+    hd_bin: int | str = 0                # Visium HD: 0 = automatic (8 µm), a bin size in µm, or "cells"; several with commas ("cells,8,16") = one set of files for each
     # backend options
     include_unspliced: bool = True       # velocity layers (spliced/unspliced/ambiguous)
     kb_workflow: str = "nac"             # standard | nac | lamanno

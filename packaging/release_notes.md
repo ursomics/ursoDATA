@@ -15,6 +15,20 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.1
+
+- **Install all** is now in the Packages list on the left, whenever two or more programs are missing. If one cannot be installed, the others still are.
+- **Remove** a program you no longer need: point at it in the Packages list. ursoDATA asks first, says what else goes with it, and removes only what it installed itself.
+- **Add your own genome** on the Genomes page is open to start with.
+- Open and Save windows start in your **Documents** folder.
+- **Visium HD cells**: read the cells that Space Ranger 4 or newer segmented, with their outlines and clusters, or bins of any size in the folder. Choose one or several on the Data step; one run makes the files of each.
+- **Tissue map**: a new figure for Visium, Visium HD, Xenium and CosMx. Color the tissue by a gene, cluster or count, and click to look closer.
+- **Xenium and CosMx**: cell outlines and clusters are read. The negative probes of new CosMx exports are no longer counted as genes.
+- **Project name** is on the Data step too, and the pencil beside the name at the top changes it.
+- The sample table marks the **required** columns.
+- **Barcode lists**: when samples have different 10x chemistries, every list they need is named and downloaded, not only the most common one.
+- **Fixed**: opening the results of a run with a panel figure right after starting the app stopped with an error.
+
 ## New in 0.2.0
 
 A new desktop app: simpler, calmer and easier to follow, in light and dark. Your settings, genomes and earlier results all keep working.

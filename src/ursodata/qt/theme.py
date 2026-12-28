@@ -82,7 +82,7 @@ def apply(app, mode):
 
 # ---------------------------------------------------------------- icons (24 x 24 line drawings)
 ICONS = {
-    "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>', "play": '<path d="M8 5.5v13l10.5-6.5z" fill="{c}"/>', "chevron": '<path d="M9.5 6l6 6-6 6"/>', "down": '<path d="M6 9.5l6 6 6-6"/>',
+    "pencil": '<path d="M4.5 19.5l1-4.2L15.8 5a1.9 1.9 0 0 1 2.7 0l.5.5a1.9 1.9 0 0 1 0 2.7L8.7 18.5z"/><path d="M13.8 7l3.2 3.2"/>', "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>', "play": '<path d="M8 5.5v13l10.5-6.5z" fill="{c}"/>', "chevron": '<path d="M9.5 6l6 6-6 6"/>', "down": '<path d="M6 9.5l6 6 6-6"/>',
     "up": '<path d="M6 14.5l6-6 6 6"/>', "updown": '<path d="M8 10l4-4 4 4M8 14l4 4 4-4"/>', "folder": '<path d="M3.5 6.5h6l2 2.5h9v9.5h-17z"/>', "file": '<path d="M6.5 3.5h7l4 4v13h-11zM13.5 3.5v4h4"/>',
     "box": '<path d="M12 3.2l7.6 4.4v8.8L12 20.8l-7.6-4.4V7.600zM4.400 7.600L12 12l7.600-4.400M12 12v8.800"/>', "plus": '<path d="M12 5.500v13M5.500 12h13"/>', "minus": '<path d="M5.500 12h13"/>',
     "dna": '<path d="M7 3c0 6 10 6 10 12v6M17 3c0 6-10 6-10 12v6M8 5.500h8M8 18.500h8M9.500 12h5"/>', "bars": '<path d="M5 19v-6M10 19V6M15 19v-9M20 19v-4"/>',
@@ -199,6 +199,7 @@ def sheet():
     #seg {{ background: {c['segbg']}; border: 1px solid {c['border']}; border-radius: {u(9)}px; }}
     #seg QPushButton {{ background: transparent; min-height: {u(28)}px; padding: 0 {u(13)}px; border-radius: {u(6)}px; color: {c['muted']}; }} #seg QPushButton:hover {{ color: {c['text']}; }}
     #seg QPushButton:checked {{ background: {c['segsel']}; color: {c['text']}; }} #seg QPushButton:disabled {{ color: {c['faint']}; }} #seg[tight="true"] QPushButton {{ padding: 0 {u(4)}px; min-height: {u(28)}px; }}
+    QPushButton#chip {{ background: transparent; border: 1px solid {c['border']}; border-radius: {u(8)}px; min-height: {u(30)}px; padding: 0 {u(12)}px; color: {c['muted']}; }} QPushButton#chip:hover {{ color: {c['text']}; }} QPushButton#chip:checked {{ border-color: {c['accent']}; color: {c['text']}; }}
     #seg[strong="true"] {{ border-color: {c['faint']}; }} #seg[strong="true"] QPushButton {{ color: {c['text']}; font-weight: 600; min-height: {u(32)}px; padding: 0 {u(2)}px; }} #seg[strong="true"] QPushButton:checked {{ background: {c['accent']}; color: {c['on']}; }}
     #side #seg {{ background: {s['segbg']}; border-color: {s['border']}; }} #side #seg QPushButton {{ color: {s['muted']}; }} #side #seg QPushButton:hover {{ color: {s['text']}; }} #side #seg QPushButton:checked {{ background: {s['segsel']}; color: {s['text']}; }}
     QLineEdit, QTextEdit, QPlainTextEdit {{ background: {c['field']}; border: 1px solid {c['border']}; border-radius: {r}px; padding: 0 {u(11)}px; selection-background-color: {c['accent']}; selection-color: {c['on']}; }}

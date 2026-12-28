@@ -22,7 +22,7 @@ C = dict(bg="#1f1f1f", side="#181818", act="#181818", border="#2b2b2b", fg="#ccc
          accent="#0078d4", accent_h="#026ec1", tab="#181818", input="#313131", input_b="#3c3c3c", sel="#04395e", hover="#2a2d2e",
          btn="#313131", btn_h="#3c3c3c", err="#f85149", warn="#cca700", ok="#89d185", status="#0078d4", link="#4daafc")
 BADGE = {"FASTQ": ("#89d185", "#1d3320"), "H5": ("#e2a36b", "#3b2a1a"), "H5AD": ("#e2a36b", "#3b2a1a"), "MTX": ("#4fc1ff", "#13304a"),
-         "Visium": ("#4ec9b0", "#123a33"), "Xenium": ("#4ec9b0", "#123a33"), "CosMx": ("#4ec9b0", "#123a33"),
+         "Visium": ("#4ec9b0", "#123a33"), "Visium HD": ("#4ec9b0", "#123a33"), "Xenium": ("#4ec9b0", "#123a33"), "CosMx": ("#4ec9b0", "#123a33"),
          "BCR": ("#4fc1ff", "#13304a"), "TCR": ("#d7a2d6", "#3a2440")}
 UI = "SF Pro Text" if MAC else "Segoe UI" if WIN else "DejaVu Sans"
 MONO = "Menlo" if MAC else "Consolas" if WIN else "DejaVu Sans Mono"
@@ -684,7 +684,7 @@ class App(tk.Tk):
         self.o_star2 = self.row(g, "Barcode whitelist folder", lambda f: self._path(f, "whitelist_dir", "", True))
         self.o_exp = self.row(g, "Expected cells", lambda f: ttk.Spinbox(f, from_=0, to=1000000, textvariable=self.var("expect_cells", 0), width=10, font=F.f), "0 = automatic")
         self.o_matrix = self.row(g, "Matrix to load", lambda f: self._combo(f, "matrix", ["filtered", "raw"], None, "filtered"))
-        self.o_hd = self.row(g, "Visium HD bin (µm)", lambda f: self._combo(f, "hd_bin", ["0", "2", "8", "16"], None, "0"), "0 = standard Visium")
+        self.o_hd = self.row(g, "Visium HD: cells or bin (µm)", lambda f: self._combo(f, "hd_bin", ["0", "cells", "2", "8", "16"], None, "0"), "0 = automatic")
         self.o_strand = self.row(g, "Bulk strandedness", lambda f: self._combo(f, "bulk_strand", ["unstranded", "forward", "reverse"], None, "unstranded"))
         self.o_fq = self.row(g, "FastQC + MultiQC", lambda f: self._check(f, "fastqc", True, "quality reports"))
         s = self.section(p, "🧩", "Objects & annotation")
@@ -1059,7 +1059,7 @@ class App(tk.Tk):
         src = "fastq" if fq else g("source"); backend = g("backend") if fq else (g("source") if a == "bulk" else "cellranger")
         fm = [x for x, k in (("rds", "f_rds"), ("h5ad", "f_h5ad")) if g(k)]
         return Job(name=g("name"), outdir=g("outdir"), assay=a, source=src, backend=backend, samples=self.sheet.get_rows(), reference=g("reference"),
-                   threads=int(g("threads")), mem_gb=int(g("mem_gb")), dry_run=dry, fastqc=g("fastqc"), matrix=g("matrix"), hd_bin=int(g("hd_bin")),
+                   threads=int(g("threads")), mem_gb=int(g("mem_gb")), dry_run=dry, fastqc=g("fastqc"), matrix=g("matrix"), hd_bin="cells" if g("hd_bin") == "cells" else int(g("hd_bin")),
                    include_unspliced=g("include_unspliced"), kb_workflow=g("kb_workflow"), kb_filter=g("kb_filter"), alevin_resolution=g("alevin_resolution"),
                    alevin_cells=g("alevin_cells"), expect_cells=int(g("expect_cells")), whitelist_dir=g("whitelist_dir"), star_bam=g("star_bam"),
                    bulk_strand=g("bulk_strand"), formats=fm, split_layers=g("split_layers"), normalize=g("normalize"),

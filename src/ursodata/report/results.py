@@ -22,10 +22,26 @@ class Results:
         if not self.outdir.is_dir():
             raise FileNotFoundError(f"Output folder not found: {self.outdir}")
         rd = lambda n: json.loads((self.outdir / n).read_text()) if (self.outdir / n).exists() else {}
-        self.job, self.summary = rd("job.json"), rd("run_summary.json")
+        self.job, self.summary = rd("job.json"), rd("run_summary.json"); self.parts = []       # Visium HD read in several ways: [(name, folder)]
+        if self.summary.get("parts"): self.parts = self._parts(self.outdir)
+        if self.parts:                          # the folder that holds them all: open the first
+            self.outdir = self.parts[0][1]; self.job, self.summary = rd("job.json"), rd("run_summary.json")
+        else: self.parts = [p for p in self._parts(self.outdir.parent)]; self.parts = self.parts if any(p.resolve() == self.outdir.resolve() for _, p in self.parts) else []
         self.name = self.summary.get("name") or self.job.get("name") or self.outdir.name
         self.h5ad = self._find_h5ad()
         self._obs = self._var = None; self._top = None; self._fq = None
+        self._sp = self._ol = self._genes = None; self._img, self._gene = {}, {}
+
+    @staticmethod
+    def _parts(d):
+        try: t = json.loads((d / "run_summary.json").read_text()).get("parts") or []
+        except (OSError, ValueError, AttributeError): return []
+        return [(p["label"], d / p["dir"]) for p in t if (d / p["dir"] / "run_summary.json").exists()]
+
+    @property
+    def part(self) -> str:
+        """Which of them this is: Cells, 8 µm bins ... Empty for all other runs."""
+        return next((n for n, p in self.parts if p.resolve() == self.outdir.resolve()), "")
 
     # ---- files
     def _find_h5ad(self):
@@ -126,6 +142,84 @@ class Results:
         var = a.var; names = (var["gene_name"] if "gene_name" in var else var.index.to_series()).astype(str).values[idx]
         a.file.close(); self._top = (frac * 100, list(names))
         return self._top[1][:n], self._top[0][:, :n]
+
+    # ---- positions in the tissue (Visium, Visium HD, Xenium, CosMx)
+    @property
+    def has_spatial(self) -> bool:
+        if self._sp is None and self.h5ad:
+            import h5py
+            with h5py.File(self.h5ad, "r") as f: self._sp = "spatial" in f.get("obsm", {})
+        return bool(self._sp)
+
+    def spatial(self) -> dict:
+        """xy (cells x 2), the kind of data, the outlines table and what is known about each sample. Pictures are read when they are drawn."""
+        if not isinstance(self._sp, dict):
+            import h5py
+            from anndata.io import read_elem
+            with h5py.File(self.h5ad, "r") as f:
+                u = f["uns"]; src = read_elem(u["source"]) if "source" in u else {}; sm = {}
+                for k in u.get("spatial", {}): sm[k] = {x: read_elem(u["spatial"][k][x]) for x in ("scalefactors", "metadata") if x in u["spatial"][k]}
+                self._sp = dict(xy=np.asarray(f["obsm"]["spatial"][()], dtype=float)[:, :2], kind=str(src.get("type", "")), samples=sm, outlines=read_elem(u["outlines"]) if "outlines" in u else None)
+        return self._sp
+
+    def tissue_image(self, sample, big=False):
+        """(picture, its pixels per coordinate unit) or None. big = the high-resolution one."""
+        import h5py
+        sf = (self.spatial()["samples"].get(sample) or {}).get("scalefactors") or {}
+        for k in ("hires", "lowres") if big else ("lowres", "hires"):
+            if (sample, k) in self._img: return self._img[(sample, k)]
+            with h5py.File(self.h5ad, "r") as f:
+                p = f"uns/spatial/{sample}/images/{k}"
+                if p in f and f"tissue_{k}_scalef" in sf:
+                    if k == "hires": self._img = {q: v for q, v in self._img.items() if q[1] != "hires"}      # one large picture at a time
+                    self._img[(sample, k)] = (f[p][()], float(sf[f"tissue_{k}_scalef"])); return self._img[(sample, k)]
+        return None
+
+    def outlines(self, cells):
+        """([corners of every cell], index into cells) for these rows of the cells table."""
+        t = self.spatial()["outlines"]
+        if self._ol is None:
+            code = pd.Index(self.obs.index.astype(str)).get_indexer(t["cell"].astype(str)); xy = t[["x", "y"]].to_numpy(np.float32); cut = np.flatnonzero(np.r_[True, code[1:] != code[:-1]]) if len(code) else np.zeros(0, int)
+            end = np.r_[cut[1:], len(code)]; at = np.full((len(self.obs), 2), -1); ok = code[cut] >= 0; at[code[cut][ok]] = np.c_[cut, end][ok]; self._ol = (xy, at)
+        xy, at = self._ol; at = at[cells]; who = np.flatnonzero(at[:, 0] >= 0); return [xy[a:b] for a, b in at[who]], who
+
+    def gene_name(self, name) -> str:
+        """The gene as it is written in this dataset (capital letters don't matter, Ensembl IDs work too); empty when it is not there."""
+        q = str(name or "").strip().lower()
+        if not q: return ""
+        if self._genes is None:
+            self.obs; v = self._var; g = {}
+            for c in ("gene_ids", "gene_name"):
+                if c in v: g.update({str(x).lower(): i for i, x in reversed(list(enumerate(v[c])))})
+            g.update({str(x).lower(): i for i, x in reversed(list(enumerate(v.index)))}); self._genes = g
+        i = self._genes.get(q); return "" if i is None else str(self._var["gene_name"].iloc[i] if "gene_name" in self._var else self._var.index[i])
+
+    def gene_names(self) -> list:
+        self.obs; v = self._var; return sorted(set((v["gene_name"] if "gene_name" in v else v.index.to_series()).astype(str)))
+
+    def good_gene(self) -> str:
+        """A gene to start with: the one with the most counts that is not mitochondrial, ribosomal or a long non-coding RNA."""
+        return next((g for g in self.top_genes(30)[0] if not re.match(r"(?i)(mt-|rp[sl]\d|malat1|neat1|gm\d|hb[ab])", g)), self.top_genes(1)[0][0])
+
+    def gene(self, name) -> np.ndarray:
+        """Log-normalized counts (10,000 per cell) of one gene in every cell. Reads the file in pieces."""
+        g = self.gene_name(name)
+        if g not in self._gene:
+            import h5py
+            j = self._genes[g.lower()]; n = len(self.obs); out = np.zeros(n); tot = np.zeros(n)
+            with h5py.File(self.h5ad, "r") as f:
+                X = f["layers/counts"] if "layers" in f and "counts" in f["layers"] else f["X"]
+                if isinstance(X, h5py.Dataset):
+                    for i in range(0, n, 4000): x = X[i:i + 4000]; out[i:i + 4000] = x[:, j]; tot[i:i + 4000] = x.sum(1)
+                elif X.attrs.get("encoding-type") == "csc_matrix":
+                    p = X["indptr"][j:j + 2]; out[X["indices"][p[0]:p[1]]] = X["data"][p[0]:p[1]]; m = X["indices"].shape[0]
+                    for i in range(0, m, 5_000_000): tot += np.bincount(X["indices"][i:i + 5_000_000], X["data"][i:i + 5_000_000], n)
+                else:
+                    p = X["indptr"][()]; m = int(p[-1])
+                    for i in range(0, m, 5_000_000):
+                        e = min(i + 5_000_000, m); d = X["data"][i:e]; row = np.repeat(np.arange(n), np.clip(p[1:], i, e) - np.clip(p[:-1], i, e)); tot += np.bincount(row, d, n); w = X["indices"][i:e] == j; out += np.bincount(row[w], d[w], n)
+            self._gene[g] = np.log1p(out / np.maximum(tot, 1) * 1e4)
+        return self._gene[g]
 
     # ---- FastQC (read straight from the *_fastqc.zip files; MultiQC is not needed)
     def fastqc_sections(self):

@@ -13,17 +13,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QKeySequence, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QBoxLayout, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QHeaderView, QLabel, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScrollArea, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QBoxLayout, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit,
+                               QHeaderView, QLabel, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import pandas as pd
 
 from .. import jobs as J, metadata as M, references as R
-from ..config import Job
-from ..tools import TOOLS, detect_tools, install_info, install_tools, r_has_seurat
+from ..config import Job, hd_list
+from ..tools import TOOLS, detect_tools, install_info, install_tools, r_has_seurat, removable, removal_plan, remove_tools
 from . import palette as P, theme as T
 from .colors import ColorPopup
-from .common import (home_path, BACKENDS, MAC, SOURCES, STATIC, STEPS, NAV_ICON, TABS, TOOL_NAME, WIN, SheetModel, _clean, notify, path_row, reveal, short_path, skey, chem_lines, template_kind)
+from .common import (home_path, BACKENDS, MAC, SOURCES, STATIC, STEPS, NAV_ICON, TABS, TOOL_NAME, WIN, SheetModel, _clean, notify, path_row, reveal, short_path, skey, start_dir, chem_lines, template_kind)
 from .report_page import ReportMixin
 from .results_page import ResultsMixin
 from .setup_pages import SetupMixin
@@ -52,7 +52,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.bridge.seurat.connect(self._seurat_checked)
         self.kind = "singlecell_fastq"; self.job_rec = None; self.seen = 0; self.issues = []; self.tasks = {}; self.busy_t0 = {}
         self.run_state, self.run_prog, self._run_base, self._ran_in = "", (0, 1, "", 0.0), "", ""      # run_state: "" | running | done | failed | stopped | preview
-        self.folders, self.scanned, self.src_of, self.type_of, self.vdj = [], [], {}, {}, []; self.R = None
+        self.folders, self.scanned, self.src_of, self.type_of, self.vdj = [], [], {}, {}, []; self.R = None; self._hd_want, self.hd_have, self.opt_rows = [], [], {}
         self.pick, self.refs, self.mix_busy = [], [], False
         self.tools, self.seurat = detect_tools(), False; self._seurat_known = False
         self.model = SheetModel(); self.model.changed.connect(self.validate_soon)
@@ -77,6 +77,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
                 sv.addSpacing(u(6))
         sv.addStretch(1); self.pkg = SideRow("box", "Packages"); self.pkg.clicked.connect(self._pkg_clicked); self.pkg.setToolTip("Programs ursoDATA can use on this computer"); sv.addWidget(self.pkg); self.pkg_list = QWidget(); pl = QVBoxLayout(self.pkg_list); pl.setContentsMargins(0, 0, 0, 0); pl.setSpacing(0); self.pkg_rows = {}
         for k in self._shown_tools(): r = PackageRow(self.TOOL_LABEL.get(k, k)); r.clicked.connect(lambda _=False, k=k: self._pkg_row(k)); pl.addWidget(r); self.pkg_rows[k] = r
+        self.pkg_rest = PackageRow(""); self.pkg_rest.clicked.connect(self._install_all); pl.addWidget(self.pkg_rest); self.pkg_rest.hide()
         sv.addWidget(self.pkg_list); sv.addSpacing(u(10))
         self.seg_size = Segmented([("A", "small"), ("A", "normal"), ("A", "large")], self._text_size_key(), tight=True, fill=True, side=True, tips=["Smaller text", "Normal text", "Larger text"]); self.seg_size.picked.connect(self.set_text_size)
         for k, x in (("small", .8), ("normal", 1.0), ("large", 1.25)): scaled(self.seg_size.btns[k], x)
@@ -85,7 +86,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.grip = SideGrip(root); self.grip.dragged.connect(self._side_drag); self.grip.reset.connect(lambda: (self.settings.remove("side_w"), self._side_fit())); self.grip.done.connect(self._fit_top)
         # top: project, pages, run
         self.top = QFrame(); self.top.setObjectName("top"); tg = QGridLayout(self.top); tg.setContentsMargins(u(40), 0, u(20), 0); tg.setHorizontalSpacing(u(12)); pv = QVBoxLayout(); pv.setSpacing(0); from .widgets import Elide
-        self.top_name = scaled(Elide(), 1.0, True); self.top_sub = scaled(Elide(name="muted"), .88); pv.addStretch(1); pv.addWidget(self.top_name); pv.addWidget(self.top_sub); pv.addStretch(1); pw = QWidget(); pw.setLayout(pv); tg.addWidget(pw, 0, 0)
+        self.top_name = scaled(Elide(), 1.0, True); self.top_sub = scaled(Elide(name="muted"), .88); pv.addStretch(1); nh = QHBoxLayout(); nh.setContentsMargins(0, 0, 0, 0); nh.setSpacing(u(6)); self.top_lbl = scaled(QLabel("Project name:"), 1.0); self.top_lbl.setObjectName("muted"); nh.addWidget(self.top_lbl); self.top_name.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred); nh.addWidget(self.top_name); self.top_pen = Tool("pencil", tip="Change the project name", fn=self._top_name_edit); self.top_pen.setStyleSheet("padding: 0; margin: 0; min-height: 0;"); fit = lambda: self.top_pen.setFixedSize(u(24), u(20)); fit(); T.BUS.changed.connect(fit); nh.addWidget(self.top_pen, 0, Qt.AlignVCenter); nh.addStretch(1); pv.addLayout(nh); self.top_edit = QLineEdit(); self.top_edit.setVisible(False); self.top_edit.editingFinished.connect(self._top_name_done); self.top_edit.installEventFilter(self); pv.addWidget(self.top_edit); pv.addWidget(self.top_sub); pv.addStretch(1); pw = QWidget(); pw.setLayout(pv); tg.addWidget(pw, 0, 0)
         self.tabs = Segmented([(t, k) for k, t in TABS], "setup"); self.tabs.picked.connect(self._tab); tg.addWidget(self.tabs, 0, 1); rw = QWidget(); rh = QHBoxLayout(rw); rh.setContentsMargins(0, 0, 0, 0); rh.setSpacing(u(10)); rh.addStretch(1); self.tools_pick = QMenu(self); self.tools_btn = Tool("tools", tip="Toolbar: large icons, slim row or hidden", menu=self.tools_pick); self.tools_acts = {}; tk = QActionGroup(self)
         for k, lbl in TOOL_ROWS: a = self.tools_pick.addAction(lbl, lambda k=k: self.set_tools(k)); a.setCheckable(True); tk.addAction(a); self.tools_acts[k] = a
         rh.addWidget(self.tools_btn)
@@ -183,12 +184,24 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         miss = self.fq() and not self.vdj_alone() and not next((r for r in self.refs if r["name"] == self.reference()), {}).get("ready")
         subs = {"data": (("Genome missing" if miss else src) if have else "Not chosen yet", ("warn" if miss else "done") if have else ""),
                 "samples": ((f"{err} to fix" if err else f"{rows} in {k} group{'s' if k != 1 else ''}" if k else f"{rows} found") if have else "Waiting for data", ("warn" if err else "done") if have else ""),
-                "options": ("3 files" if self.vdj_alone() else f"{len(fm)} file{'s' if len(fm) != 1 else ''}" if fm else "No file chosen", ("done" if fm else "warn") if have else ""),
+                "options": ("3 files" if self.vdj_alone() else f"{len(fm) * len(self.base_names())} file{'s' if len(fm) * len(self.base_names()) != 1 else ''}" if fm else "No file chosen", ("done" if fm else "warn") if have else ""),
                 "run": ({"": "Not started", "preview": "Commands shown", "running": f"Step {i} of {m}" if i else "Starting", "done": f"Finished in {self._ran_in}", "failed": "Failed", "stopped": "Stopped"}[st], {"done": "done", "failed": "warn", "stopped": "warn"}.get(st, ""))}
         for key, (a, b) in subs.items(): self.steps[key].set(a, b)
         self.top_name.set(self.name.text().strip() or "project"); cells = self.R.summary.get("n_cells") if self.R else None
-        if self.current in ("results", "plots", "report") and self.R and st != "running": self.top_name.set(self.R.name)
+        old = self.current in ("results", "plots", "report") and self.R and st != "running"
+        if old: self.top_name.set(self.R.name)
+        self.top_pen.setVisible(not old and self.top_edit.isHidden())
+        self.top_name.on_click(None if old else self._top_name_edit, "The name of the results that are open" if old else "Click to change the project name")
         self.top_sub.set({"running": f"Running, step {i} of {m}" if i else "Starting", "failed": "The run failed", "stopped": "Stopped"}.get(st) or (f"Results of an earlier run, {cells:,} cells" if cells and st != "done" and self.current in ("results", "plots", "report") else f"Finished, {cells:,} cells" if (st == "done" or self.current in ("results", "plots", "report")) and cells else "Finished" if st == "done" else f"{rows} sample{'s' if rows != 1 else ''}, not run yet" if have else "No data yet"))
+
+    def _top_name_edit(self):
+        """A click on the project name at the top: type a new one in the same place."""
+        self.top_edit.setText(self.name.text()); [x.setVisible(False) for x in (self.top_lbl, self.top_name, self.top_pen, self.top_sub)]; self.top_edit.setVisible(True); self.top_edit.setFocus(Qt.MouseFocusReason); self.top_edit.selectAll()
+
+    def _top_name_done(self, keep=True):
+        if self.top_edit.isHidden(): return
+        t = self.top_edit.text().strip(); self.top_edit.setVisible(False); [x.setVisible(True) for x in (self.top_lbl, self.top_name, self.top_pen, self.top_sub)]
+        if keep and t: self.name.setText(t)
 
     # ---- menus
     def _menus(self):
@@ -273,6 +286,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self._style(); self._sizes(); T.BUS.changed.emit(); self.render_data(); self._look_changed()
 
     def eventFilter(self, obj, e):
+        if obj is getattr(self, "top_edit", None) and e.type() == QEvent.KeyPress and e.key() == Qt.Key_Escape: self._top_name_done(False); return True
         if e.type() != QEvent.Wheel: return False
         # Cmd/Ctrl + mouse wheel or trackpad scroll anywhere in the window zooms
         if (e.modifiers() & Qt.ControlModifier) and e.angleDelta().y():
@@ -338,7 +352,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     def ask_folders(self, title=None):
         """The folder window; one at a time, and a click that was queued while it was open doesn't open a second one."""
         if self._picking or time.time() - self._picked_at < 1.0: return []
-        start = self.folders[-1] if self.folders else str(Path.home()); self._picking = True
+        start = self.folders[-1] if self.folders else start_dir(); self._picking = True
         try: return self.pick_folders(start, title or ("Folders with your FASTQ files" if self.fq() else "Folders with your results (one sub-folder per sample)")) or []
         finally: QApplication.processEvents(); self._picking = False; self._picked_at = time.time()
 
@@ -936,14 +950,14 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         ix = self.model.index(row, c); self.sheet.setCurrentIndex(ix); self.sheet.scrollTo(ix); self.sheet.setFocus()
 
     def import_sheet(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Import sample sheet", str(Path.home()), "Sheets (*.csv *.tsv *.txt *.xlsx);;All files (*)")
+        p, _ = QFileDialog.getOpenFileName(self, "Import sample sheet", start_dir(), "Sheets (*.csv *.tsv *.txt *.xlsx);;All files (*)")
         if not p: return
         try: df = M.read_sheet(p)
         except Exception as e: return QMessageBox.warning(self, "Import", str(e))
         self.model.set_data(list(df.columns), [{k: _clean(v) for k, v in r.items()} for r in df.to_dict("records")], self.spec()); self.go("samples")
 
     def export_sheet(self, ext):
-        p, _ = QFileDialog.getSaveFileName(self, "Export sample sheet", str(Path.home() / f"sample_metadata.{ext}"))
+        p, _ = QFileDialog.getSaveFileName(self, "Export sample sheet", str(Path(start_dir()) / f"sample_metadata.{ext}"))
         if p: M.write_sheet(pd.DataFrame(self.model.rows, columns=self.model.cols), p); self.status.showMessage(f"Saved {p}", 5000)
 
     # ------------------------------------------------------------ chemistry and barcode lists
@@ -956,11 +970,22 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if txt.strip(): QSettings("ursoSOFT", "ursoDATA").setValue("whitelist_dir", txt.strip())
         self._wl_refresh()
 
-    def _wl_name(self):
-        """Whitelist the detected chemistry needs (most common over the samples); 10x 3' v3 until detected."""
+    def _wl_names(self):
+        """Every barcode list the samples need, the most common first; 10x 3' v3 until the chemistry is known."""
         from collections import Counter
-        ws = [r["whitelist"] for r in self.chem_res.values() if isinstance(r, dict) and r.get("whitelist")]
-        return Counter(ws).most_common(1)[0][0] if ws else "3M-february-2018.txt"
+        from ..config import CHEMISTRIES, norm_chem
+        ws = []
+        for r in self.chem_res.values():
+            if not isinstance(r, dict): continue
+            if r.get("whitelist"): ws.append(r["whitelist"])
+            elif r.get("fixed"):
+                try: ws.append(CHEMISTRIES[norm_chem(r["fixed"])][2])
+                except (KeyError, ValueError): pass
+        return [w for w, _ in Counter(ws).most_common()] or ["3M-february-2018.txt"]
+
+    def _wl_here(self, name):
+        from ..chemistry import find_whitelist
+        return find_whitelist(name, self.whitelist_dir.text().strip() or None)
 
     def _wl_refresh(self):
         if not hasattr(self, "wl_box"): return
@@ -971,13 +996,15 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if not self.chem_res:   # still detecting: no guess, no button yet
             self.wl_dl.setVisible(False); self.wl_status.setText(mut + "Picked for you once the chemistry is known</span>"); return
         from .. import chemistry as CH
-        txt = self.whitelist_dir.text().strip(); d = Path(txt).expanduser() if txt else None; name = self._wl_name(); p = CH.find_whitelist(name, txt or None)
-        tool = "STARsolo" if self.backend.currentData() == "starsolo" else "Alevin-fry"; self.wl_dl.setText(f"Download ({CH.WHITELISTS.get(name, (0,))[0]} MB)"); self.wl_dl.setVisible(p is None); self.wl_show.setVisible(p is not None); self.wl_status.setToolTip(str(p or ""))
-        self.wl_status.setText(f"{name}, matches the chemistry" if p else warn + "This folder doesn't exist.</span>" if d and not d.is_dir() else warn + f"{tool} needs {name}, not on this computer yet</span>")
+        txt = self.whitelist_dir.text().strip(); d = Path(txt).expanduser() if txt else None; names = self._wl_names(); at = {n: CH.find_whitelist(n, txt or None) for n in names}; have = [n for n in names if at[n]]; miss = [n for n in names if not at[n]]
+        tool = "STARsolo" if self.backend.currentData() == "starsolo" else "Alevin-fry"; mb = sum(CH.WHITELISTS.get(n, (0,))[0] for n in miss); self.wl_dl.setText(f"Download both ({mb} MB)" if len(miss) == 2 else f"Download all ({mb} MB)" if len(miss) > 2 else f"Download ({mb} MB)")
+        self.wl_dl.setVisible(bool(miss)); self.wl_show.setVisible(bool(have)); self.wl_status.setToolTip(str(at[have[0]]) if have else "")
+        if d and not d.is_dir() and miss: self.wl_status.setText(warn + "This folder doesn't exist.</span>"); return
+        lines = [f"{n}, matches the chemistry" for n in have] + ([warn + f"{tool} needs {' and '.join(miss)}, not on this computer yet</span>"] if miss else []); self.wl_status.setText("<br>".join(lines))
 
     def _wl_download(self, name=None):
         from .. import chemistry as C
-        names = [name] if name else list(C.WHITELISTS)
+        names = [name] if isinstance(name, str) else list(name or C.WHITELISTS)
         dest = self.whitelist_dir.text().strip() or None
         def job(log):
             for n in names: log(f"Whitelist {n}: {C.download_whitelist(n, dest, log=log)}")
@@ -1074,7 +1101,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         # Pipeline output: only the options that apply to the detected output type are shown
         vis = {"kb": sc and fq and b == "kallisto", "kbf": sc and fq and b == "kallisto", "af1": sc and fq and b == "alevin", "af2": sc and fq and b == "alevin",
                "star1": sc and fq and b == "starsolo", "exp": fq and b == "alevin", "matrix": not fq and a != "bulk" and src in ("cellranger", "starsolo", "kallisto", "parse", "spaceranger"),
-               "hd": a == "spatial" and src == "spaceranger", "strand": a == "bulk" and fq, "fq": fq}
+               "hd": a == "spatial" and src == "spaceranger" and bool(self.hd_have), "strand": a == "bulk" and fq, "fq": fq}
         for k, w in self.opt_rows.items():
             if k == "fq": w.setVisible(vis[k])
             else: self.qform.show_row(w, vis.get(k, True))
@@ -1090,12 +1117,15 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         return Job(name=self.name.text() or "project", file_name=self.file_name.text().strip(), outdir=self.outdir.text(), assay=a, source="fastq" if fq else self.source.currentData(),
                    backend=self.backend.currentData() if fq else (self.source.currentData() if a == "bulk" else "cellranger"),
                    samples=[dict(r) for r in self.model.rows], reference=self.reference(), threads=self.threads.value(), mem_gb=self.mem.value(), dry_run=dry,
-                   fastqc=self.fastqc.isChecked(), matrix=self.matrix.currentData(), hd_bin=int(self.hd_bin.currentData()),
+                   fastqc=self.fastqc.isChecked(), matrix=self.matrix.currentData(), hd_bin=self._hd_choice(),
                    include_unspliced=self.include_unspliced.isChecked() if self.fq() else True, kb_workflow=self.kb_workflow.currentText(), kb_filter=self.kb_filter.isChecked(),
                    alevin_resolution=self.alevin_resolution.currentText(), alevin_cells=self.alevin_cells.currentText(), expect_cells=self.expect_cells.value(),
                    whitelist_dir=self.whitelist_dir.text(), star_bam=self.star_bam.isChecked(), bulk_strand=self.bulk_strand.currentText(), formats=self.formats(),
                    split_layers=self.split_layers.isChecked(), normalize=self.normalize.isChecked(), annotate_genes=self.annotate_genes.isChecked(), gene_names=self._gene_names(), celltype_reference=self.celltype_reference.text(),
                    celltype_label_key=self.celltype_label_key.text(), celltype_markers=self.celltype_markers.text(), cell_metadata=self.cell_metadata.text())
+
+    def _hd_choice(self):
+        v = self.hd_data.keys() if getattr(self, "hd_have", None) else []; return 0 if not v else ",".join(v) if len(v) > 1 else int(v[0]) if v[0].isdigit() else v[0]
 
     def apply_job(self, j: Job):
         for b in self.assay_g.buttons(): b.setChecked(b.property("val") == j.assay)
@@ -1105,7 +1135,8 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if j.source != "fastq": setc(self.source, j.source)
         else: setc(self.backend, j.backend)
         self.name.setText(j.name); self.file_name.setText(getattr(j, "file_name", "") or ""); self.outdir.setText(j.outdir); self.f_rds.setChecked("rds" in j.formats); self.f_h5ad.setChecked("h5ad" in j.formats)
-        self.threads.setValue(j.threads); self.mem.setValue(j.mem_gb); self.fastqc.setChecked(j.fastqc); setc(self.matrix, j.matrix); setc(self.hd_bin, str(j.hd_bin))
+        self.threads.setValue(j.threads); self.mem.setValue(j.mem_gb); self.fastqc.setChecked(j.fastqc); setc(self.matrix, j.matrix); self._hd_want = hd_list(j.hd_bin)
+        for w in (self.hd_bin, self.hd_data): w.set(self._hd_want or ["8"], quiet=True)
         self.include_unspliced.setChecked(j.include_unspliced); setc(self.kb_workflow, j.kb_workflow); self.kb_filter.setChecked(j.kb_filter)
         setc(self.alevin_resolution, j.alevin_resolution); setc(self.alevin_cells, j.alevin_cells); self.expect_cells.setValue(j.expect_cells)
         self.whitelist_dir.setText(j.whitelist_dir) if j.whitelist_dir else None; self.star_bam.setChecked(j.star_bam); setc(self.bulk_strand, j.bulk_strand)
@@ -1120,7 +1151,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self._chosen = True; self._sync_cards(); self.render_data()
 
     def open_job(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Open settings", str(Path.home()), "ursoDATA settings (*.json *.yaml *.yml)")
+        p, _ = QFileDialog.getOpenFileName(self, "Open settings", start_dir(), "ursoDATA settings (*.json *.yaml *.yml)")
         if p:
             try: self.apply_job(Job.load(p)); self.go("samples")
             except Exception as e: QMessageBox.warning(self, "Open job", str(e))
@@ -1142,7 +1173,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.status.showMessage("Ready for a new project", 3000)
 
     def save_job(self):
-        p, _ = QFileDialog.getSaveFileName(self, "Save settings", str(Path.home() / "job.json"), "ursoDATA settings (*.json)")
+        p, _ = QFileDialog.getSaveFileName(self, "Save settings", str(Path(start_dir()) / "job.json"), "ursoDATA settings (*.json)")
         if p: self.build_job().save(p); self.status.showMessage(f"Saved {p}", 5000)
 
     def _gene_ids(self):
@@ -1279,7 +1310,9 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.refresh_tools()
 
     def _missing(self):
-        info = install_info(); return [k for k in self._shown_tools() if not self._have(k) and k in info.get("packages", {})]
+        info = install_info(); return [k for k in self._shown_tools() if not self._have(k) and k in info.get("packages", {}) and (k != "Seurat" or self._seurat_known) and not self._pkg_busy(k)]
+
+    def _pkg_busy(self, k): return any(k in t.split(" ", 1)[1].split(" + ")[0].split(", ") for t in self.busy_t0 if t.startswith(("Install ", "Remove ")))
 
     def _shown_tools(self): return ["STAR", "kb", "salmon", "simpleaf", "run-trust4", "fastqc", "Rscript", "Seurat"]
 
@@ -1291,43 +1324,69 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     def _pkg_popup(self):
         """The list behind the Packages row."""
         self.pkg_win = QFrame(self, Qt.Popup); self.pkg_win.setObjectName("popup"); v = QVBoxLayout(self.pkg_win); v.setContentsMargins(u(18), u(16), u(18), u(16)); v.setSpacing(u(8)); v.addWidget(h2("Packages")); v.addWidget(dim("Programs ursoDATA can use on this computer. You only need the ones for your own data.")); self.tool_box = QVBoxLayout(); self.tool_box.setSpacing(0); v.addLayout(self.tool_box)
-        self.inst_all = button("Install all missing", lambda: self.install(self._missing()), "primary"); v.addWidget(self.inst_all); self.inst_why = dim(""); v.addWidget(self.inst_why)
+        self.inst_all = button("Install all missing", lambda: self._install_all(), "primary"); v.addWidget(self.inst_all); self.inst_why = dim(""); v.addWidget(self.inst_why)
 
     def _pkg_clicked(self):
         """Open or close the list in the left panel (remembered). Without room for it, the window with the details opens."""
         if not self._pkg_room(): return self._show_packages()
         self.settings.setValue("packages_open", "false" if self.pkg_list.isVisible() else "true"); self._pkg_fit()
 
-    def _pkg_room(self): return self.side.height() >= u(80) + len(self.nav) * u(40) + len(self.steps) * u(52) + u(38) + len(self.pkg_rows) * u(27) + u(66)
+    def _pkg_room(self): return self.side.height() >= u(80) + len(self.nav) * u(40) + len(self.steps) * u(52) + u(38) + (len(self.pkg_rows) + (not self.pkg_rest.isHidden())) * u(27) + u(66)
 
     def _pkg_fit(self): on = str(self.settings.value("packages_open", "true")).lower() != "false" and self._pkg_room(); self.pkg_list.setVisible(on); self.pkg.open_ = on; self.pkg.update()
 
     def _pkg_row(self, k):
+        if self.pkg_rows[k].hit: return self.remove(k)
         info = install_info()
-        if not self._have(k) and (k != "Seurat" or self._seurat_known) and info["available"] and k in info["packages"] and not any(k in t for t in self.busy_t0):
+        if not self._have(k) and (k != "Seurat" or self._seurat_known) and info["available"] and k in info["packages"] and not self._pkg_busy(k):
             name = self.TOOL_LABEL.get(k, k)
             if QMessageBox.question(self, "Install", f"Install {name} now? It can take a few minutes, and you can keep using the app.") == QMessageBox.Yes: self.install([k])
         else: self._show_packages()
 
     def _show_packages(self):
-        self.refresh_tools(); self.pkg_win.setFixedWidth(u(430)); self.pkg_win.adjustSize(); p = self.pkg.mapToGlobal(QPoint(self.pkg.width() + u(14), self.pkg.height())); self.pkg_win.move(p.x(), max(self.mapToGlobal(QPoint(0, 0)).y() + 8, p.y() - self.pkg_win.height())); self.pkg_win.show()
+        self.refresh_tools(); self.pkg_win.setFixedWidth(u(480)); self.pkg_win.adjustSize(); p = self.pkg.mapToGlobal(QPoint(self.pkg.width() + u(14), self.pkg.height())); self.pkg_win.move(p.x(), max(self.mapToGlobal(QPoint(0, 0)).y() + 8, p.y() - self.pkg_win.height())); self.pkg_win.show()
 
     def refresh_tools(self):
         while self.tool_box.count(): w = self.tool_box.takeAt(0).widget(); w.hide(); w.deleteLater()
-        info = install_info(); shown = self._shown_tools(); miss = [k for k in shown if not self._have(k)]
+        info = install_info(); shown = self._shown_tools(); can_rm = removable(); miss = [k for k in shown if not self._have(k)]
         for k in shown:
             w = QWidget(); vv = QVBoxLayout(w); vv.setContentsMargins(0, 0, 0, 0); vv.setSpacing(0); vv.addWidget(hline()); h = QHBoxLayout(); h.setContentsMargins(0, u(6), 0, u(6)); h.setSpacing(u(10)); have = self._have(k); w.setToolTip(TOOLS.get(k, "")); w.setMinimumHeight(u(42)); vv.addLayout(h)
             h.addWidget(QLabel(self.TOOL_LABEL.get(k, k))); h.addWidget(dim(self.TOOL_FOR.get(k, ""), wrap=False, k=.9)); h.addStretch(1)
-            if not have and info["available"] and k in info["packages"]: busy = any(k in t for t in self.busy_t0); b = button("Installing" if busy else "Install", lambda k=k: self.install([k]), "small"); b.setEnabled(not busy); h.addWidget(b)
+            if not have and info["available"] and k in info["packages"]: busy = self._pkg_busy(k); b = button("Installing" if busy else "Install", lambda k=k: self.install([k]), "small"); b.setEnabled(not busy); h.addWidget(b)
             else: l = QLabel("Ready" if have else "Not installed"); l.setObjectName("ok" if have else "muted"); h.addWidget(l)
+            rm = have and k in can_rm and not self._pkg_busy(k)
+            if rm: h.addWidget(button("Remove", lambda k=k: self.remove(k), "small"))
+            elif have and not self._pkg_busy(k): w.setToolTip(f"{TOOLS.get(k, '')}\nInstalled outside ursoDATA" + (f": {self.tools[k]}" if self.tools.get(k) else ""))
             self.tool_box.addWidget(w)
-            wait = k == "Seurat" and not have and not self._seurat_known; can = info["available"] and k in info["packages"]; going = any(k in t for t in self.busy_t0)
-            st = ("ok", "", "installed") if have else ("accent", "Installing", "installing") if going else ("faint", "Checking", "checking") if wait else ("err", "Install" if can else "Missing", "not installed")
-            self.pkg_rows[k].set(st[0], st[1], f"{self.TOOL_FOR.get(k, '')}: {st[2]}", st[2])
-        self.inst_all.setVisible(info["available"] and len(self._missing()) > 1); self.inst_why.setText(info["reason"] if not info["available"] and miss else ""); self.inst_why.setVisible(bool(self.inst_why.text()))
-        busy = any(t.startswith("Install ") for t in self.busy_t0); self.pkg.set("Installing" if busy else "All ready" if not miss else f"{len(shown) - len(miss)} of {len(shown)}", "accent" if busy else "ok" if not miss else "muted")
+            wait = k == "Seurat" and not have and not self._seurat_known; can = info["available"] and k in info["packages"]; going = self._pkg_busy(k)
+            st = ("accent", "Removing", "being removed") if have and going else ("ok", "", "installed") if have else ("accent", "Installing", "installing") if going else ("faint", "Checking", "checking") if wait else ("err", "Install" if can else "Missing", "not installed")
+            self.pkg_rows[k].set(st[0], st[1], f"{self.TOOL_FOR.get(k, '')}: {st[2]}", st[2], "Remove" if rm else "")
+        todo = self._missing() if info["available"] else []; self.pkg_rest.title = f"{len(todo)} not installed"; self.pkg_rest.set("", "Install all", "Install " + ", ".join(self.TOOL_LABEL.get(k, k) for k in todo), "Install all"); self.pkg_rest.setVisible(len(todo) > 1); self._pkg_fit()
+        self.inst_all.setVisible(len(todo) > 1); self.inst_why.setText(info["reason"] if not info["available"] and miss else ""); self.inst_why.setVisible(bool(self.inst_why.text()))
+        busy = next((x for t in self.busy_t0 for x in ("Install", "Remov") if t.startswith(x)), ""); self.pkg.set(busy + "ing" if busy else "All ready" if not miss else f"{len(shown) - len(miss)} of {len(shown)}", "accent" if busy else "ok" if not miss else "muted")
         if self.pkg_win.isVisible(): QTimer.singleShot(0, self.pkg_win.adjustSize)
         if self.current == "run" and self.run_state == "": self.update_summary()
+
+    def _install_all(self):
+        names = self._missing(); T_ = lambda k: self.TOOL_LABEL.get(k, k)
+        if names and QMessageBox.question(self, "Install all", f"Install {', '.join(map(T_, names))} now? It can take a while, and you can keep using the app.") == QMessageBox.Yes: self.install(names)
+
+    def remove(self, k):
+        """Remove one program that ursoDATA installed, after saying what goes with it."""
+        T_ = lambda k: self.TOOL_LABEL.get(k, k); name = T_(k); self.pkg_win.hide()
+        if self.run_state == "running" or self.busy_t0: return QMessageBox.information(self, "Remove", f"Something is still running. Remove {name} when it has finished.")
+        try: plans = [removal_plan(k, p) for p in removable().get(k, [])]
+        except RuntimeError as e: return QMessageBox.warning(self, "Remove", str(e))
+        if not plans: return QMessageBox.information(self, "Remove", f"{name} was not installed by ursoDATA, so it cannot be removed here.")
+        also = [T_(t) for t in dict.fromkeys(t for p in plans for t in p["tools"]) if t in self._shown_tools() and self._have(t)]
+        text = f"Remove {name} from this computer?" + (f"\n\n{' and '.join(also)} cannot work without it and will be removed too." if also else "") + "\n\nYour data and results stay. You can install it again at any time.\n\nFolder: " + ", ".join(p["prefix"] for p in plans)
+        if QMessageBox.question(self, "Remove", text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes: return
+        def after():
+            self.tools = detect_tools()
+            if k in ("Rscript", "Seurat"): self.seurat = False; threading.Thread(target=self._check_seurat, args=(True,), daemon=True).start()
+            self.refresh_tools()
+            if k != "Seurat" and self._have(k): self.status.showMessage(f"{name} is still found at {self.tools[k]}, outside ursoDATA.", 12000)
+        self.bg(f"Remove {k}", lambda log: remove_tools(k, log=log), after=after); self.refresh_tools()
 
     def install(self, names, then=None):
         if not names: return

@@ -1,6 +1,6 @@
 """External-tool detection and subprocess running (logged, dry-run capable)."""
 from __future__ import annotations
-import os, shlex, shutil, subprocess, sys, time
+import os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -106,6 +106,21 @@ import threading as _threading
 _INSTALL_LOCK = _threading.Lock()
 
 
+def _one_by_one(names, log) -> None:
+    """Install each tool on its own (the caller holds the install lock, so it is handed over here)."""
+    failed = []
+    for n in names:
+        _INSTALL_LOCK.release()
+        try:
+            install_tools([n], log=log)
+        except Exception as e:
+            log(f"{n}: {e}"); failed.append(n)
+        finally:
+            _INSTALL_LOCK.acquire()
+    if failed:
+        raise RuntimeError(f"These could not be installed: {', '.join(failed)}. The log says why.")
+
+
 def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
     """Install tools into the environment running ursoDATA: <mamba|conda> install -p <prefix> -c conda-forge -c bioconda ..."""
     log = log or _default_log
@@ -130,6 +145,9 @@ def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
         try:
             run(cmd, log=log)
         except RuntimeError:
+            if len(names) > 1:     # one program that cannot be installed here must not hold back the others
+                log("Installing them together did not work. Trying one at a time...")
+                return _one_by_one(names, log)
             import platform
             if sys.platform == "darwin" and platform.machine() == "arm64":
                 log("Hint: some bioconda tools have no Apple Silicon (osx-arm64) build. Try installing them one at a time, "
@@ -141,6 +159,87 @@ def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
         missing = [n for n in names if n != "Seurat" and not shutil.which(n)]
         if missing:
             raise RuntimeError(f"Install finished but these are still not found on PATH: {missing}")
+        log("Done.")
+    finally:
+        _INSTALL_LOCK.release()
+
+
+# ---------- removing tools ----------
+def _records(prefix) -> dict:
+    """What conda installed in this folder: package name -> (names it needs, asked for by name)."""
+    import json
+    out = {}
+    for f in sorted((Path(prefix) / "conda-meta").glob("*.json")):
+        try:
+            j = json.loads(f.read_text(encoding="utf-8"))
+            asked = [x for x in [j.get("requested_spec"), *(j.get("requested_specs") or [])] if x and x != "None"]
+            out[j["name"]] = ({d.split()[0].split("::")[-1] for d in j.get("depends") or []}, bool(asked))
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+    return out
+
+
+def _closure(start, links) -> set:
+    seen, todo = set(), list(start)
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n); todo += links.get(n, ())
+    return seen
+
+
+def _pkg_name(spec): return re.split(r"[<>=! ]", spec, maxsplit=1)[0]
+
+
+def removable() -> dict:
+    """tool name -> the conda folders ursoDATA may remove it from (its own tools folder, and the environment running it)."""
+    if not conda_exe() or os.name == "nt":
+        return {}
+    found = {}
+    for p in dict.fromkeys([Path(tools_prefix()).resolve(), *([] if FROZEN else [Path(sys.prefix).resolve()])]):
+        have = {f.name.rsplit("-", 2)[0] for f in (p / "conda-meta").glob("*.json")}
+        for t, pk in CONDA_PKGS.items():
+            if _pkg_name(pk[0]) in have: found.setdefault(t, []).append(str(p))
+    return found
+
+
+def removal_plan(name: str, prefix) -> dict:
+    """What removing a tool from this folder takes along: its package, everything that needs it, and (only in ursoDATA's own
+    tools folder) what came with it and nothing else uses. `tools`: the other ursoDATA tools that go too."""
+    rec = _records(prefix); prefix = Path(prefix).resolve(); own = prefix != Path(sys.prefix).resolve()
+    needs = {n: {d for d in v[0] if d in rec} for n, v in rec.items()}; used_by = {}
+    for n, ds in needs.items():
+        for d in ds: used_by.setdefault(d, set()).add(n)
+    first = _pkg_name(CONDA_PKGS[name][0])
+    if first not in rec:
+        return dict(packages=[], tools=[], prefix=str(prefix))
+    gone = _closure([first], used_by)
+    if own:
+        came = {_pkg_name(p) for t, pk in CONDA_PKGS.items() if _pkg_name(pk[0]) in gone for p in pk}
+        firsts = {_pkg_name(pk[0]) for t, pk in CONDA_PKGS.items() if t not in ("alevin-fry", "kallisto", "multiqc")}
+        roots = [n for n, v in rec.items() if n not in gone and (n in firsts or v[1] and n not in came)]
+        gone |= _closure(gone | (came & set(rec)), needs) - _closure(roots, needs)
+    if gone & {"conda", "mamba"} or (not own and "python" in gone):
+        raise RuntimeError(f"{name} cannot be removed on its own from {prefix}.")
+    also = [t for t, pk in CONDA_PKGS.items() if t != name and _pkg_name(pk[0]) in gone and _pkg_name(pk[0]) != first]
+    return dict(packages=sorted(gone), tools=also, prefix=str(prefix))
+
+
+def remove_tools(name: str, log: Optional[Logger] = None) -> None:
+    """Remove one tool from ursoDATA's folders. The list of packages is worked out above, so conda removes exactly those."""
+    log = log or _default_log; exe = conda_exe(); where = removable().get(name)
+    if not where:
+        raise RuntimeError(f"{name} was not installed by ursoDATA, so ursoDATA cannot remove it.")
+    if not _INSTALL_LOCK.acquire(blocking=False):
+        log("Another install is running; waiting for it to finish...")
+        _INSTALL_LOCK.acquire()
+    try:
+        for prefix in where:
+            plan = removal_plan(name, prefix)
+            if not plan["packages"]: continue
+            log(f"Removing {name} from {prefix}: {', '.join(plan['packages'])}")
+            run([exe, "remove", "-y", "-p", prefix, "--force", *plan["packages"]], log=log)
+        _SEURAT_CACHE.clear()
         log("Done.")
     finally:
         _INSTALL_LOCK.release()

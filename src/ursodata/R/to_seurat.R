@@ -27,16 +27,13 @@ assay_name <- if (nzchar(mf$assay)) mf$assay else "RNA"
 split_by <- mf$split_by
 
 obj <- NULL
-if (length(mf$spatial) > 0 && !is.null(mf$spatial$samples) && nrow(as.data.frame(mf$spatial$samples)) > 0) {
+own <- isTRUE(mf$spatial_own)  # Visium HD: counts, positions and outlines come from the staged files
+if (!own && length(mf$spatial) > 0 && !is.null(mf$spatial$samples) && nrow(as.data.frame(mf$spatial$samples)) > 0) {
   # ---- spatial: use Seurat's own loader so images/coordinates are native Seurat objects
   sp <- as.data.frame(mf$spatial$samples)
   objs <- lapply(seq_len(nrow(sp)), function(i) {
     s <- sp[i, ]
-    o <- if (!is.na(s$hd_bin) && s$hd_bin > 0) {
-      Load10X_Spatial(data.dir = s$outs, bin.size = as.integer(s$hd_bin), slice = s$sample_id)
-    } else {
-      Load10X_Spatial(data.dir = s$outs, filename = "filtered_feature_bc_matrix.h5", slice = s$sample_id)
-    }
+    o <- Load10X_Spatial(data.dir = s$outs, filename = "filtered_feature_bc_matrix.h5", slice = s$sample_id)
     o$sample_id <- s$sample_id
     o
   })
@@ -90,15 +87,36 @@ if (length(mf$spatial) > 0 && !is.null(mf$spatial$samples) && nrow(as.data.frame
 }
 DefaultAssay(obj) <- assay_name
 
-# ---- imaging spatial (Xenium / CosMx): one centroid FOV per sample (Seurat v5 spatial framework)
+# ---- positions: one image per sample. Visium HD: tissue picture + bins or cell outlines. Xenium / CosMx: cell centers and outlines
 if (isTRUE(mf$coords) && file.exists(file.path(stage, "coords.csv"))) {
   cd <- read.csv(file.path(stage, "coords.csv"), stringsAsFactors = FALSE)
+  cd$sample <- as.character(cd$sample); cd$cell <- as.character(cd$cell); ol <- NULL
+  if (file.exists(file.path(stage, "outlines.csv"))) { ol <- read.csv(file.path(stage, "outlines.csv"), colClasses = c("character", "numeric", "numeric")); ol <- split(ol, cd$sample[match(ol$cell, cd$cell)]) }
+  outline <- function(sid, cells) {
+    d <- ol[[sid]]
+    if (is.null(d)) return(NULL)
+    d <- d[d$cell %in% cells, c("x", "y", "cell")]
+    if (nrow(d) == 0) NULL else CreateSegmentation(d)
+  }
+  sps <- if (own) as.data.frame(mf$spatial$samples) else NULL
   for (sid in unique(cd$sample)) {
     sub <- cd[cd$sample == sid & cd$cell %in% colnames(obj), c("x", "y", "cell")]
     if (nrow(sub) == 0) next
+    if (own) {
+      s <- sps[as.character(sps$sample_id) == sid, ][1, ]; sf <- fromJSON(s$scales); num <- function(k) if (is.null(sf[[k]])) numeric(0) else as.numeric(sf[[k]])
+      cells <- s$hd_bin == "cells"
+      cen <- if (cells) CreateCentroids(sub, nsides = Inf, radius = NULL, theta = 0) else CreateCentroids(sub, nsides = Inf, radius = num("spot_diameter_fullres"), theta = 0)
+      b <- list(centroids = cen); seg <- if (cells) outline(sid, sub$cell) else NULL
+      if (!is.null(seg)) b$segmentations <- seg
+      obj[[sid]] <- new(Class = "VisiumV2", boundaries = b, assay = assay_name, key = Key(sid, quiet = TRUE), image = png::readPNG(s$image), coords_x_orientation = "horizontal",
+                        scale.factors = scalefactors(spot = num("spot_diameter_fullres"), fiducial = num("fiducial_diameter_fullres"), hires = num("tissue_hires_scalef"), lowres = num("tissue_lowres_scalef")))
+      next
+    }
     key <- paste0(gsub("[^A-Za-z0-9]", "", sid), "_")
     nm <- gsub("[^A-Za-z0-9]", "", sid)
-    fov <- CreateFOV(coords = list(centroids = CreateCentroids(sub)), type = "centroids", assay = assay_name, key = key)
+    parts <- list(centroids = CreateCentroids(sub)); seg <- outline(sid, sub$cell)
+    if (!is.null(seg)) parts$segmentation <- seg
+    fov <- CreateFOV(coords = parts, type = names(parts), assay = assay_name, key = key)
     obj[[nm]] <- fov
   }
 }

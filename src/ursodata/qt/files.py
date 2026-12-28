@@ -56,8 +56,13 @@ class Finished(QWidget):
         super().__init__(); h = QHBoxLayout(self); h.setContentsMargins(0, u(8), 0, u(4)); h.setSpacing(u(40)); a, b = QVBoxLayout(), QVBoxLayout(); a.setSpacing(u(4)); b.setSpacing(u(12)); h.addLayout(a, 1); h.addLayout(b, 1); a.addWidget(h2("Finished files")); self.rows = {k: FileRow(k) for k in KINDS}; self.codes = {k: CodeBox(k, said) for k, x in KINDS.items() if x[2]}
         for x in self.rows.values(): a.addWidget(x)
         for x in self.codes.values(): b.addWidget(x)
-        a.addStretch(1); b.addStretch(1); self.set({})
+        a.addStretch(1); b.addStretch(1); self.left, self.more = a, []; self.set({})
     def set(self, files):
-        files = {k: p for k, p in (files or {}).items() if k in KINDS and p and Path(p).exists()}; self.setVisible(bool(files))
+        parts = (files or {}).get("parts") or []; files = {k: p for k, p in (files or {}).items() if k in KINDS and p and Path(p).exists()}; self.setVisible(bool(files))
         for x in (self.rows, self.codes):
             for k, w in x.items(): w.set(files.get(k))
+        for w in self.more: self.left.removeWidget(w); w.hide(); w.deleteLater()
+        self.more = []
+        for p in parts[1:]:                     # Visium HD read in several ways: the files of the others
+            for k in ("h5ad", "rds"):
+                if p.get(k) and Path(p[k]).exists(): w = FileRow(k); w.set(p[k]); self.left.insertWidget(self.left.count() - 1, w); self.more.append(w)

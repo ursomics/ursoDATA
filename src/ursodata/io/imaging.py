@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np, pandas as pd, scipy.sparse as sp
 import anndata as ad
 from .cellranger import _read_h5, split_feature_types, attach_extra_assays
+from .spatial import read_clusters
 from .common import read_table_dir, build_adata, make_unique
 
 
@@ -42,9 +43,15 @@ def read_xenium(path) -> ad.AnnData:
     a = a[keep].copy()
     t = t.loc[a.obs_names]
     a.obsm["spatial"] = t[["x_centroid", "y_centroid"]].to_numpy(dtype=float)
-    for c in ("transcript_counts", "control_probe_counts", "control_codeword_counts", "unassigned_codeword_counts", "total_counts", "cell_area", "nucleus_area", "segmentation_method"):
+    for c in ("transcript_counts", "control_probe_counts", "control_codeword_counts", "genomic_control_counts", "unassigned_codeword_counts", "deprecated_codeword_counts", "total_counts", "cell_area", "nucleus_area", "nucleus_count", "segmentation_method"):
         if c in t:
             a.obs[c] = t[c].values
+    cl = read_clusters(d, a.obs_names)
+    if cl is not None: a.obs["cluster"] = cl
+    b = next((d / n for n in ("cell_boundaries.parquet", "cell_boundaries.csv.gz", "cell_boundaries.csv") if (d / n).exists()), None)
+    if b is not None:
+        t = _read_tbl(b); t["cell_id"] = t["cell_id"].astype(str); t = t[t["cell_id"].isin(set(a.obs_names))]
+        a.uns["outlines"] = pd.DataFrame({"cell": t["cell_id"].to_numpy(object), "x": t["vertex_x"].to_numpy(np.float32), "y": t["vertex_y"].to_numpy(np.float32)})
     meta = {}
     ex = d / "experiment.xenium"
     if ex.exists():
@@ -63,7 +70,8 @@ def _find(d: Path, pattern: str):
 
 def read_cosmx(path, chunk: int = 20000) -> ad.AnnData:
     """path = folder with the CosMx flat files (*exprMat_file.csv[.gz], *metadata_file.csv[.gz]) or the exprMat file itself.
-    Cell name = '<fov>_<cell_ID>'. NegPrb*/SystemControl* columns go to obsm['assay_NegProbes'] / ['assay_SystemControl']."""
+    Cell name = '<fov>_<cell_ID>'. NegPrb*/SystemControl* columns go to obsm['assay_NegProbes'] / ['assay_SystemControl'].
+    AtoMx exports call the negative probes Negative1, Negative2 ... and add a *polygons.csv file with the outline of every cell."""
     p = Path(path).expanduser()
     d = p.parent if p.is_file() else p
     expr = p if p.is_file() else (_find(d, "*exprMat_file.csv*") or _find(d, "*exprMat*.csv*"))
@@ -75,8 +83,8 @@ def read_cosmx(path, chunk: int = 20000) -> ad.AnnData:
         df = df.rename(columns={"cell_ID": "cell_ID"})
         if ctrl_cols is None:
             genes = [c for c in df.columns if c not in ("fov", "cell_ID", "cell")]
-            neg = [c for c in genes if c.startswith("NegPrb")]
-            sysc = [c for c in genes if c.startswith("SystemControl")]
+            neg = [c for c in genes if re.match(r"NegPrb|Negative\d+$", c)]
+            sysc = [c for c in genes if re.match(r"SystemControl|FalseCode", c)]
             real = [c for c in genes if c not in neg and c not in sysc]
             ctrl_cols = (real, neg, sysc)
         real, neg, sysc = ctrl_cols
@@ -103,7 +111,13 @@ def read_cosmx(path, chunk: int = 20000) -> ad.AnnData:
     a.obsm["spatial"] = m[[cx, cy]].to_numpy(dtype=float)
     a.obs["fov"] = m["fov"].astype(str).values
     for c in m.columns:
-        if c in ("Area", "AspectRatio", "Width", "Height") or c.startswith("Mean.") or c.startswith("Max.") or c in ("cell_type", "Run_Tissue_name"):
+        if c in ("Area", "AspectRatio", "Width", "Height", "Area.um2", "NucArea", "Perimeter", "Circularity") or c.startswith("Mean.") or c.startswith("Max.") or c in ("cell_type", "Run_Tissue_name"):
             a.obs[c.replace(".", "_")] = m[c].values
+    poly = _find(d, "*polygons*.csv*")
+    if poly is not None and cx == "CenterX_global_px":
+        t = pd.read_csv(poly, usecols=lambda c: c in ("fov", "cell_ID", "cellID", "x_global_px", "y_global_px")).rename(columns={"cellID": "cell_ID"})
+        if {"fov", "cell_ID", "x_global_px", "y_global_px"} <= set(t):
+            t["cell"] = t["fov"].astype(str) + "_" + t["cell_ID"].astype(str); t = t[t["cell"].isin(set(a.obs_names))]
+            a.uns["outlines"] = pd.DataFrame({"cell": t["cell"].to_numpy(object), "x": t["x_global_px"].to_numpy(np.float32), "y": t["y_global_px"].to_numpy(np.float32)})
     a.uns["source"] = {"type": "cosmx", "path": str(d), "coord_unit": "px", "pixel_size_um": 0.12028}
     return a

@@ -3,16 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSettings, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QColor
+from PySide6.QtGui import QAction, QDesktopServices, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QColor
 from PySide6.QtWidgets import QButtonGroup, QFileDialog, QHBoxLayout, QMenu, QMessageBox, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout, QWidget
 
 from . import theme as T
-from .common import home_path, reveal
+from .common import home_path, reveal, start_dir
 from .files import CodeBox, FileRow
 from .studio import ARG_NAME, KIND_ORDER, KIND_SUB, READS, FigItem, kind_label, side_column
 from .theme import C, col, u
 from .toolbar import Tool
-from .widgets import Combo, Form, Picture, StepField, Tabs, button, dim, h1, h2, hline
+from .widgets import GeneField, Combo, Form, Picture, StepField, Tabs, button, dim, h1, h2, hline
 
 VIEWS = [("Genes", "nFeature_RNA"), ("UMIs", "nCount_RNA"), ("Mitochondrial", "percent.mt"), ("Ribosomal", "percent.ribo"), ("ATAC", "nCount_ATAC")]      # what the QC violins can show
 
@@ -72,10 +72,25 @@ class ResultsMixin:
 
     def _folder_btn(self):
         """Shows the results folder; its menu opens another one."""
-        b = button("", None, "menu"); m = QMenu(b); b.setMenu(m); m.addAction("Choose another folder", self.pick_results); m.addAction("Open this folder", lambda: self.R and reveal(str(self.R.outdir), folder=True)); self._folder_btns = getattr(self, "_folder_btns", []) + [b]; return b
+        b = button("", None, "menu"); m = QMenu(b); b.setMenu(m); m.aboutToShow.connect(lambda: self._part_menu(m)); m.addAction("Choose another folder", self.pick_results); m.addAction("Open this folder", lambda: self.R and reveal(str(self.R.outdir), folder=True)); self._folder_btns = getattr(self, "_folder_btns", []) + [b]; return b
+
+    def _part_menu(self, m):
+        """Visium HD read in several ways: the menu of the folder offers all of them."""
+        for a in getattr(m, "parts", []): m.removeAction(a)
+        m.parts = []; top = m.actions()[0]
+        for n, d in self.R.parts if self.R else []: a = QAction(n, m); a.setCheckable(True); a.setChecked(n == self.R.part); a.triggered.connect(lambda _=False, d=d: self._pick_part(str(d))); m.insertAction(top, a); m.parts.append(a)
+        if m.parts: m.parts.append(m.insertSeparator(top))
+
+    def _pick_part(self, d):
+        """Cells or another bin size of the same run; the figure stays, at the same place of the tissue."""
+        if self.R and str(self.R.outdir) == str(d): return
+        k = self.res_kind; v = {x: dict(y) for x, y in self._res_vals.items()}; self.load_results(str(d))
+        if k in self.res_kinds:
+            if "tissue" in v and v["tissue"].get("color") not in (None, "gene", "auto") and v["tissue"]["color"] not in self.R.obs: v["tissue"].pop("color")
+            self._res_vals = v; self._res_show(k)
 
     def pick_results(self):
-        d = QFileDialog.getExistingDirectory(self, "Output folder of a finished run", str(self.R.outdir) if self.R else self._last_dir() or str(Path.home()))
+        d = QFileDialog.getExistingDirectory(self, "Output folder of a finished run", str(self.R.outdir) if self.R else self._last_dir() or start_dir())
         if d: self.load_results(d); self.go(self.current if self.current in ("results", "plots", "report") else "results")
 
     def _open_link(self, x):
@@ -93,7 +108,7 @@ class ResultsMixin:
         except Exception as e:
             if not quiet: QMessageBox.warning(self, "Results folder", str(e))
             return
-        self.R = R; QSettings("ursoSOFT", "ursoDATA").setValue("results_dir", str(R.outdir)); t = home_path(str(R.outdir)); self._drawn = {}
+        self.R = R; QSettings("ursoSOFT", "ursoDATA").setValue("results_dir", str(R.outdir)); t = home_path(str(R.outdir)) if not R.part else f"{R.outdir.parent.name}, {R.part}"; self._drawn = {}
         for b in self._folder_btns: b.setText(b.fontMetrics().elidedText(t, Qt.ElideMiddle, u(260))); b.setToolTip(str(R.outdir))
         self._results_fill(); self._studio_fill(); self._gallery_fill(); self._report_fill()
         if self.current in ("results", "plots", "report"): self._res_shown(self.current)
@@ -115,7 +130,7 @@ class ResultsMixin:
         b = QHBoxLayout(); b.setSpacing(u(28)); v.addLayout(b, 1); b.addWidget(self._res_list()); L = QVBoxLayout(); L.setSpacing(u(12)); b.addLayout(L, 1)
         th = QHBoxLayout(); self.res_tabs = Tabs(VIEWS, "nFeature_RNA"); self.res_tabs.picked.connect(lambda k: self._res_arg("metric", k)); self.res_key = KeyDots(); th.addWidget(self.res_tabs); th.addWidget(self.res_key, 1); L.addLayout(th)
         self.res_pic = Picture("", paper=False); self.res_pic.setMinimumHeight(u(330)); self.res_pic.on_resize = self._res_redraw; L.addWidget(self.res_pic, 1); self.res_table = SampleTable(); L.addWidget(self.res_table)
-        side, side_ = side_column(286); side_.setSpacing(u(9)); top = QWidget(); s = QVBoxLayout(top); s.setContentsMargins(0, 0, 0, 0); s.setSpacing(u(9)); side_.addWidget(top); s.addWidget(h2("Look")); s.addWidget(self._style_field("look")); f = Form(); s.addLayout(f); self.res_form = f
+        side, side_ = side_column(286); side_.setSpacing(u(9)); top = QWidget(); s = QVBoxLayout(top); s.setContentsMargins(0, 0, 0, 0); s.setSpacing(u(9)); side_.addWidget(top); s.addWidget(h2("Look")); s.addWidget(self._style_field("look")); f = Form(); s.addLayout(f); self.res_form = f; self.res_part = f.add("Data", Combo((), self._pick_part))
         self.res_shape = f.add("Shape", self._style_field("shape")); q = QWidget(); self.res_args = Form(q); f.add("", q, wide=True); self.res_link = f.add("", button("", lambda: self._open_link(self._reads_report(self._res_fig()[1])[1]), "link"), wide=True); self.res_palette = f.add("Colors", self._style_field("palette")); f.add("Save as", self._style_field("fmt")); self.res_box = q
         sv = button("Save figure", self._res_save, "primary"); s.addWidget(sv); s.addWidget(button("Edit in Plot studio", self._res_edit)); cp = button("Copy image", self._res_copy); s.addWidget(cp); self.no_tools.append(cp); s = side_; s.addSpacing(u(4)); s.addWidget(hline()); self.res_files_h = h2("Finished files"); s.addWidget(self.res_files_h); self.res_files = {k: FileRow(k) for k in ("h5ad", "rds", "clones")}; q = QVBoxLayout(); q.setSpacing(0); [q.addWidget(x) for x in self.res_files.values()]; s.addLayout(q); self.res_codes = {k: CodeBox(k, lambda t: self.status.showMessage(t, 3000), narrow=True) for k in ("h5ad", "rds", "clones")}; [s.addWidget(x) for x in self.res_codes.values()]; s.addStretch(1); b.addWidget(side)
         self.res_side = top; self._res_timer = QTimer(self, singleShot=True, interval=120); self._res_timer.timeout.connect(self._res_draw); T.BUS.changed.connect(lambda: self.res_pic.setMinimumHeight(u(330)))
@@ -141,22 +156,31 @@ class ResultsMixin:
     def _res_arg(self, key, v):
         self._res_vals.setdefault(self.res_kind, {})[key] = v; self._res_uses(); self._res_redraw()
 
+    def _res_click(self, fx, fy):
+        """A click on the tissue map: closer, around that place."""
+        from ..report import tissue
+        at = tissue.place(fx, fy)
+        if at: self._res_vals["tissue"] = tissue.zoom_in(self._res_vals.get("tissue", {}), at); self._res_form(); self._res_redraw()
+
     def _res_form(self):
         """The settings of the figure: what it shows, how it is grouped and colored."""
         from ..report import plots
         k = self.res_kind; f = self.res_args; f.clear(); had = self._res_vals.get(k, {}); vals = dict(plots.ARG_DEFAULTS.get(k, {}))
         if k == "qc_scatter": vals["color"] = "sample_id"
         vals.update(had)
+        if k == "tissue": from ..report import tissue; vals = tissue.settings(self.R, vals); vals["gene"] = vals["gene"] or self.R.good_gene()
+        self.res_pic.set_click(self._res_click if k == "tissue" else None, "Click a place to look closer")
         self.res_pick = f.add("Figure", Combo([(b.title, x) for x, b in self.res_kinds.items()], self._res_show)); self.res_pick.set(k)
         for key, label, t in plots.KINDS[k]["args"]:
-            if t == "num" or key == "metric": continue          # cut-off lines are set in Plot studio; the violins have tabs
-            if t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(vals.get(key) or 20)); sb.valueChanged.connect(lambda v, key=key: self._res_arg(key, v)); w = StepField(sb); w.val = sb; vals[key] = sb.value()
+            if t in ("num", "hidden") or key == "metric": continue          # cut-off lines are set in Plot studio; the violins have tabs
+            if t == "gene": w = self.res_gene = GeneField(self.R.gene_names(), vals[key], lambda v, key=key: self._res_arg(key, v))
+            elif t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(vals.get(key) or 20)); sb.valueChanged.connect(lambda v, key=key: self._res_arg(key, v)); w = StepField(sb); w.val = sb; vals[key] = sb.value()
             else:
                 items = self._arg_items(k, t); keys = [x for _, x in items]; v = vals.get(key); w = Combo(items, lambda v, key=key: self._res_arg(key, v))
                 if v not in keys or (key in ("color", "color_by") and v == "sample_id" and key not in had): v = next((x for x in ("auto", "condition", "sample_id") if x in keys), keys[0] if keys else None)
                 w.set(v); vals[key] = v
             f.add(ARG_NAME.get(key, label), w)
-            if t == "receptor": f.show_row(w, len(keys) > 1)
+            if t in ("receptor", "tsample"): f.show_row(w, len(keys) > 1)
         if k == "qc_violin":
             on = [m for _, m in VIEWS if self.res_tabs.btns[m].isEnabled()]
             if vals.get("metric") not in on or "metric" not in had: vals["metric"] = "nFeature_RNA" if "nFeature_RNA" in on else (on or [None])[0]
@@ -165,7 +189,9 @@ class ResultsMixin:
 
     def _res_uses(self):
         """Only the settings that change this figure are shown."""
-        k, a = self._res_fig(); tab, fixed = self._own_colors(k, a); f = self.res_form; f.show_row(self.res_shape, k == "qc_violin"); self.res_tabs.setVisible(k == "qc_violin"); f.show_row(self.res_palette, not tab and not fixed)
+        from ..report.results import QC_COLS
+        k, a = self._res_fig(); tab, fixed = self._own_colors(k, a); f = self.res_form; f.show_row(self.res_shape, k == "qc_violin"); self.res_tabs.setVisible(k == "qc_violin"); num = k == "tissue" and (a.get("color") == "gene" or a.get("color") in QC_COLS + ["cell_area"]); f.show_row(self.res_palette, not tab and not fixed and not num)
+        if k == "tissue": self.res_args.show_row(self.res_gene, a.get("color") == "gene")
         link = k in READS and bool(self.R.multiqc or self.R.fastqc_html()); f.show_row(self.res_link, link)
         if link: self.res_link.setText(self._reads_report(a)[0])
         for g in (f, self.res_args):
@@ -184,6 +210,7 @@ class ResultsMixin:
 
     def _results_fill(self):
         R = self.R
+        self.res_part.clear(); [self.res_part.addItem(n, str(d)) for n, d in R.parts]; self.res_part.set(str(R.outdir)); self.res_form.show_row(self.res_part, bool(R.parts))
         for k, f in (("rds", R.rds), ("h5ad", R.h5ad), ("clones", R.clones_csv)): self.res_codes[k].set(f); self.res_files[k].set(f)
         try: cells = R.has_cells and (R.vdj_only or any(k in R.obs for _, k in VIEWS))
         except Exception: cells = False
@@ -193,6 +220,7 @@ class ResultsMixin:
         self.res_kinds = {}; self._res_vals = {}; av = plots.available(R)
         for i, k in enumerate(x for x in KIND_ORDER if x in av): b = FigItem(kind_label(k), KIND_SUB[k]); b.clicked.connect(lambda _=False, k=k: self._res_show(k)); self.res_g.addButton(b); self.res_v.insertWidget(i, b); self.res_kinds[k] = b
         self.res_side.setEnabled(bool(self.res_kinds)); self.res_table.setVisible(cells)
+        if "tissue" in self.res_kinds: self.res_kind = "tissue"      # tissue data: the map comes first
         if self.res_kinds: self._res_show(self.res_kind if self.res_kind in self.res_kinds else next(iter(self.res_kinds)))
 
     def _res_fig(self): return self.res_kind, dict(self._res_vals.get(self.res_kind, {}))

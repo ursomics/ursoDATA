@@ -282,7 +282,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
   <div class="card" id="o_proc"><h2>Input &amp; matrix</h2>
     <div class="grid">
       <label class="f">Matrix to load<select id="matrix"><option value="filtered">filtered (cells called by the pipeline)</option><option value="raw">raw (all barcodes)</option></select></label>
-      <label class="f" id="o_hd">Visium HD bin size (µm)<select id="hd_bin"><option value="0">not Visium HD</option><option>2</option><option>8</option><option>16</option></select></label>
+      <label class="f" id="o_hd">Visium HD: read<select id="hd_bin"><option value="0">Automatic</option><option value="cells">Cells</option><option value="2">2 µm bins</option><option value="8">8 µm bins</option><option value="16">16 µm bins</option></select></label>
       <label class="f" id="o_strand">Bulk strandedness<select id="bulk_strand"><option>unstranded</option><option>forward</option><option>reverse</option></select></label>
     </div>
   </div>
@@ -697,7 +697,7 @@ $('#upGo').onclick=async()=>{if(upBusy)return;const fd=new FormData();fd.append(
 function buildJob(dry){
   const fq=radio('start')==='fastq',a=radio('assay');
   const j={name:val('name'),file_name:val('file_name').trim(),outdir:val('outdir'),assay:a,source:fq?'fastq':val('source'),backend:fq?val('backend'):(a==='bulk'?val('source'):'cellranger'),
-    samples:rows,reference:val('reference'),threads:val('threads'),mem_gb:val('mem_gb'),dry_run:!!dry,fastqc:val('fastqc'),matrix:val('matrix'),hd_bin:+val('hd_bin'),
+    samples:rows,reference:val('reference'),threads:val('threads'),mem_gb:val('mem_gb'),dry_run:!!dry,fastqc:val('fastqc'),matrix:val('matrix'),hd_bin:val('hd_bin')=='cells'?'cells':+val('hd_bin'),
     include_unspliced:radio('start')==='fastq'?val('include_unspliced'):true,kb_workflow:val('kb_workflow'),kb_filter:val('kb_filter'),alevin_resolution:val('alevin_resolution'),alevin_cells:val('alevin_cells'),
     expect_cells:val('expect_cells'),whitelist_dir:val('whitelist_dir'),star_bam:val('star_bam'),bulk_strand:val('bulk_strand'),
     formats:[val('f_rds')?'rds':null,val('f_h5ad')?'h5ad':null].filter(Boolean),split_layers:val('split_layers'),normalize:val('normalize'),
