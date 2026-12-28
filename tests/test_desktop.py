@@ -57,6 +57,10 @@ def test_demo_run_to_report(win):
     for x in (14, 60, 140):          # on the tick box, the picture and the name: one click unticks, the next ticks again
         for left in (n - 1, n): QTest.mouseClick(L.viewport(), Qt.LeftButton, pos=QPoint(r.x() + x, r.center().y())); pump(.05); assert len(L.ids()) == left, x
     QTest.mouseClick(L.viewport(), Qt.LeftButton, pos=QPoint(r.x() + 14, r.center().y())); pump(until=lambda: w._drawn.get("report") and len(w._pages) < first); assert L.item(1).data(Qt.UserRole) not in L.ids()
+    from ursodata.qt.toolbar import Tool
+    for size in ("large", "slim"):
+        w.set_tools(size); pump(.1); tool = {t.label: t for t in w.findChildren(Tool) if t.isVisible() and t.label in ("Select all", "Unselect all")}
+        QTest.mouseClick(tool["Unselect all"], Qt.LeftButton); assert not L.ids(); pump(until=lambda: w._drawn.get("report")); few = len(w._pages); QTest.mouseClick(tool["Select all"], Qt.LeftButton); assert len(L.ids()) == n; pump(until=lambda: w._drawn.get("report")); assert len(w._pages) > few
     w._rep_format("pptx"); w._rep_make(); pump(until=lambda: made); assert os.path.getsize(made[0]) > 10000
 
 

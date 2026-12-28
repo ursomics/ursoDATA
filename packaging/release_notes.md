@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.3
+
+- **Fixed**: figures saved with a clear background were black in reports. They are on white paper now, also the ones saved before.
+- The Report page answers much faster: Select all, Unselect all and every tick show at once, and the preview is drawn about four times as fast.
+
 ## New in 0.2.2
 
 - The name **ursoDATA** at the top left has two colors, like ursoUMAP, and a ™ sign. "DATA" follows the accent color.

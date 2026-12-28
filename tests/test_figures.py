@@ -65,6 +65,22 @@ def test_figure_stays_with_its_legend(R):
     assert pics and all(p.paragraph_format.keep_with_next for p in pics)
 
 
+def test_clear_background_is_white_in_reports(R):
+    """A figure saved with a clear background was black in the preview, the PDF and panel figures."""
+    import io
+    import numpy as np
+    from PIL import Image
+    from ursodata.report import doc
+    from ursodata.report.style import on_white
+    r = plots.save_figure(R, "cells_per_sample", {}, dict(transparent=True), "clear", "Clear")
+    try:
+        with Image.open(r["files"]["png"]) as im: assert im.mode == "RGBA" and im.getpixel((0, 0))[3] == 0 and on_white(im).getpixel((0, 0)) == (255, 255, 255)
+        dark = lambda b: (np.asarray(Image.open(io.BytesIO(b)).convert("L")) < 40).mean()
+        for kind in ("docx", "pptx"): assert all(dark(b) < .05 for b in doc.preview_pages(R, ["clear"], {}, kind, dpi=60))
+        seen = []; P_ = doc._Pdf(None, "", "", sink=seen.append); P_.new(); P_.image(r["files"]["png"]); P_.close(); assert dark(doc._png(seen[0], 60)) < .05
+    finally: plots.remove_figure(R, "clear")
+
+
 def test_undo(monkeypatch):
     pytest.importorskip("PySide6"); monkeypatch.setenv("QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen"))
     try: from ursodata.qt.toolbar import History

@@ -62,3 +62,10 @@ def upgrade(st, counts=True):
         st["show_median"] = False
         if counts: st["show_n"] = False
     return st
+
+
+def on_white(im):
+    """RGB on white paper. A figure saved with a clear background would turn black with convert("RGB") alone."""
+    from PIL import Image
+    if im.mode not in ("RGBA", "LA", "PA") and "transparency" not in im.info: return im.convert("RGB")
+    im = im.convert("RGBA"); paper = Image.new("RGB", im.size, (255, 255, 255)); paper.paste(im, mask=im.getchannel("A")); return paper

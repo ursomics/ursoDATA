@@ -7,6 +7,8 @@ from __future__ import annotations
 import io, math, time
 from pathlib import Path
 
+from .style import on_white
+
 MM = 1 / 25.4
 WIDTHS = [(89, "Single column (89 mm)"), (120, "1.5 columns (120 mm)"), (183, "Double column (183 mm)")]
 ARRANGE = [("grid", "Grid"), ("custom", "Custom"), ("left", "Big left"), ("top", "Big top"), ("row", "One row")]
@@ -231,7 +233,7 @@ def draw(res, panels, lay=None, letters=True):
     for p, st, q, m in zip(ps, sts, places, need):
         rec = recs[p["id"]]
         if m is not None: _draw(res, rec, st, fig, q, W, H, m); continue
-        with Image.open(rec["files"]["png"]) as im: im = _trim(im.convert("RGB"))
+        with Image.open(rec["files"]["png"]) as im: im = _trim(on_white(im))
         x, y, w, h = q; top = low * 1.1; k = min(w / im.width, (h - top) / im.height); iw, ih = im.width * k, im.height * k
         ax = fig.add_axes([(x + (w - iw) / 2) / W, 1 - (y + top + ih) / H, iw / W, ih / H]); ax.imshow(im, aspect="auto", interpolation="lanczos"); ax.set_axis_off()
     if letters and o["letters"] != "none":

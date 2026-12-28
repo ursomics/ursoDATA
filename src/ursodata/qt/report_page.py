@@ -146,7 +146,7 @@ class ReportMixin:
         self.rep_allb.setText("Unselect all" if self.rep_list.ids() else "Select all"); self._rep_again()
 
     def _rep_all(self, on):
-        self.rep_list.blockSignals(True); [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())]; self.rep_list.blockSignals(False)
+        self.rep_list.blockSignals(True); [self.rep_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked) for i in range(self.rep_list.count())]; self.rep_list.blockSignals(False); self.rep_list.viewport().repaint()          # the ticks first, then the preview
         if self.R: self._rep_ticked(False)
 
     # ------------------------------------------------------------ the preview

@@ -4,6 +4,10 @@ header and one at the end), numbered figures with bold "Figure N." legends, Meth
 - build_panels_docx / build_panels_pptx / build_panels_pdf: the multi-panel figures (Figure 1, 2 …), one per page or slide."""
 from __future__ import annotations
 import re, time
+from functools import lru_cache
+from pathlib import Path
+
+from .style import on_white
 
 FONT = "Arial"
 
@@ -313,13 +317,13 @@ class _Pdf:
     """A4 pages drawn with matplotlib: black Arial text, three-line tables, pictures, wrapped paragraphs."""
     W, H, L, Rm, T, B = 8.27, 11.69, 0.98, 0.98, 0.9, 0.9
 
-    def __init__(self, path, title, footer, sink=None, px=None):
+    def __init__(self, path, title, footer, sink=None, dpi=None):
         """sink: called with every finished page instead of writing a file (page preview); px: pictures at most this wide."""
         from matplotlib.backends.backend_pdf import PdfPages
         from matplotlib import font_manager as fm
         have = {x.name for x in fm.fontManager.ttflist}
         self.font = next((f for f in ("Arial", "Helvetica", "Liberation Sans") if f in have), "DejaVu Sans")
-        self.sink, self.px = sink, px
+        self.sink, self.dpi = sink, dpi
         self.pdf = None if sink else PdfPages(str(path), metadata={"Title": title, "Creator": "ursoDATA"}); self.fig = None; self.page = 0; self.footer = footer
         self.CW = self.W - self.L - self.Rm
 
@@ -388,13 +392,12 @@ class _Pdf:
     def image(self, png, max_h=None):
         from PIL import Image
         import numpy as np
-        with Image.open(png) as im:
-            if self.px: im.thumbnail((self.px, self.px * 2))
-            im = im.convert("RGB"); iw, ih = im.size; arr = np.asarray(im)
+        with Image.open(png) as im: iw, ih = im.size; arr = None if self.dpi else np.asarray(on_white(im))
         w = self.CW; h = w * ih / iw; mh = max_h or (self.H - self.T - self.B - 1.6)
         if h > mh: h = mh; w = h * iw / ih
         self.need(h + 0.1)
-        ax = self.fig.add_axes([(self.L + (self.CW - w) / 2) / self.W, (self.y - h) / self.H, w / self.W, h / self.H]); ax.imshow(arr, interpolation="lanczos"); ax.set_axis_off()
+        if self.dpi: _put(self.fig, png, self.L + (self.CW - w) / 2, self.y - h, w, h, self.dpi)
+        else: ax = self.fig.add_axes([(self.L + (self.CW - w) / 2) / self.W, (self.y - h) / self.H, w / self.W, h / self.H]); ax.imshow(arr, interpolation="lanczos"); ax.set_axis_off()
         self.y -= h + 0.12
 
     def close(self):
@@ -464,7 +467,21 @@ def build_panels_pdf(res, figure_ids, options=None, log=print):
 # ------------------------------------------------------------------------------------------------ page preview
 def _png(fig, dpi):
     import io
-    b = io.BytesIO(); fig.savefig(b, format="png", dpi=dpi, facecolor="white"); return b.getvalue()
+    b = io.BytesIO(); fig.savefig(b, format="png", dpi=dpi, facecolor="white", pil_kwargs=dict(compress_level=1)); return b.getvalue()
+
+
+@lru_cache(maxsize=96)
+def _small(png, _mtime, w, h):
+    """A saved figure at the size of the preview, kept so that a tick on or off does not read every figure again."""
+    from PIL import Image
+    import numpy as np
+    with Image.open(png) as im:
+        return np.asarray(on_white(im.resize((w, h), Image.LANCZOS, reducing_gap=2.0) if im.mode in ("RGB", "RGBA") else im.convert("RGBA").resize((w, h), Image.LANCZOS)))
+
+
+def _put(fig, png, x, y, w, h, dpi):
+    """Put a saved figure on a preview page, pixel by pixel; x and y (from the bottom left) and the size in inches."""
+    fig.figimage(_small(str(png), Path(png).stat().st_mtime_ns, max(1, round(w * dpi)), max(1, round(h * dpi))), round(x * dpi), round(y * dpi), origin="upper")
 
 
 def _slide(font, W=13.333, H=7.5):
@@ -489,10 +506,9 @@ def preview_pages(res, figure_ids, options=None, kind="docx", panels=False, dpi=
     """The pages of the report as pictures. Word and PDF share one layout (Word can break pages a little differently);
     slides are drawn like the ones without a template."""
     from PIL import Image
-    import numpy as np
     R, o, figs = _ctx(res, figure_ids, options, composite=panels); out = []
     if kind != "pptx":
-        P = _Pdf(None, o["title"], _foot(res, R), sink=lambda f: out.append(_png(f, dpi)), px=int(6.3 * dpi * 1.5))
+        P = _Pdf(None, o["title"], _foot(res, R), sink=lambda f: out.append(_png(f, dpi)), dpi=dpi)
         (fill_panels_pdf if panels else fill_pdf)(P, res, R, o, figs); return out
     P = _Pdf(None, "", "", sink=lambda f: None); font = P.font; W, H = 13.333, 7.5; dpi = dpi * .8
     if o["title_slide"]:
@@ -506,9 +522,8 @@ def preview_pages(res, figure_ids, options=None, kind="docx", panels=False, dpi=
     for r in figs:
         f, text = _slide(font); text(r["title"], .6 if not panels else .5, .3, W - 1.2, 26 if not panels else 22, True); leg = r.get("caption", "") if o["captions"] else ""; top = 1.0 if panels else 1.25
         cap = min(1.6, .35 + .22 * (len(leg) // 150 + 1)) if leg else 0; bw, bh = W - 1, H - top - cap - .3
-        with Image.open(r["files"]["png"]) as im:
-            im.thumbnail((int(bw * dpi * 1.5),) * 2); im = im.convert("RGB"); k = min(bw / im.width, bh / im.height); w, h = im.width * k, im.height * k; arr = np.asarray(im)
-        ax = f.add_axes([(W - w) / 2 / W, 1 - (top + (bh - h) / 2 + h) / H, w / W, h / H]); ax.imshow(arr, aspect="auto", interpolation="lanczos"); ax.set_axis_off()
+        with Image.open(r["files"]["png"]) as im: k = min(bw / im.width, bh / im.height); w, h = im.width * k, im.height * k
+        _put(f, r["files"]["png"], (W - w) / 2, H - (top + (bh - h) / 2 + h), w, h, dpi)
         if leg: text(leg, .6, H - .2 - cap, W - 1.2, 12 if panels else 14, color="#333333")
         out.append(_png(f, dpi))
     if o["methods_slide"] and not panels:
