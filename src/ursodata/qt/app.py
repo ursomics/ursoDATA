@@ -69,7 +69,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self._style(); self._style_init(); root = QWidget(); g = QGridLayout(root); g.setContentsMargins(0, 0, 0, 0); g.setSpacing(0); g.setColumnStretch(1, 1); g.setRowStretch(2, 1)
         # left: logo, the pages (the four steps under Setup), packages, text size and colors
         self.side = QFrame(); self.side.setObjectName("side"); sv = QVBoxLayout(self.side); sv.setContentsMargins(u(10), u(18), u(10), u(14)); sv.setSpacing(u(2)); br = QHBoxLayout(); br.setContentsMargins(u(9), 0, 0, u(14)); br.setSpacing(u(11)); self.logo = QLabel()
-        br.addWidget(self.logo); br.addWidget(scaled(QLabel("ursoDATA"), 1.06, True), 1); sv.addLayout(br); self.steps, self.nav = {}, {}
+        br.addWidget(self.logo); nm = QHBoxLayout(); nm.setSpacing(0); data = scaled(QLabel("DATA"), 1.06, True); data.setObjectName("brand"); nm.addWidget(scaled(QLabel("urso"), 1.06, True)); nm.addWidget(data); nm.addWidget(scaled(QLabel("™"), 1.06, True), 1); br.addLayout(nm, 1); sv.addLayout(br); self.steps, self.nav = {}, {}
         for key, t in TABS:
             b = NavItem(NAV_ICON[key], t); b.clicked.connect(lambda _=False, k=key: self.go(k)); sv.addWidget(b); self.nav[key] = b
             if key == "setup":

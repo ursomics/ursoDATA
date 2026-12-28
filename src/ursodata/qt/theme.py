@@ -170,7 +170,7 @@ def sheet():
     return f"""
     QMainWindow, QDialog {{ background: {c['bg']}; }} QWidget {{ color: {c['text']}; }}
     QToolTip {{ background: {c['side']}; color: {c['text']}; border: 1px solid {c['border']}; padding: {u(5)}px {u(8)}px; }}
-    #side {{ background: {s['side']}; border: none; border-right: 1px solid {s['line'] if is_dark() or QColor(s['side']).lightness() > 200 else s['side']}; }} #side QLabel {{ color: {s['text']}; }} #top {{ background: {c['top']}; border: none; border-bottom: 1px solid {c['line']}; }}
+    #side {{ background: {s['side']}; border: none; border-right: 1px solid {s['line'] if is_dark() or QColor(s['side']).lightness() > 200 else s['side']}; }} #side QLabel {{ color: {s['text']}; }} #side QLabel#brand {{ color: {s['accent']}; }} #top {{ background: {c['top']}; border: none; border-bottom: 1px solid {c['line']}; }}
     #tools {{ background: {c['bg']}; border: none; border-bottom: 1px solid {c['line']}; }} #toolsin {{ background: {c['bg']}; }}
     QToolButton#tool {{ border: none; border-radius: {u(7)}px; background: transparent; min-height: {u(32)}px; min-width: {u(20)}px; padding: 0 {u(7)}px; color: {c['text']}; }}
     QToolButton#tool:hover {{ background: {c['btn']}; }} QToolButton#tool:checked {{ background: {c['hl']}; }} QToolButton#tool:pressed {{ background: {c['segsel']}; }} QToolButton#tool:disabled {{ color: {c['faint']}; }} QToolButton#tool:focus {{ background: {c['btn']}; }}
