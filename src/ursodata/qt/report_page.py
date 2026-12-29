@@ -95,7 +95,7 @@ class ReportMixin:
         sc, v = side_column(330); h.addWidget(sc); v.addWidget(h2("In this report")); v.addWidget(dim("Switch off what you don't need. Click a name to see that part.")); v.addWidget(hline()); self.pkg_tick = {}
         for a, b_, to in (("Methods", "What was done, with settings and versions", "methods"), ("References", "Numbered as in the text", "references"), ("Check before you use the text", "What ursoDATA can't know", "check"), ("Python and R packages", "Versions, and what is installed", "packages"),
                           ("Command-line tools", "STAR, kb, FastQC and others", "tools"), ("Settings of this run", "Taken from the finished run", "settings"), ("This computer", "System, processor, memory", "computer")):
-            c = QVBoxLayout(); c.setSpacing(0); t = button(a, lambda to=to: self.pkg_view.scrollToAnchor(to), "link", "Show this part in the preview"); t.setStyleSheet("text-align: left; padding: 0"); c.addWidget(t, 0, Qt.AlignLeft); c.addWidget(dim(b_, k=.88))
+            c = QVBoxLayout(); c.setSpacing(0); t = button(a, lambda to=to: self.pkg_view.scrollToAnchor(to), "plain", "Show this part in the preview"); c.addWidget(t, 0, Qt.AlignLeft); c.addWidget(dim(b_, k=.88))
             k = Switch("Include this part in the report"); k.setChecked(True); k.setAccessibleName(f"Include {a}"); k.toggled.connect(self._pkg_ticked); self.pkg_tick[to] = k
             q = QHBoxLayout(); q.setSpacing(u(6)); q.addLayout(c, 1); q.addWidget(k, 0, Qt.AlignVCenter); v.addLayout(q)
         v.addWidget(hline())

@@ -415,3 +415,27 @@ def test_spatialdata_option(win, tmp_path):
     win.go("results"); pump(.8); assert not win.res_files["zarr"].isHidden() and "read_zarr" in win.res_codes["zarr"].text.text().replace("\u200b", "")
     if os.environ.get("SHOT"): pump(1); win.grab().save(os.environ["SHOT"] + "_res.png")
     win.f_zarr.setChecked(False); win.f_rds.setChecked(True); win._set_mode("singlecell", False)
+
+
+def test_small_buttons_have_a_shape(win):
+    """Small buttons such as Copy are not plain text: the page color is not what is behind them."""
+    from PySide6.QtWidgets import QPushButton
+    from ursodata.qt import theme as T
+    win.go("run"); pump(.2); b = next(b for b in win.findChildren(QPushButton) if b.objectName() == "link" and b.text() == "Copy" and b.isVisible()); im = b.grab().toImage()
+    assert im.pixelColor(im.width() // 2, 3).name() == T.C["btn"].lower() != T.C["bg"].lower(); win.go("data")
+
+
+def test_status_message_leaves_the_buttons_free(win):
+    """In the middle at the bottom, never on Back, About this step or Next, also when it is long or the window is small."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtWidgets import QFrame, QPushButton
+    size = win.size(); t = win.status
+    for w, h in ((1400, 900), (win.minimumWidth(), max(win.minimumHeight(), 640))):
+        win.resize(w, h); pump(.2)
+        for page in ("data", "samples", "options", "run", "results"):
+            for m, busy in (("Saved", ""), ("Saved " + "a long name " * 9, ""), ("", "Installing Seurat 5 (R)")):
+                t.showMessage(m); t.set_busy(busy); win.go(page); pump(.1); r = t.geometry(); assert t.isVisible() and win.rect().contains(r), (page, m)
+                for f in win.findChildren(QFrame, "foot"):
+                    for b in f.findChildren(QPushButton) if f.isVisible() else (): assert not r.intersects(QRect(b.mapTo(win, QPoint(0, 0)), b.size())), (page, m, b.text())
+        if os.environ.get("SHOT"): t.set_busy(""); win.go("data"); t.showMessage("Ready for a new project"); pump(.3); win.grab().save(f"{os.environ['SHOT']}_{w}.png")
+    t.set_busy(""); t.clearMessage(); win.resize(size); win.go("data")

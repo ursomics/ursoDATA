@@ -441,19 +441,27 @@ class PackageRow(QAbstractButton):
 
 
 class Toast(QFrame):
-    """Short messages and the progress of installs and downloads, in the corner of the window."""
+    """Short messages and the progress of installs and downloads, in the middle of the bottom, clear of the buttons there."""
     def __init__(self, win):
-        super().__init__(win); self.setObjectName("toast"); self.win = win; v = QVBoxLayout(self); v.setContentsMargins(u(14), u(10), u(14), u(10)); v.setSpacing(u(6)); self.msg = QLabel(); self.busy = QLabel(); self.bar = QProgressBar(); self.bar.setTextVisible(False); self.bar.setRange(0, 0)
+        super().__init__(win); self.setObjectName("toast"); self.win = win; self.texts = {}; v = QVBoxLayout(self); v.setContentsMargins(u(14), u(10), u(14), u(10)); v.setSpacing(u(6)); self.msg = QLabel(); self.busy = QLabel(); self.bar = QProgressBar(); self.bar.setTextVisible(False); self.bar.setRange(0, 0)
         for w in (self.msg, self.busy, self.bar): v.addWidget(w); w.hide()
         self.t = QTimer(self, singleShot=True); self.t.timeout.connect(self.clearMessage); self.hide()
-    def showMessage(self, m, ms=0): self.msg.setText(m[:140]); self.msg.setVisible(bool(m)); self.t.start(ms or 6000); self._show()
+    def showMessage(self, m, ms=0): self.texts[self.msg] = m[:140]; self.msg.setText(m[:140]); self.msg.setVisible(bool(m)); self.t.start(ms or 6000); self._show()
     def clearMessage(self): self.msg.hide(); self._show()
-    def set_busy(self, text): self.busy.setText(text or ""); self.busy.setVisible(bool(text)); self.bar.setVisible(bool(text)); self._show()
-    def currentMessage(self): return "" if self.msg.isHidden() else self.msg.text()
+    def set_busy(self, text): self.texts[self.busy] = text or ""; self.busy.setText(text or ""); self.busy.setVisible(bool(text)); self.bar.setVisible(bool(text)); self._show()
+    def currentMessage(self): return "" if self.msg.isHidden() else self.texts[self.msg]
     def _show(self):
         on = not (self.msg.isHidden() and self.busy.isHidden()); self.setVisible(on)
         if on: self.place()
-    def place(self): self.adjustSize(); self.move(self.win.width() - self.width() - u(24), self.win.height() - self.height() - u(20)); self.raise_()
+    def place(self):
+        side = getattr(self.win, "side", None); a = side.width() if side is not None and side.isVisible() else 0; W, H = self.win.width(), self.win.height()
+        for l, t in self.texts.items(): l.setText(l.fontMetrics().elidedText(t, Qt.ElideRight, max(u(120), W - a - u(80))))      # a small window: as much as fits
+        self.adjustSize(); w, h = self.width(), self.height()
+        x, y = a + max(0, W - a - w) // 2, H - h - u(20); foot = next((f for f in self.win.findChildren(QFrame, "foot") if f.isVisible()), None)
+        if foot is not None:                    # a row of buttons: between them when there is room, otherwise just above
+            at = lambda q: q.mapTo(self.win, q.rect().topLeft()); r = [(at(b).x(), at(b).x() + b.width()) for b in foot.findChildren(QPushButton) if b.isVisible()]; gap = u(12); top = at(foot).y()
+            y = top + (foot.height() - h) // 2 if h <= foot.height() and all(q + gap <= x or x + w + gap <= p for p, q in r) else top - h - gap
+        self.move(x, y); self.raise_()
 
 
 # ---------------------------------------------------------------- pictures

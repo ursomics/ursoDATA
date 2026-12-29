@@ -145,6 +145,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if key == "options": self._preview()
         if key in ("results", "plots", "report"): self._res_shown(key)
         self.tool_row(); self.update_nav()
+        if self.status.isVisible(): QTimer.singleShot(0, self.status.place)      # its place depends on the buttons of the page
 
     def tool_row(self):
         """The tools that belong to the page in view."""

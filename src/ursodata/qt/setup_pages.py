@@ -60,7 +60,7 @@ class SetupMixin:
             f = QFrame(); f.setObjectName("foot"); h = QHBoxLayout(f); h.setContentsMargins(u(40), u(14), u(40), u(14)); h.setSpacing(u(12)); name = dict(STEPS, genomes="Genomes")
             if back: h.addWidget(button("Back", lambda: self.go(back)))
             h.addStretch(1)
-            if about: h.addWidget(button("About this step", lambda: self.about_step(about), "link"))
+            if about: h.addWidget(button("About this step", lambda: self.about_step(about)))
             if nxt: h.addWidget(button(f"Next: {name[nxt]}", lambda: self.go(nxt)))
             ov.addWidget(f)
         return w

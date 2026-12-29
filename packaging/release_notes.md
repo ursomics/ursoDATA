@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.7
+
+- **Fixed**: the small status message no longer covers the **Next** button. It is in the middle at the bottom now.
+- **Easier to see**: small buttons that were plain text, such as **Select all**, **Copy**, **Remove** and **Open folder**, now have a button shape.
+
 ## New in 0.2.6
 
 - **SpatialData (`.zarr`)** for Visium, Visium HD, Xenium and CosMx: switch on **SpatialData file** under Options. One folder holds the counts, the cell table, the tissue pictures and the outline of every cell, bin or spot, ready for spatialdata, squidpy and napari in Python and spatialdataR in R. Nothing extra has to be installed to write it.

@@ -190,7 +190,8 @@ def sheet():
     QPushButton#menu {{ padding-right: {u(28)}px; }}
     QPushButton#primary {{ background: {c['accent']}; color: {c['on']}; font-weight: 600; }} QPushButton#primary:hover {{ background: {c['accenth']}; }}
     QPushButton#primary:disabled {{ background: {c['btn']}; color: {c['faint']}; }}
-    QPushButton#link {{ background: transparent; min-height: {u(24)}px; padding: 0 {u(4)}px; color: {c['text']}; }} QPushButton#link:hover {{ color: {c['accent']}; }} QPushButton#link:disabled {{ color: {c['faint']}; }}
+    QPushButton#link {{ min-height: {u(26)}px; padding: 0 {u(11)}px; border-radius: {u(6)}px; }}
+    QPushButton#plain {{ background: transparent; min-height: {u(24)}px; padding: 0; text-align: left; }} QPushButton#plain:hover {{ color: {c['accent']}; }}
     QPushButton#small {{ min-height: {u(26)}px; padding: 0 {u(10)}px; border-radius: {u(6)}px; }}
     QPushButton#fold {{ background: transparent; border-radius: 0; padding: 0; text-align: left; }}
     QPushButton#tab {{ background: transparent; border-radius: 0; min-height: {u(28)}px; padding: 0 0 {u(6)}px 0; color: {c['muted']}; border-bottom: 2px solid transparent; }}
