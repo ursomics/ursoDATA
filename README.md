@@ -22,22 +22,22 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-**Version 0.2.4**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
+**Version 0.2.5**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.2.4-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.4/ursoDATA-0.2.4-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| macOS, Intel | [ursoDATA-0.2.4-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.4/ursoDATA-0.2.4-mac-intel.dmg) | As above. |
-| Windows 10/11 | [ursoDATA-0.2.4-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.2.4/ursoDATA-0.2.4-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoDATA-0.2.4-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.2.4/ursoDATA-0.2.4-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.2.4-linux-x86_64.AppImage`, then double-click it. |
-| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.2.4-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.2.4/ursoDATA-0.2.4-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.2.4-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
-| Linux: any distro (x86_64) | [ursoDATA-0.2.4-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.2.4/ursoDATA-0.2.4-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.2.4-linux-x86_64.tar.gz`, then `./ursoDATA-0.2.4-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.2.5-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.2.5-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-mac-intel.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-0.2.5-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.2.5-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.2.5-linux-x86_64.AppImage`, then double-click it. |
+| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.2.5-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.2.5-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
+| Linux: any distro (x86_64) | [ursoDATA-0.2.5-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.2.5-linux-x86_64.tar.gz`, then `./ursoDATA-0.2.5-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
 
 On a Mac, opening the dmg shows this window. Drag **ursoDATA** onto **Applications**:
 
 <p align="center"><img src="docs/screenshots/mac-installer.png" alt="ursoDATA dmg installer window" width="560"></p>
 
-The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool under **Packages**, **Install all** for the rest in one go, and **Remove** for tools you no longer need (it needs conda/Miniforge).
+The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool under **Packages**, **Install all** for the rest in one go, and **Remove** for tools you no longer need (on Mac and Linux it needs conda/Miniforge). On Windows it installs kallisto | bustools, FastQC with MultiQC, R and Seurat; the other aligners are only made for Mac and Linux.
 
 ## A quick tour
 
@@ -146,7 +146,7 @@ bash packaging/linux/build_appimage.sh                             # Linux: .App
 bash packaging/linux/build_deb_tar.sh                              # Linux: .deb and .tar.gz (after the AppImage)
 ```
 
-Or push a version tag (`git tag v0.2.4 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+Or push a version tag (`git tag v0.2.5 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Notes on the Seurat object
 

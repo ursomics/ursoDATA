@@ -2,7 +2,6 @@
 from __future__ import annotations
 import threading, time, traceback, uuid
 from .config import Job
-from .build import build_objects
 from .tools import Stopped
 
 
@@ -45,6 +44,7 @@ def start(job: Job, on_done=None) -> JobRecord:
     def target():
         rec.status = "running"
         try:
+            from .build import build_objects          # slow to load, so not when the app starts
             rec.result = build_objects(job, log=log) or {}
             rec.status = "done"
         except Stopped:

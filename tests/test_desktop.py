@@ -147,6 +147,15 @@ def test_install_all_and_remove(win, monkeypatch):
     monkeypatch.undo(); w.tools, w.seurat, w._seurat_known = had; w.refresh_tools()
 
 
+def test_packages_on_windows(win, monkeypatch):
+    import ursodata.tools as T
+    from ursodata import winpkgs as W
+    w = win; had = dict(w.tools), w.seurat, w._seurat_known; monkeypatch.setattr(T, "WIN", True); monkeypatch.setattr(T, "CONDA_PKGS", W.PKGS); w.tools = {}; w.seurat, w._seurat_known = False, True; w.refresh_tools()
+    assert w._missing() == ["kb", "fastqc", "Rscript", "Seurat"] and w.pkg.sub == "0 of 4" and w.pkg_rows["kb"].sub == "Install" and w.pkg_rows["STAR"].dot == "faint" and w.pkg_rows["STAR"].sub == "Mac, Linux" and "Mac and Linux" in w.inst_why.text()
+    w.tools = {k: "x" for k in ("kb", "fastqc", "Rscript")}; w.seurat = True; w.refresh_tools(); assert w.pkg.sub == "All ready"
+    monkeypatch.undo(); w.tools, w.seurat, w._seurat_known = had; w.refresh_tools()
+
+
 def test_own_genome_is_open(win):
     f = win.own_fold; assert not f.body.isHidden()
     f.head.click(); assert f.body.isHidden() and win.settings.value("own_genome_open") == "false"      # closing it is remembered
@@ -382,3 +391,12 @@ def test_cells_and_bins_in_one_run(win, tmp_path):
     win._pick_part(str(tmp_path / "out" / "8um")); pump(.3); assert win.R.part == "8 µm bins" and win.R.summary["n_cells"] == 60 and win._res_vals["tissue"]["zoom"] == "2"
     m = win._folder_btns[0].menu(); win._part_menu(m); assert [a.text() for a in m.actions()][:2] == ["Cells", "8 µm bins"] and m.actions()[1].isChecked()
     win.outdir.setText(old[0]); win.f_rds.setChecked(old[1]); win.name.setText(old[2])
+
+
+def test_starts_without_the_slow_packages(tmp_path):
+    """The window opens before pandas, anndata and matplotlib are read (about two thirds of the start)."""
+    import subprocess, sys
+    code = ("import sys\nfrom PySide6.QtWidgets import QApplication\nfrom ursodata.qt import app as A, theme as T\na = QApplication([]); T.apply(a, 'dark'); w = A.Main(); w.show(); a.processEvents()\n"
+            "print('slow:', sorted({'pandas', 'anndata', 'matplotlib', 'scipy', 'h5py'} & set(sys.modules)), flush=True)\nimport os; os._exit(0)")
+    env = dict(os.environ, HOME=str(tmp_path), URSO_HOME=str(tmp_path / "u"), XDG_CONFIG_HOME=str(tmp_path / "c"), QT_QPA_PLATFORM="offscreen")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120); assert "slow: []" in r.stdout, r.stdout + r.stderr[-800:]

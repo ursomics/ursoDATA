@@ -124,7 +124,7 @@ class StudioMixin:
         self._style_words()
 
     def _palettes(self, w, look):
-        from ..report.plots import palette
+        from ..report.colors import palette
         w.clear(); w.setProperty("look", look)
         for k, lbl in self.STYLE["palette"]["choices"]: w.addItem(swatch(palette(k, 4, look)), lbl, k)
 

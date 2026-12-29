@@ -368,6 +368,7 @@ def build_index(ref_name: str, tool: str, threads: int = 8, read_len: int = 100,
         else:
             cmd += ["-f1", out / "cdna.fa"]
         run(cmd + [fa, gtf], log=log, dry_run=dry_run, cwd=str(out))
+        if not dry_run and not (out / "index.idx").exists(): raise RuntimeError("kb could not build the index: its message is in the lines above.")     # kb ends without an error code
     elif tool == "simpleaf":
         reftype = "spliced+intronic" if variant == "nac" else "spliced+unspliced" if variant == "unspliced" else None
         from .tools import simpleaf_ready

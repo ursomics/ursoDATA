@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, os, re, shutil
 from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
-from .config import Job, hd_label, hd_list
+from .config import VDJ_STEP, Job, hd_label, hd_list
 from . import annotate as A, metadata as M, references as R
 from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
 from .io import arc
@@ -11,8 +11,6 @@ from .io.vdj import attach_vdj, clone_table, fill_missing, read_alone
 from .io.bulk import read_bulk as _rb
 from .tools import detect_tools, r_has_seurat
 
-
-VDJ_STEP = "Assembling BCR and TCR"
 
 
 def _versions(job, out, log) -> dict:

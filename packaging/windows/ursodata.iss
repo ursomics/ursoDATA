@@ -9,7 +9,8 @@ AppVersion={#AppVersion}
 AppPublisher=ursoSOFT
 DefaultDirName={autopf}\ursoDATA
 DefaultGroupName=ursoDATA
-UninstallDisplayIcon={app}\ursoDATA.exe
+UninstallDisplayIcon={app}\ursoDATA.ico
+ChangesAssociations=yes
 OutputBaseFilename=ursoDATA-{#AppVersion}-windows-setup
 SetupIconFile=ursoDATA.ico
 Compression=lzma2
@@ -20,10 +21,11 @@ WizardStyle=modern
 
 [Files]
 Source: "{#SrcDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "ursoDATA.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\ursoDATA"; Filename: "{app}\ursoDATA.exe"
-Name: "{autodesktop}\ursoDATA"; Filename: "{app}\ursoDATA.exe"; Tasks: desktopicon
+Name: "{group}\ursoDATA"; Filename: "{app}\ursoDATA.exe"; IconFilename: "{app}\ursoDATA.ico"; AppUserModelID: "ursoSOFT.ursoDATA"
+Name: "{autodesktop}\ursoDATA"; Filename: "{app}\ursoDATA.exe"; IconFilename: "{app}\ursoDATA.ico"; AppUserModelID: "ursoSOFT.ursoDATA"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked

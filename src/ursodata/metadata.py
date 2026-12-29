@@ -2,7 +2,11 @@
 from __future__ import annotations
 import re
 from pathlib import Path
-import numpy as np, pandas as pd
+from typing import TYPE_CHECKING
+
+from ._lazy import Lazy
+if TYPE_CHECKING: import numpy as np, pandas as pd
+else: np, pd = Lazy("numpy"), Lazy("pandas")          # slow to load
 
 SPECIES = ["human", "rhesus_macaque", "pig", "mouse", "rat", "cynomolgus_macaque", "zebrafish", "other"]
 CHEMISTRY = ["auto", "SC3Pv2", "SC3Pv3", "SC3Pv4", "SC5P-PE", "SC5P-R2", "SC5P-PE-v3", "10xv2", "10xv3", "10xv4", "5prime", "other"]
@@ -58,11 +62,12 @@ TEMPLATE_LABELS = {
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
 
 
-def blank(template: str, n: int = 4) -> pd.DataFrame:
-    cols = TEMPLATES[template]
-    df = pd.DataFrame({c["name"]: [c["default"]] * n for c in cols})
-    df["sample_id"] = [f"sample{i+1}" for i in range(n)]
-    return df
+def blank_rows(template: str, n: int = 4) -> list:
+    """An empty sheet as a list of rows."""
+    return [dict({c["name"]: c["default"] for c in TEMPLATES[template]}, sample_id=f"sample{i+1}") for i in range(n)]
+
+
+def blank(template: str, n: int = 4) -> pd.DataFrame: return pd.DataFrame(blank_rows(template, n), columns=[c["name"] for c in TEMPLATES[template]])
 
 
 def template_spec(template: str) -> list:

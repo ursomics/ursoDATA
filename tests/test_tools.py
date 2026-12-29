@@ -50,3 +50,34 @@ def test_install_all_goes_on_after_a_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(T, "run", run); monkeypatch.setattr(T.shutil, "which", lambda n: "/x/" + n)
     with pytest.raises(RuntimeError, match="could not be installed: run-trust4"): T.install_tools(["salmon", "run-trust4", "STAR"], log=lambda m: None)
     assert done == ["salmon", "star"] and not T._INSTALL_LOCK.locked()
+
+
+def test_windows(tmp_path, monkeypatch):
+    """Windows: four programs from our own micromamba, the rest is named as Mac and Linux only."""
+    import io, tarfile
+    from pathlib import Path
+    from ursodata import winpkgs as W
+    p, calls = _env(tmp_path, monkeypatch, {"r-base": ([], True), "r-seurat": (["r-base"], True)}); monkeypatch.setattr(T, "WIN", True); monkeypatch.setattr(T, "CONDA_PKGS", W.PKGS)
+    i = T.install_info(); assert i["available"] and set(i["packages"]) == {"kb", "fastqc", "multiqc", "Rscript", "Seurat"} and "Mac and Linux" in i["note"]
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:bz2") as t:
+        for n in (W.FASTQC[2] + "htsjdk.jar", W.FASTQC[2] + "../../bad.txt", "bin/fastqc"): f = tarfile.TarInfo(n); f.size = 2; t.addfile(f, io.BytesIO(b"ok"))
+    monkeypatch.setattr(W, "get_mamba", lambda log: "mm.exe"); monkeypatch.setattr(W, "_download", lambda url, sha: b.getvalue()); (p / "Lib" / "site-packages").mkdir(parents=True); monkeypatch.setattr(T.shutil, "which", lambda x: x)
+    T.install_tools(["fastqc", "kb"], log=lambda m: None)
+    assert calls[0][:2] == ["mm.exe", "install"] and {"openjdk=17", "multiqc", W.PYTHON} <= set(calls[0]) and "fastqc" not in calls[0] and calls[1][1:4] == ["-m", "pip", "install"]
+    assert (p / "opt" / "fastqc" / "htsjdk.jar").read_text() == "ok" and not list(tmp_path.rglob("bad.txt")) and (p / "Scripts" / "fastqc.bat").exists() and (p / "Lib" / "site-packages" / "pysam.py").exists()
+    c = W.command(["fastqc", "--threads", "4", "--outdir", "q c", "a.fastq.gz", "b.fastq.gz"], p); assert c[0].endswith("java.exe") and "-Dfastqc.output_dir=q c" in c and "-Dfastqc.threads=4" in c and c[-2:] == ["a.fastq.gz", "b.fastq.gz"]
+    assert W.command(["kb", "info"], p)[1:] == ["-m", "ursodata_kb", "info"]
+    (p / "Scripts" / "kb.exe").write_text(""); r = T.removable(); assert {"kb", "fastqc", "Rscript", "Seurat"} <= set(r)
+    T.remove_tools("fastqc", log=lambda m: None); assert "fastqc" not in T.removable() and "kb" in T.removable()
+    T.remove_tools("kb", log=lambda m: None); assert "uninstall" in calls[-1] and not (p / "Lib" / "site-packages" / "pysam.py").exists()
+
+
+def test_windows_icon():
+    """Small sizes as plain bitmaps, which every part of Windows can show; only 256 is a PNG."""
+    import struct
+    from pathlib import Path
+    b = (Path(__file__).parents[1] / "packaging" / "windows" / "ursoDATA.ico").read_bytes(); n = struct.unpack("<HHH", b[:6])[2]; sizes = set()
+    for i in range(n):
+        w, _, _, _, planes, bits, size, off = struct.unpack("<BBBBHHII", b[6 + 16 * i:22 + 16 * i]); sizes.add(w or 256); assert planes == 1 and bits == 32 and (b[off:off + 4] == b"\x89PNG") == (w == 0)
+    assert {16, 24, 32, 48, 256} <= sizes

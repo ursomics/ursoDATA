@@ -81,6 +81,13 @@ def test_clear_background_is_white_in_reports(R):
     finally: plots.remove_figure(R, "clear")
 
 
+def test_color_sets_are_matplotlibs():
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
+    from ursodata.report.colors import SETS
+    for k, name in (("tab10", "tab10"), ("set2", "Set2"), ("dark2", "Dark2"), ("paired", "Paired")): cm = plt.get_cmap(name); assert SETS[k] == [to_hex(cm(i)) for i in range(cm.N)] and plots.palette(k, 4) == SETS[k][:4]
+
+
 def test_undo(monkeypatch):
     pytest.importorskip("PySide6"); monkeypatch.setenv("QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen"))
     try: from ursodata.qt.toolbar import History

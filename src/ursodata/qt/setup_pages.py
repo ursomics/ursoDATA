@@ -9,9 +9,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QButtonGroup, QChe
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QRadioButton, QScrollArea, QSizePolicy, QSpinBox,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
-from ..config import hd_label, hd_list
+from ..config import VDJ_STEP, hd_label, hd_list
 from .. import help as H, metadata as M, references as R
-from ..build import VDJ_STEP
 from . import theme as T
 from .files import Finished
 from .common import (MAC, STEPS, TOOL_NAME, SheetView, SortHeader, condition_colors, home_path, path_row, reveal, short_path, skey, sort_rows, start_dir)
@@ -199,9 +198,9 @@ class SetupMixin:
 
     def _hd_items(self):
         """Offers what is really in the chosen Visium HD folders: cells and every bin size."""
-        from ..io.spatial import hd_choices
         have = set()
-        if self.source.currentData() == "spaceranger":
+        if self.source.currentData() == "spaceranger" and any(r.get("path") for r in self.model.rows):
+            from ..io.spatial import hd_choices
             for r in self.model.rows:
                 try: have |= set(hd_choices(str(Path(r["path"]).expanduser()))) if r.get("path") else set()
                 except OSError: pass

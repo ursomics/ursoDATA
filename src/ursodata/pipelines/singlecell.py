@@ -96,6 +96,7 @@ def _kb(job, s, outd, log):
     if job.kb_filter:
         cmd += ["--filter", "bustools"]
     run(cmd + reads, log=log, dry_run=job.dry_run)
+    if not job.dry_run and not (Path(outd) / "counts_unfiltered").is_dir(): raise RuntimeError("kb could not count these FASTQ files: its message is in the lines above.")     # kb ends without an error code
     return "kallisto", outd
 
 

@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.4 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.5 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -36,7 +36,9 @@ Download the file for your computer from the project's GitHub **Releases** page 
   * Any distribution: `ursoDATA-<version>-linux-x86_64.tar.gz`. Unpack it (`tar xzf ursoDATA-*-linux-x86_64.tar.gz`) and run `./ursoDATA-<version>-linux-x86_64/install.sh`. It installs for your user only (no sudo) into `~/.local`, with a menu entry and the `ursodata` command. `install.sh --remove` uninstalls it. You can also run `./ursoDATA` from the unpacked folder without installing.
   * AppImage: `ursoDATA-<version>-linux-x86_64.AppImage`. Make it executable (`chmod +x ursoDATA-*.AppImage`) and open it.
 
-The app can read pipeline output and write `.h5ad` files straight away. For FASTQ processing and `.rds` files you also need the aligners and R/Seurat. The app lists them under **Packages** (on the left, green dot = installed, red dot = missing) with **Install** next to each missing one. Installing needs [Miniforge](https://github.com/conda-forge/miniforge); the tools go into `~/.ursodata/tools`.
+The app can read pipeline output and write `.h5ad` files straight away. For FASTQ processing and `.rds` files you also need the aligners and R/Seurat. The app lists them under **Packages** (on the left, green dot = installed, red dot = missing) with **Install** next to each missing one. On Mac and Linux, installing needs [Miniforge](https://github.com/conda-forge/miniforge); on Windows nothing else is needed. The tools go into `~/.ursodata/tools`.
+
+* **Windows** can install kallisto | bustools (counts single-cell FASTQ files), FastQC with MultiQC, R and Seurat 5. STAR, salmon, simpleaf and TRUST4 are only made for Mac and Linux, so the list shows them in gray and bulk or BCR/TCR FASTQ files can't be counted there. Reading the output of these programs works on every system.
 
 * **Install all** is at the end of the list when two or more are missing. If one of them cannot be installed on your computer, the others still are.
 * **Remove** appears on the right when you point at an installed one. It asks first and says if something else goes with it: Seurat, for example, cannot work without R. What came along with the tool and nothing else needs is removed too. Your data, results and genomes stay, and you can install the tool again at any time.

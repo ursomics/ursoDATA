@@ -14,13 +14,8 @@ import pandas as pd
 
 from .results import Results, QC_LABEL
 
-OKABE = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000", "#999999"]
-URSUS = ["#d19a66", "#8a5a2b", "#4f7cac", "#6aa84f", "#c0504d", "#8e7cc3", "#e2c08d", "#3d85c6", "#a64d79", "#76a5af", "#b45f06", "#93c47d"]
-SCANPY = ["#1f77b4", "#ff7f0e", "#279e68", "#d62728", "#aa40fc", "#8c564b", "#e377c2", "#b5bd61", "#17becf", "#aec7e8",
-          "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#dbdb8d", "#9edae5", "#ad494a", "#8c6d31"]
-
-
 from . import looks as L, clones, reads, tissue  # noqa: E402
+from .colors import palette  # noqa: E402
 from .style import F, FONTS, STYLE_FIELDS, STYLE_DEFAULTS, upgrade  # noqa: E402,F401
 
 
@@ -40,16 +35,6 @@ def coerce_style(st):
             continue
         out[k] = v
     return out
-
-
-def palette(name, n, look="ursodata", violin=False):
-    if name == "look": return L.colors(look, n, violin)
-    base = {"okabe": OKABE, "ursus": URSUS, "scanpy": SCANPY}.get(name)
-    if base is None:
-        cm = plt.get_cmap({"tab10": "tab10", "set2": "Set2", "dark2": "Dark2", "paired": "Paired"}.get(name, "tab10"))
-        base = [mcolors.to_hex(cm(i)) for i in range(cm.N)]
-    if n > len(base): base = base + SCANPY
-    return [base[i % len(base)] for i in range(n)]
 
 
 def cmap(name):

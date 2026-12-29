@@ -15,6 +15,12 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.5
+
+- ursoDATA **starts about three times as fast**: the analysis packages load after the window is open.
+- **Windows: Install buttons** for kallisto | bustools (counts single-cell FASTQ files), FastQC with MultiQC, R and Seurat 5. Nothing else has to be there first, not even conda. STAR, salmon, simpleaf and TRUST4 are only made for Mac and Linux, and the list now says so.
+- **Windows: the ursoDATA icon** in the taskbar, and no black windows while programs run.
+
 ## New in 0.2.4
 
 - Report page: **Select all** is lit when every figure is ticked, and **Unselect all** when none is. Their icons no longer look like tick boxes.

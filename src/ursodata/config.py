@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass, field, asdict, fields
 from pathlib import Path
 
+VDJ_STEP = "Assembling BCR and TCR"          # a step of the run
+
 # chemistry -> (cb_len, umi_len, whitelist file name, kb tech, simpleaf chemistry)
 CHEMISTRIES = {
     "SC3Pv2": (16, 10, "737K-august-2016.txt", "10XV2", "10xv2"),

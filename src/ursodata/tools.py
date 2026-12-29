@@ -3,6 +3,7 @@ from __future__ import annotations
 import os, re, shlex, shutil, subprocess, sys, time
 from pathlib import Path
 from typing import Callable, Optional, Sequence
+from . import winpkgs as W
 
 TOOLS = {
     "fastqc": "FastQC quality reports",
@@ -24,6 +25,7 @@ TOOLS = {
 }
 
 
+WIN = os.name == "nt"
 FROZEN = bool(getattr(sys, "frozen", False))   # running from the packaged ursoDATA.app
 
 
@@ -31,7 +33,7 @@ def tools_prefix() -> Path:
     """Where Install puts tools: the conda env running ursoDATA, or (packaged app) ~/.ursodata/tools."""
     if os.environ.get("URSO_TOOLS_PREFIX"):
         return Path(os.environ["URSO_TOOLS_PREFIX"]).expanduser()
-    if not FROZEN and (Path(sys.prefix) / "conda-meta").is_dir():
+    if not FROZEN and not WIN and (Path(sys.prefix) / "conda-meta").is_dir():
         return Path(sys.prefix)
     from .paths import data_home
     return data_home() / "tools"
@@ -43,7 +45,7 @@ def _env_bin() -> Path:
 
 def _ensure_env_bin_on_path() -> None:
     """Tools installed into the environment that runs ursoDATA (or the app's tools env) are found even if it was not 'activated'."""
-    for b in (str(_env_bin()), str(tools_prefix() / "bin")):
+    for b in (str(_env_bin()), str(tools_prefix() / ("Scripts" if WIN else "bin"))):
         if Path(b).is_dir() and b not in os.environ.get("PATH", "").split(os.pathsep):
             os.environ["PATH"] = b + os.pathsep + os.environ.get("PATH", "")
 
@@ -72,11 +74,13 @@ CONDA_PKGS = {
     "Rscript": ["r-base>=4.3"],
     "Seurat": ["r-seurat>=5", "r-hdf5r", "r-jsonlite", "r-matrix"],
 }
+if WIN: CONDA_PKGS = W.PKGS
 
 
 
 def conda_exe() -> Optional[str]:
     """mamba / micromamba / conda executable, if any."""
+    if WIN: return str(W.mamba())     # our own, downloaded by the first install
     cands = [os.environ.get("MAMBA_EXE"), os.environ.get("CONDA_EXE")]
     cands += [shutil.which(x) for x in ("mamba", "micromamba", "conda")]
     root = Path(sys.prefix)
@@ -94,12 +98,10 @@ def install_info() -> dict:
     """What the UI needs to know before offering Install buttons."""
     exe = conda_exe(); prefix = tools_prefix()
     reason = ""
-    if os.name == "nt":
-        reason = "Bioconda tools are not available for Windows; use WSL or Docker (see README)."
-    elif not exe:
+    if not exe:
         reason = "conda/mamba was not found. Install Miniforge, then create the ursodata environment (see README)."
     pk = dict(CONDA_PKGS)
-    return dict(available=not reason, reason=reason, conda=exe, prefix=str(prefix), packages=pk)
+    return dict(available=not reason, reason=reason, conda=exe, prefix=str(prefix), packages=pk, note=W.REASON if WIN else "")
 
 
 import threading as _threading
@@ -143,7 +145,7 @@ def install_tools(names: Sequence[str], log: Optional[Logger] = None) -> None:
             pkgs = [f"python={sys.version_info.major}.{sys.version_info.minor}", *pkgs]
         cmd = [info["conda"], "create" if new else "install", "-y", "-p", prefix, "-c", "conda-forge", "-c", "bioconda", *pkgs]
         try:
-            run(cmd, log=log)
+            W.install(names, prefix, log, run) if WIN else run(cmd, log=log)
         except RuntimeError:
             if len(names) > 1:     # one program that cannot be installed here must not hold back the others
                 log("Installing them together did not work. Trying one at a time...")
@@ -193,19 +195,22 @@ def _pkg_name(spec): return re.split(r"[<>=! ]", spec, maxsplit=1)[0]
 
 def removable() -> dict:
     """tool name -> the conda folders ursoDATA may remove it from (its own tools folder, and the environment running it)."""
-    if not conda_exe() or os.name == "nt":
+    if not conda_exe():
         return {}
     found = {}
-    for p in dict.fromkeys([Path(tools_prefix()).resolve(), *([] if FROZEN else [Path(sys.prefix).resolve()])]):
+    for p in dict.fromkeys([Path(tools_prefix()).resolve(), *([] if FROZEN or WIN else [Path(sys.prefix).resolve()])]):
         have = {f.name.rsplit("-", 2)[0] for f in (p / "conda-meta").glob("*.json")}
+        if WIN:
+            for t in W.extra(p): found.setdefault(t, []).append(str(p))
         for t, pk in CONDA_PKGS.items():
-            if _pkg_name(pk[0]) in have: found.setdefault(t, []).append(str(p))
+            if not (WIN and t in ("kb", "fastqc")) and _pkg_name(pk[0]) in have: found.setdefault(t, []).append(str(p))
     return found
 
 
 def removal_plan(name: str, prefix) -> dict:
     """What removing a tool from this folder takes along: its package, everything that needs it, and (only in ursoDATA's own
     tools folder) what came with it and nothing else uses. `tools`: the other ursoDATA tools that go too."""
+    if WIN and name in ("kb", "fastqc"): return dict(packages=[name], tools=[], prefix=str(prefix), own=True)
     rec = _records(prefix); prefix = Path(prefix).resolve(); own = prefix != Path(sys.prefix).resolve()
     needs = {n: {d for d in v[0] if d in rec} for n, v in rec.items()}; used_by = {}
     for n, ds in needs.items():
@@ -238,7 +243,7 @@ def remove_tools(name: str, log: Optional[Logger] = None) -> None:
             plan = removal_plan(name, prefix)
             if not plan["packages"]: continue
             log(f"Removing {name} from {prefix}: {', '.join(plan['packages'])}")
-            run([exe, "remove", "-y", "-p", prefix, "--force", *plan["packages"]], log=log)
+            W.remove(name, prefix, log, run) if plan.get("own") else run([exe, "remove", "-y", "-p", prefix, "--force", *plan["packages"]], log=log)
         _SEURAT_CACHE.clear()
         log("Done.")
     finally:
@@ -263,7 +268,7 @@ def r_has_seurat(rscript: str = "Rscript", refresh: bool = False) -> bool:
     if path:
         try:
             r = subprocess.run([path, "-e", "cat('URSO_SEURAT=', as.character(packageVersion('Seurat')), '\\n', sep = '')"],
-                               capture_output=True, text=True, timeout=120)
+                               capture_output=True, text=True, timeout=120, env=tool_env(), **W.quiet())
             m = re.search(r"URSO_SEURAT=(\d+)\.", r.stdout)
             ok = bool(m) and int(m.group(1)) >= 5
             if m and not ok:
@@ -305,6 +310,8 @@ def tool_env() -> dict:
     `conda activate` would (JAVA_HOME, a UTF-8 locale) and drop the app-internal library paths."""
     e = os.environ.copy()
     _ensure_env_bin_on_path(); e["PATH"] = os.environ["PATH"]
+    if WIN:
+        e["PATH"] = os.pathsep.join([*W.bins(tools_prefix()), e["PATH"]]); e.update(PYTHONUTF8="1", PYTHONNOUSERSITE="1"); e.setdefault("MAMBA_ROOT_PREFIX", str(W.mamba().parent))
     if FROZEN:
         for k in ("DYLD_LIBRARY_PATH", "LD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY"):
             orig = e.pop(k + "_ORIG", None)
@@ -316,7 +323,7 @@ def tool_env() -> dict:
                 if (jh / "bin" / "java").exists():
                     e["JAVA_HOME"] = str(jh); break
             if e.get("JAVA_HOME"): break
-    if not e.get("LANG") and not e.get("LC_ALL"):
+    if not WIN and not e.get("LANG") and not e.get("LC_ALL"):
         e["LANG"] = "en_US.UTF-8"
     return e
 
@@ -349,7 +356,7 @@ def _stop_tree(p):
     """Stop a command and what it started (a shell line runs several programs)."""
     import signal
     try:
-        if os.name == "nt": subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=15)
+        if os.name == "nt": subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=15, **W.quiet())
         else: os.killpg(p.pid, signal.SIGTERM)
     except (OSError, subprocess.SubprocessError): pass
     try: p.wait(timeout=8)
@@ -369,8 +376,10 @@ def run(cmd: Sequence, log: Optional[Logger] = None, cwd: Optional[str] = None,
     if not shutil.which(cmd[0]) and not Path(cmd[0]).exists():
         raise FileNotFoundError(f"'{cmd[0]}' not found on PATH. Install it (conda/Docker, see README) or set its full path.")
     e = tool_env(); e.update(env or {})
-    p = subprocess.Popen(cmd, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                         start_new_session=os.name != "nt")   # its own group, so Stop also ends the programs it starts
+    if WIN: cmd = W.command(cmd, tools_prefix())
+    with W.own_dlls():
+        p = subprocess.Popen(cmd, cwd=cwd, env=e, stdin=subprocess.DEVNULL if WIN else None, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                             encoding="utf-8" if WIN else None, errors="replace", start_new_session=not WIN, **W.quiet())   # its own group, so Stop also ends the programs it starts
     import threading, time
     last = [time.time()]; t0 = time.time(); done = threading.Event()
 

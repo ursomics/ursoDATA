@@ -3,8 +3,11 @@ from __future__ import annotations
 import json, re, zipfile
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
+from typing import TYPE_CHECKING
+
+from .._lazy import Lazy
+if TYPE_CHECKING: import numpy as np, pandas as pd
+else: np, pd = Lazy("numpy"), Lazy("pandas")          # slow to load
 
 QC_COLS = ["nCount_RNA", "nFeature_RNA", "percent.mt", "percent.ribo", "percent.hb",
            "nCount_ATAC", "nFeature_ATAC", "atac_fragments", "percent.in_peaks", "percent.TSS"]

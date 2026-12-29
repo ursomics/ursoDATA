@@ -6,7 +6,6 @@ References were checked against PubMed (matplotlib, pandas and anndata are not i
 from __future__ import annotations
 import re
 from pathlib import Path
-from ..io.vdj import CELL_UMIS
 
 REFS = {
     "starsolo": "Kaminow B, Yunusov D, Dobin A. STARsolo: accurate, fast and versatile mapping/quantification of single-cell and single-nucleus RNA-seq data. bioRxiv 2021. doi:10.1101/2021.05.05.442755",
@@ -217,6 +216,7 @@ def full(res, info=None):
         if f["vdj_fastq"]:
             p.append(f"{_and(chains)} sequences were assembled from {'their' if len(chains) > 1 else 'its'} own FASTQ files with TRUST4{v('TRUST4')}{cite('trust4')} and the IMGT gene segments{cite('imgt')}" + ("." if alone else ", for the cells found in the gene-expression library."))
             p.append("For each cell the main heavy (or beta) and light (or alpha) chains were kept when seen with at least two UMIs. Cells of a sample with the same CDR3 nucleotide sequence in all kept chains were grouped into a clone.")
+            from ..io.vdj import CELL_UMIS
             if alone: p.append(f"A barcode was taken as a cell when it had a pair of chains, or one chain with at least {CELL_UMIS} UMIs.")
         if f["vdj_results"]:
             t = "Cell Ranger or TRUST4" if f["vdj_trust4"] else "Cell Ranger"

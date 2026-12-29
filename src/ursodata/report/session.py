@@ -107,7 +107,8 @@ def find_rscript(job=None):
 def tool_versions(names=None):
     """Version of each command-line tool (only `names` if given); '' when not installed."""
     import re, shutil
-    from ..tools import detect_tools
+    from ..tools import detect_tools, tool_env
+    from ..winpkgs import quiet
     detect_tools()   # puts the tools environment on PATH
     out = []
     for name, exe, args, what in TOOLS:
@@ -115,7 +116,7 @@ def tool_versions(names=None):
         path = shutil.which(exe); v = ""
         if path:
             try:
-                r = subprocess.run([path, *args], capture_output=True, text=True, timeout=20)
+                r = subprocess.run([path, *args], capture_output=True, text=True, errors="replace", timeout=20, env=tool_env(), **quiet())
                 txt = (r.stdout + "\n" + r.stderr).strip()
                 m = re.search(r"(\d+\.\d+(?:\.\d+)?[a-z0-9]*)", txt)
                 v = m.group(1) if m else (txt.splitlines()[0][:40] if txt else "installed")
@@ -132,8 +133,10 @@ def r_info(job=None):
     if not rs:
         return info
     names = [n for n, _ in R_PACKAGES]
+    from ..tools import tool_env
+    from ..winpkgs import quiet
     try:
-        r = subprocess.run([rs, "--vanilla", "-e", _R_SCRIPT % ",".join(f"'{n}'" for n in names)], capture_output=True, text=True, timeout=180)
+        r = subprocess.run([rs, "--vanilla", "-e", _R_SCRIPT % ",".join(f"'{n}'" for n in names)], capture_output=True, text=True, errors="replace", timeout=180, env=tool_env(), **quiet())
         for line in r.stdout.splitlines():
             if line.startswith("PKG "):
                 parts = line.split(" ")

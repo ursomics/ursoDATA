@@ -16,11 +16,12 @@ from PySide6.QtGui import QActionGroup, QColor, QDesktopServices, QFont, QFontDa
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QBoxLayout, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit,
                                QHeaderView, QLabel, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QScrollArea, QSizePolicy, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-import pandas as pd
-
+from .._lazy import preload
 from .. import jobs as J, metadata as M, references as R
 from ..config import Job, hd_list
 from ..tools import TOOLS, detect_tools, install_info, install_tools, r_has_seurat, removable, removal_plan, remove_tools
+from .. import tools as TL
+from ..winpkgs import app_id
 from . import palette as P, theme as T
 from .colors import ColorPopup
 from .common import (home_path, BACKENDS, MAC, SOURCES, STATIC, STEPS, NAV_ICON, TABS, TOOL_NAME, WIN, SheetModel, _clean, notify, path_row, reveal, short_path, skey, start_dir, chem_lines, template_kind)
@@ -834,7 +835,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     IDX_NEEDS = {"star": ["STAR"], "hisat2": ["hisat2-build"], "salmon": ["salmon", "gffread"],
                  "kallisto": ["kallisto", "gffread"], "kb": ["kb"], "simpleaf": ["simpleaf"]}
 
-    IDX_FOR_ASSAY = {"singlecell": ["star", "kb", "simpleaf"], "bulk": ["star", "salmon", "kallisto", "hisat2"], "spatial": []}
+    IDX_FOR_ASSAY = {"singlecell": ["kb"] if WIN else ["star", "kb", "simpleaf"], "bulk": [] if WIN else ["star", "salmon", "kallisto", "hisat2"], "spatial": []}
     IDX_USE = {"star": "STARsolo (single-cell), STAR (bulk)", "kb": "kallisto | bustools (single-cell)",
                "simpleaf": "alevin-fry (single-cell)", "salmon": "Salmon (bulk)", "kallisto": "Kallisto (bulk)", "hisat2": "HISAT2 (bulk)"}
 
@@ -930,13 +931,14 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     def spec(self): return {c["name"]: c for c in M.TEMPLATES[self.kind]}
 
     def load_template(self):
-        self._reset_data(); df = M.blank(self.kind, 4)
-        self.model.set_data(list(df.columns), df.to_dict("records"), self.spec()); self.render_data()
+        self._reset_data(); rows = M.blank_rows(self.kind, 4)
+        self.model.set_data(list(rows[0]), rows, self.spec()); self.render_data()
 
     def validate_soon(self): self.vtimer.start()
 
     def validate(self):
-        iss = M.validate(pd.DataFrame(self.model.rows, columns=self.model.cols), self.kind) if self.model.rows else []
+        iss = []
+        if self.model.rows: import pandas as pd; iss = M.validate(pd.DataFrame(self.model.rows, columns=self.model.cols), self.kind)
         self.issues = iss; self.model.mark(iss); self.problems.clear()
         for x in iss:
             it = QListWidgetItem((f"Line {x['row'] + 1}, " if x["row"] is not None else "") + f"{x['column']}: {x['message']}")
@@ -958,7 +960,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
 
     def export_sheet(self, ext):
         p, _ = QFileDialog.getSaveFileName(self, "Export sample sheet", str(Path(start_dir()) / f"sample_metadata.{ext}"))
-        if p: M.write_sheet(pd.DataFrame(self.model.rows, columns=self.model.cols), p); self.status.showMessage(f"Saved {p}", 5000)
+        if p: import pandas as pd; M.write_sheet(pd.DataFrame(self.model.rows, columns=self.model.cols), p); self.status.showMessage(f"Saved {p}", 5000)
 
     # ------------------------------------------------------------ chemistry and barcode lists
     def _wl_needed(self):
@@ -1147,7 +1149,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.annotate_genes.setChecked(j.annotate_genes); self.celltype_reference.setText(j.celltype_reference); self.celltype_label_key.setText(j.celltype_label_key)
         self.celltype_markers.setText(j.celltype_markers); self.cell_metadata.setText(j.cell_metadata)
         if j.reference: self.set_ref(j.reference)
-        if j.samples: self._reset_data(); self.model.set_data(list(pd.DataFrame(j.samples).columns), j.samples, self.spec())
+        if j.samples: self._reset_data(); self.model.set_data(list(dict.fromkeys(c for r in j.samples for c in r)), j.samples, self.spec())
         self._chosen = True; self._sync_cards(); self.render_data()
 
     def open_job(self):
@@ -1213,7 +1215,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             self.go("genomes"); return QMessageBox.warning(self, "Run", f"The {ref.get('label') or j.reference} genome is needed to count FASTQ files, and it is not downloaded yet. Click Download in its row, then run again.")
         from ..pipelines import vdj as V
         if not dry and j.assay == "singlecell" and V.wanted(j) and not self._have("run-trust4"):
-            if not install_info()["available"]: return QMessageBox.warning(self, "Run", "BCR and TCR FASTQ files need TRUST4, which is not available on this computer. Untick them under BCR and TCR on the Data page, or attach Cell Ranger VDJ results.")
+            if not install_info()["available"] or "run-trust4" not in TL.CONDA_PKGS: return QMessageBox.warning(self, "Run", "BCR and TCR FASTQ files need TRUST4, which is not available on this computer. Untick them under BCR and TCR on the Data page, or attach Cell Ranger VDJ results.")
             mb = QMessageBox(self); mb.setWindowTitle("BCR and TCR"); mb.setIcon(QMessageBox.Question); mb.setText("BCR and TCR FASTQ files need TRUST4, which is not installed yet."); mb.setInformativeText("Install it now and then run? It takes about a minute."); b_inst = mb.addButton("Install and run", QMessageBox.AcceptRole); mb.addButton(QMessageBox.Cancel); mb.setDefaultButton(b_inst); mb.exec()
             if mb.clickedButton() is not b_inst: return
             return self.install(["run-trust4"], then=lambda: self.run_job(False) if self._have("run-trust4") else QMessageBox.warning(self, "BCR and TCR", "TRUST4 could not be installed: see the Log. Untick the BCR and TCR files on the Data page to run without them."))
@@ -1230,6 +1232,11 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
                                     QMessageBox.warning(self, "Quality reports", "FastQC could not be installed: see the Log. Switch off Quality reports under Options to run without them."))
             if mb.clickedButton() is not b_skip: return
             self.fastqc.setChecked(False); j = self.build_job(dry)
+        if WIN and not dry and not own and j.source == "fastq":
+            if j.assay != "singlecell": return QMessageBox.warning(self, "Run", "Bulk FASTQ files can't be counted on Windows: STAR, salmon and HISAT2 are only made for Mac and Linux. A counts table, or the output of these programs, works here.")
+            if not self._have("kb"):
+                if QMessageBox.question(self, "Run", "Counting FASTQ files needs kallisto | bustools, which is not installed yet. Install it now and then run?") != QMessageBox.Yes: return
+                return self.install(["kb"], then=lambda: self.run_job(False) if self._have("kb") else QMessageBox.warning(self, "Run", "kallisto | bustools could not be installed: see the Log."))
         if not own and not j.reference and len(self.pick) > 1:
             self.go("refs"); return QMessageBox.warning(self, "Run", "Build the combined genome first, on the Genomes page.")
         self.go("run"); self.out.clear(); self._log_all = []; self.res.hide(); self._run_base = self.base_name()
@@ -1314,7 +1321,11 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
 
     def _pkg_busy(self, k): return any(k in t.split(" ", 1)[1].split(" + ")[0].split(", ") for t in self.busy_t0 if t.startswith(("Install ", "Remove ")))
 
-    def _shown_tools(self): return ["STAR", "kb", "salmon", "simpleaf", "run-trust4", "fastqc", "Rscript", "Seurat"]
+    def _only_unix(self, k): return TL.WIN and k not in TL.CONDA_PKGS and not self._have(k)
+
+    def _shown_tools(self):
+        if TL.WIN: return ["kb", "fastqc", "Rscript", "Seurat", "STAR", "salmon", "simpleaf", "run-trust4"]
+        return ["STAR", "kb", "salmon", "simpleaf", "run-trust4", "fastqc", "Rscript", "Seurat"]
 
     def _have(self, k): return self.seurat if k == "Seurat" else bool(self.tools.get(k))
 
@@ -1348,22 +1359,23 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
 
     def refresh_tools(self):
         while self.tool_box.count(): w = self.tool_box.takeAt(0).widget(); w.hide(); w.deleteLater()
-        info = install_info(); shown = self._shown_tools(); can_rm = removable(); miss = [k for k in shown if not self._have(k)]
+        info = install_info(); shown = self._shown_tools(); can_rm = removable(); miss = [k for k in shown if not self._have(k) and not self._only_unix(k)]
         for k in shown:
             w = QWidget(); vv = QVBoxLayout(w); vv.setContentsMargins(0, 0, 0, 0); vv.setSpacing(0); vv.addWidget(hline()); h = QHBoxLayout(); h.setContentsMargins(0, u(6), 0, u(6)); h.setSpacing(u(10)); have = self._have(k); w.setToolTip(TOOLS.get(k, "")); w.setMinimumHeight(u(42)); vv.addLayout(h)
             h.addWidget(QLabel(self.TOOL_LABEL.get(k, k))); h.addWidget(dim(self.TOOL_FOR.get(k, ""), wrap=False, k=.9)); h.addStretch(1)
             if not have and info["available"] and k in info["packages"]: busy = self._pkg_busy(k); b = button("Installing" if busy else "Install", lambda k=k: self.install([k]), "small"); b.setEnabled(not busy); h.addWidget(b)
-            else: l = QLabel("Ready" if have else "Not installed"); l.setObjectName("ok" if have else "muted"); h.addWidget(l)
+            else: l = QLabel("Ready" if have else "Mac and Linux only" if self._only_unix(k) else "Not installed"); l.setObjectName("ok" if have else "muted"); h.addWidget(l)
             rm = have and k in can_rm and not self._pkg_busy(k)
             if rm: h.addWidget(button("Remove", lambda k=k: self.remove(k), "small"))
             elif have and not self._pkg_busy(k): w.setToolTip(f"{TOOLS.get(k, '')}\nInstalled outside ursoDATA" + (f": {self.tools[k]}" if self.tools.get(k) else ""))
             self.tool_box.addWidget(w)
             wait = k == "Seurat" and not have and not self._seurat_known; can = info["available"] and k in info["packages"]; going = self._pkg_busy(k)
             st = ("accent", "Removing", "being removed") if have and going else ("ok", "", "installed") if have else ("accent", "Installing", "installing") if going else ("faint", "Checking", "checking") if wait else ("err", "Install" if can else "Missing", "not installed")
+            if self._only_unix(k): st = ("faint", "Mac, Linux", "only made for Mac and Linux")
             self.pkg_rows[k].set(st[0], st[1], f"{self.TOOL_FOR.get(k, '')}: {st[2]}", st[2], "Remove" if rm else "")
         todo = self._missing() if info["available"] else []; self.pkg_rest.title = f"{len(todo)} not installed"; self.pkg_rest.set("", "Install all", "Install " + ", ".join(self.TOOL_LABEL.get(k, k) for k in todo), "Install all"); self.pkg_rest.setVisible(len(todo) > 1); self._pkg_fit()
-        self.inst_all.setVisible(len(todo) > 1); self.inst_why.setText(info["reason"] if not info["available"] and miss else ""); self.inst_why.setVisible(bool(self.inst_why.text()))
-        busy = next((x for t in self.busy_t0 for x in ("Install", "Remov") if t.startswith(x)), ""); self.pkg.set(busy + "ing" if busy else "All ready" if not miss else f"{len(shown) - len(miss)} of {len(shown)}", "accent" if busy else "ok" if not miss else "muted")
+        self.inst_all.setVisible(len(todo) > 1); self.inst_why.setText(info["reason"] if not info["available"] and miss else info.get("note", "")); self.inst_why.setVisible(bool(self.inst_why.text()))
+        busy = next((x for t in self.busy_t0 for x in ("Install", "Remov") if t.startswith(x)), ""); self.pkg.set(busy + "ing" if busy else "All ready" if not miss else f"{(n := len([k for k in shown if not self._only_unix(k)])) - len(miss)} of {n}", "accent" if busy else "ok" if not miss else "muted")
         if self.pkg_win.isVisible(): QTimer.singleShot(0, self.pkg_win.adjustSize)
         if self.current == "run" and self.run_state == "": self.update_summary()
 
@@ -1484,7 +1496,15 @@ def _mac_bundle_relaunch(argv):
         return
 
 
+def _app_icon(f):
+    """The icon in every size the system asks for. Windows takes the small ones as they are, so they are made here, smoothly."""
+    im = QPixmap(str(f)); ic = QIcon()
+    for n in (16, 20, 24, 32, 40, 48, 64, 128, 256): ic.addPixmap(im.scaled(n, n, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+    return ic
+
+
 def main(argv=None):
+    app_id()
     if getattr(sys, "frozen", False): _login_path()
     _mac_bundle_relaunch(argv)
     _mac_menu_name()
@@ -1494,7 +1514,7 @@ def main(argv=None):
     app = QApplication.instance() or QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
     ic = STATIC / "app-icon.png"   # the app icon (dock / taskbar); the bear mark logo.png sits in the sidebar
     if not ic.exists(): ic = STATIC / "logo.png"
-    if ic.exists(): app.setWindowIcon(QIcon(str(ic)))
+    if ic.exists(): app.setWindowIcon(_app_icon(ic) if WIN else QIcon(str(ic)))
     s = QSettings("ursoSOFT", "ursoDATA")
     if s.value("ref_dir") and not os.environ.get("URSO_REF_DIR"):
         os.environ["URSO_REF_DIR"] = str(s.value("ref_dir"))   # genome folder chosen on the Genomes page
@@ -1502,6 +1522,7 @@ def main(argv=None):
     for k in T.PICK: T.PICK[k] = P.clean(k, s.value(f"color_{k}"))
     T.apply(app, s.value("appearance", "dark"))
     w = Main(); QTimer.singleShot(0, w._even_fonts); w.apply_scale(); app.installEventFilter(w); w.show()
+    QTimer.singleShot(300, lambda: threading.Thread(target=preload, daemon=True).start())          # what the next pages need
     QTimer.singleShot(2000, w.updates.check_on_open)
     return app.exec()
 

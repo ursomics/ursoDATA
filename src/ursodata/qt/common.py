@@ -19,6 +19,7 @@ BACKENDS = {
     "spatial": [],
     "bulk": [("star", "STAR (GeneCounts)"), ("hisat2", "HISAT2 + featureCounts"), ("salmon", "Salmon"), ("kallisto", "Kallisto")],
 }
+if WIN: BACKENDS["singlecell"] = [("kallisto", "Kallisto | bustools")]     # the other programs are only made for Mac and Linux
 SOURCES = {
     "singlecell": [("cellranger", "Cell Ranger"), ("starsolo", "STARsolo"), ("kallisto", "Kallisto | bustools"), ("alevin", "Alevin-fry (simpleaf)"), ("parse", "Parse Biosciences")],
     "spatial": [("spaceranger", "Space Ranger (Visium, Visium HD)"), ("xenium", "10x Xenium"), ("cosmx", "CosMx flat files")],
