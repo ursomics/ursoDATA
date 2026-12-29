@@ -1,19 +1,17 @@
 # ursoDATA
 
-**Turn FASTQ files, or the output you got from a core facility or company, into a Seurat v5 `.rds` and a Scanpy/AnnData `.h5ad`.**
+**Turn FASTQ files, or the output you got from a core facility or company, into an AnnData `.h5ad` and a Seurat v5 `.rds`.**
+
 Bulk RNA-seq, single-cell and spatial (Visium, Visium HD, Xenium, CosMx). A desktop app for Mac, Windows and Linux, a web UI, and a command line. MIT licence.
 
-```
-FASTQ ─► FastQC/MultiQC ─► STARsolo | Kallisto|bustools | Alevin-fry | STAR | HISAT2 | Salmon | Kallisto ─┐
-Cell Ranger / Space Ranger / STARsolo / kb / alevin-fry / Parse / Xenium / CosMx output ─────────────────┤
-Sample sheet (Excel-like metadata) ──────────────────────────────────────────────────────────────────────┤
-Reference genome (human, macaque, pig, mouse, rat, mixed species, or your own FASTA + GTF) ───────────────┤
-                                                                                                         ▼
-                                     Seurat v5 .rds (layer-based)  +  AnnData .h5ad (spliced / unspliced layers)
-                                     +  SpatialData .zarr (spatial data)
-                                                                                                         ▼
-                                     Plot studio (figures and panels: PNG / PDF / SVG)  ─►  Report (Word, PowerPoint, PDF)
-```
+## What it does
+
+| | |
+|---|---|
+| **You start with** | FASTQ files, or the output of Cell Ranger, Space Ranger, STARsolo, kb, alevin-fry, Parse, Xenium or CosMx |
+| **You add** | A sample sheet and a genome (human, macaque, pig, mouse, rat, mixed, or your own) |
+| **You get** | AnnData `.h5ad` for Python, Seurat v5 `.rds` for R, and SpatialData `.zarr` for spatial data |
+| **Then** | Quality figures, panel figures, and a Word, PowerPoint or PDF report |
 
 <p align="center">
 <img src="docs/screenshots/desktop-01-data.png" alt="ursoDATA desktop app" width="49%"> <img src="docs/screenshots/web-01-data.png" alt="ursoDATA web UI" width="49%">
