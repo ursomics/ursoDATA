@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, asdict, fields
 from pathlib import Path
 
 VDJ_STEP = "Assembling BCR and TCR"          # a step of the run
+ZARR_STEP = "Writing .zarr (SpatialData)"
 
 # chemistry -> (cb_len, umi_len, whitelist file name, kb tech, simpleaf chemistry)
 CHEMISTRIES = {
@@ -64,7 +65,7 @@ class Job:
     # cr_include_introns / cr_create_bam: removed (Cell Ranger / Space Ranger are not run by this package)
     bulk_strand: str = "unstranded"
     # outputs
-    formats: list = field(default_factory=lambda: ["h5ad", "rds"])
+    formats: list = field(default_factory=lambda: ["h5ad", "rds"])      # and "zarr" (SpatialData) for spatial data
     split_layers: bool = True            # Seurat v5: one counts.<sample> layer per sample (nested layers)
     normalize: bool = True               # add Seurat 'data' layers (NormalizeData)
     rscript: str = "Rscript"

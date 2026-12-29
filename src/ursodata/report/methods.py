@@ -29,6 +29,7 @@ REFS = {
     "gencode": "Frankish A, Carbonell-Sala S, Diekhans M, et al. GENCODE: reference annotation for the human and mouse genomes in 2023. Nucleic Acids Res. 2023;51(D1):D942-D949. doi:10.1093/nar/gkac1071",
     "ensembl": "Harrison PW, Amode MR, Austine-Orimoloye O, et al. Ensembl 2024. Nucleic Acids Res. 2024;52(D1):D891-D899. doi:10.1093/nar/gkad1049",
     "anndata": "Virshup I, Rybakov S, Theis FJ, Angerer P, Wolf FA. anndata: Access and store annotated data matrices. J Open Source Softw. 2024;9(101):4371. doi:10.21105/joss.04371",
+    "spatialdata": "Marconato L, Palla G, Yamauchi KA, et al. SpatialData: an open and universal data framework for spatial omics. Nat Methods. 2025;22(1):58-62. doi:10.1038/s41592-024-02212-x",
     "trust4": "Song L, Cohen D, Ouyang Z, Cao Y, Hu X, Liu XS. TRUST4: immune repertoire reconstruction from bulk and single-cell RNA-seq data. Nat Methods. 2021;18(6):627-630. doi:10.1038/s41592-021-01142-2",
     "imgt": "Lefranc MP, Giudicelli V, Duroux P, et al. IMGT, the international ImMunoGeneTics information system 25 years on. Nucleic Acids Res. 2015;43(D1):D413-D422. doi:10.1093/nar/gku1056",
     "seurat5": "Hao Y, Stuart T, Kowalski MH, et al. Dictionary learning for integrative, multimodal and scalable single-cell analysis. Nat Biotechnol. 2024;42(2):293-304. doi:10.1038/s41587-023-01767-y",
@@ -78,8 +79,9 @@ def methods(res, version=""):
     objs = []
     if "rds" in f["formats"]: objs.append(f"a Seurat v5 object{cite('seurat5')}")
     if "h5ad" in f["formats"]: objs.append(f"an AnnData object{cite('anndata')}")
+    if "zarr" in f["formats"]: objs.append(f"a SpatialData object{cite('spatialdata')}")
     parts.append(f"Counts from {f['n_samples']} sample{'s' if f['n_samples'] != 1 else ''} ({n} and {f['n_genes']:,} genes) were combined with the sample metadata into "
-                 f"{' and '.join(objs) or 'one object'} using ursoDATA{(' v' + version) if version else ''} (https://github.com/ursomics/ursoDATA); per-cell QC metrics "
+                 f"{', '.join(objs[:-1]) + ' and ' + objs[-1] if len(objs) > 1 else objs[0] if objs else 'one object'} using ursoDATA{(' v' + version) if version else ''} (https://github.com/ursomics/ursoDATA); per-cell QC metrics "
                  "(UMIs, detected genes, % mitochondrial, ribosomal and hemoglobin reads) were added to the cell metadata." if f.get("n_genes") else
                  f"Results were combined with the sample metadata using ursoDATA{(' v' + version) if version else ''} (https://github.com/ursomics/ursoDATA).")
     return " ".join(parts), refs
@@ -142,7 +144,7 @@ def full(res, info=None):
     rows = job.get("samples") or []; ns = f["n_samples"]; outs = res.summary.get("outputs") or {}; genes_, cells_ = _stored(res); layers = set(res.summary.get("layers") or [])
     split = [k for k in ("spliced", "unspliced", "ambiguous") if k in layers]; vel = bool(split)
     velocity = f"The count matrix is the sum of the {_and(split)} counts, which were also kept as separate layers for RNA velocity." if vel else ""; keep = f"{_and(split).capitalize()} counts were kept as separate layers for RNA velocity." if vel else ""
-    g = _genome(job); made = lambda k: k in outs or (k == "h5ad" and res.h5ad is not None) or (k == "rds" and res.rds is not None)
+    g = _genome(job); made = lambda k: k in outs or (k == "h5ad" and res.h5ad is not None) or (k == "rds" and res.rds is not None) or (k == "zarr" and res.zarr is not None)
     tool = f["backend"] if fq else f["source"]; arc = bool(f.get("n_peaks")); chains = f.get("vdj") or []
 
     # ---- data
@@ -252,6 +254,7 @@ def full(res, info=None):
     if made("rds"):
         p.append(f"The same raw counts were saved as a Seurat object{v('Seurat')}{cite('seurat5')} (.rds)" + (", with one layer of counts per sample" if job.get("split_layers", True) and ns > 1 and not bulk else "") + "."
                  + (" Normalized values were added with NormalizeData, which divides the counts by the total count, multiplies them by 10,000 and takes the natural logarithm of the value plus one." if job.get("normalize", True) else ""))
+    if made("zarr"): p.append(f"The counts, the cell table and the cell shapes{' and tissue pictures' if str(job.get('source')) == 'spaceranger' else ''} were also saved in the SpatialData format{cite('spatialdata')} (.zarr).")
     add("Count matrices and analysis objects" if not alone else "Cell and clone tables", *[x.replace(".  ", ". ").strip() for x in p])
 
     # ---- figures and software

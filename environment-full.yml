@@ -13,6 +13,7 @@ dependencies:
   - anndata
   - h5py
   - pyarrow
+  - zarr
   - flask
   - pyyaml
   - openpyxl

@@ -400,3 +400,18 @@ def test_starts_without_the_slow_packages(tmp_path):
             "print('slow:', sorted({'pandas', 'anndata', 'matplotlib', 'scipy', 'h5py'} & set(sys.modules)), flush=True)\nimport os; os._exit(0)")
     env = dict(os.environ, HOME=str(tmp_path), URSO_HOME=str(tmp_path / "u"), XDG_CONFIG_HOME=str(tmp_path / "c"), QT_QPA_PLATFORM="offscreen")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120); assert "slow: []" in r.stdout, r.stdout + r.stderr[-800:]
+
+
+def test_spatialdata_option(win, tmp_path):
+    """The SpatialData switch is there for spatial data only, and its file shows on the run map and on Results."""
+    from test_spatial import hd_dir
+    d = tmp_path / "brain"; hd_dir(d); win._set_mode("singlecell", False); win.f_zarr.setChecked(True); pump(.3); assert win.f_zarr_row.isHidden() and "zarr" not in win.formats()
+    win._set_mode("spatial", False); win.load_template(); win.add_paths([str(d)]); pump(until=lambda: "8" in win.hd_data.btns and len(win.model.rows) == 1); win.hd_data.set(["8"]); win.go("options"); pump(.4)
+    win.f_rds.setChecked(False); assert not win.f_zarr_row.isHidden() and win.formats() == ["h5ad", "zarr"]; pump(.3); assert ".zarr" in win.pv_txt["files"].text()
+    if os.environ.get("SHOT"): win.resize(1400, 900); pump(.5); win.grab().save(os.environ["SHOT"] + "_opt.png")
+    win.outdir.setText(str(tmp_path / "o")); win.run_state = ""; win.go("run"); win.draw_run(); pump(.3); assert any(f[0].endswith(".zarr") for f in win.run_map.files), win.run_map.files; win.run_job(False); pump(until=lambda: win.run_state in ("done", "failed"))
+    assert win.run_state == "done" and win.job_rec.result["zarr"].endswith(".zarr") and win._map_file([f[0].rsplit(".")[-1] for f in win.run_map.files].index("zarr"))
+    if os.environ.get("SHOT"): pump(.5); win.grab().save(os.environ["SHOT"] + "_run.png")
+    win.go("results"); pump(.8); assert not win.res_files["zarr"].isHidden() and "read_zarr" in win.res_codes["zarr"].text.text().replace("\u200b", "")
+    if os.environ.get("SHOT"): pump(1); win.grab().save(os.environ["SHOT"] + "_res.png")
+    win.f_zarr.setChecked(False); win.f_rds.setChecked(True); win._set_mode("singlecell", False)

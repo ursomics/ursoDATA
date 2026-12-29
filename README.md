@@ -10,6 +10,7 @@ Sample sheet (Excel-like metadata) ───────────────
 Reference genome (human, macaque, pig, mouse, rat, mixed species, or your own FASTA + GTF) ───────────────┤
                                                                                                          ▼
                                      Seurat v5 .rds (layer-based)  +  AnnData .h5ad (spliced / unspliced layers)
+                                     +  SpatialData .zarr (spatial data)
                                                                                                          ▼
                                      Plot studio (figures and panels: PNG / PDF / SVG)  ─►  Report (Word, PowerPoint, PDF)
 ```
@@ -22,22 +23,24 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-**Version 0.2.5**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
+**Version 0.2.6**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.2.5-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| macOS, Intel | [ursoDATA-0.2.5-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-mac-intel.dmg) | As above. |
-| Windows 10/11 | [ursoDATA-0.2.5-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoDATA-0.2.5-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.2.5-linux-x86_64.AppImage`, then double-click it. |
-| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.2.5-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.2.5-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
-| Linux: any distro (x86_64) | [ursoDATA-0.2.5-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.2.5/ursoDATA-0.2.5-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.2.5-linux-x86_64.tar.gz`, then `./ursoDATA-0.2.5-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.2.6-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.6/ursoDATA-0.2.6-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.2.6-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.6/ursoDATA-0.2.6-mac-intel.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-0.2.6-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.2.6/ursoDATA-0.2.6-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.2.6-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.2.6/ursoDATA-0.2.6-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.2.6-linux-x86_64.AppImage`, then double-click it. |
+| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.2.6-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.2.6/ursoDATA-0.2.6-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.2.6-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
+| Linux: any distro (x86_64) | [ursoDATA-0.2.6-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.2.6/ursoDATA-0.2.6-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.2.6-linux-x86_64.tar.gz`, then `./ursoDATA-0.2.6-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
 
 On a Mac, opening the dmg shows this window. Drag **ursoDATA** onto **Applications**:
 
 <p align="center"><img src="docs/screenshots/mac-installer.png" alt="ursoDATA dmg installer window" width="560"></p>
 
 The apps contain everything for the "existing pipeline output" route and `.h5ad` output. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately. The app has an **Install** button for each missing tool under **Packages**, **Install all** for the rest in one go, and **Remove** for tools you no longer need (on Mac and Linux it needs conda/Miniforge). On Windows it installs kallisto | bustools, FastQC with MultiQC, R and Seurat; the other aligners are only made for Mac and Linux.
+
+**STAR and salmon on Windows.** STAR, salmon, simpleaf and TRUST4 are only made for Mac and Linux, so they don't run in the Windows app. For 10x single-cell FASTQ files, use kallisto | bustools there (with spliced and unspliced counts; it needs much less memory than STAR). For bulk or BCR/TCR FASTQ files, run ursoDATA on a Mac or Linux computer, or in WSL (Linux inside Windows). The Windows app opens the results. See [the manual](docs/MANUAL.md#28-star-and-salmon-on-windows).
 
 ## A quick tour
 
@@ -66,7 +69,7 @@ The web UI makes the same files in five steps. The [user manual](docs/MANUAL.md)
 | **Spliced / unspliced** | One switch when starting from FASTQ. STARsolo Velocyto, Kallisto\|bustools `nac` or `lamanno`, Alevin-fry USA mode. Stored as `spliced`, `unspliced`, `ambiguous` layers. (Cell Ranger output has total counts only.) |
 | **Annotation** | Gene symbols, Ensembl IDs, biotype, chromosome, MT / ribosomal / hemoglobin flags, `percent.mt`. Choose which gene IDs to store (symbol, Ensembl, any GTF attribute such as `entrez_id`) and which one names the rows. Optional cell-type labels from a labelled `.h5ad` or a marker-gene JSON. |
 | **Sample sheet** | Excel-like editor: paste from Excel, fill down, Tab/Enter move down, dropdown columns, validation, add or rename columns. Import/export CSV, TSV, Excel. Every column is added to each cell's metadata. |
-| **Outputs** | `<file name>.rds` (Seurat v5 Assay5, one `counts.<sample>` layer per sample, ready for `IntegrateLayers()`), `<file name>.h5ad` (file name set separately from the project name), `sample_metadata.csv`, `job.json` (re-runnable), `qc/` reports (FastQC + `qc/multiqc_report.html`). |
+| **Outputs** | `<file name>.rds` (Seurat v5 Assay5, one `counts.<sample>` layer per sample, ready for `IntegrateLayers()`), `<file name>.h5ad` (file name set separately from the project name), for spatial data also `<file name>.zarr` (SpatialData; off by default), `sample_metadata.csv`, `job.json` (re-runnable), `qc/` reports (FastQC + `qc/multiqc_report.html`). |
 | **Results** (desktop) | Every figure of the run in one list (QC, FastQC, alignment, BCR and TCR), with the medians of each sample, right after the run. Each figure in the ursoDATA, Scanpy or Seurat look; QC violins as violins, curves or dots. Copy the R or Python line that opens each file. |
 | **Plot studio** (desktop) | QC violins with optional cut-off lines, cells per sample, genes vs UMIs, UMIs per cell ranked, top expressed genes, summary table. Spatial data: a **tissue map** of any gene, cluster or count, on the tissue picture, with a click to zoom in. From FASTQ runs: all FastQC plots (one file, or all files like MultiQC), a FastQC summary, and STAR alignment scores and reads in genes. With BCR or TCR data: cells with a receptor, clone size, antibody class, V genes, CDR3 length and clones shared between samples. Size, DPI, font, palette (colorblind-safe Okabe-Ito included), points, axis lines, labels and color key, with undo. **Panel figures** at a journal width in mm: arrangement, spacing, size and place of every panel, drag, align, equal gaps. Saved to `figures/` as PNG / PDF / SVG with editable text. |
 | **Report** (desktop) | Word, 16:9 PowerPoint and PDF reports in `report/`, previewed before you make them: data summary and per-sample table, the figures you tick (drag to reorder) with legends, and Methods with numbered, PubMed-checked references (also as `.ris` for EndNote / Zotero / Mendeley). Plain black Arial, or your own Word / PowerPoint template. A **Methods and packages** report (Word / PDF) has a full, manuscript-style Methods section with settings, versions and references, plus tables of every package and tool the run used. |
@@ -146,13 +149,14 @@ bash packaging/linux/build_appimage.sh                             # Linux: .App
 bash packaging/linux/build_deb_tar.sh                              # Linux: .deb and .tar.gz (after the AppImage)
 ```
 
-Or push a version tag (`git tag v0.2.5 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+Or push a version tag (`git tag v0.2.6 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Notes on the Seurat object
 
 * The RNA assay is a v5 `Assay5`. With several samples the layers are split per sample (`counts.ctrl`, `counts.trt`, …); turn off *split layers* for one joined layer.
 * Seurat turns underscores in gene names into dashes. Original symbols and Ensembl IDs are kept in the feature metadata (`gene_name`, `gene_ids`).
 * Xenium / CosMx cells get centers and outlines as a Seurat v5 `FOV`, and in `obsm["spatial"]` and `uns["outlines"]`. Control probes become extra assays. Visium uses Seurat's `Load10X_Spatial()`; Visium HD cells and bins get the same image object and assay names.
+* `.zarr` (SpatialData): pictures, shapes (cells, bins or spots) and one table; every sample is a coordinate system of its own. Checked by opening it with spatialdata 0.9.
 * `.h5ad`: `X` = raw counts, or log-normalized when processing is on (raw counts then in `layers["counts"]`).
 
 ## Status and limits (v0.2)

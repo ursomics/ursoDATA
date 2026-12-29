@@ -15,7 +15,7 @@ def main():
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--log-level", "WARN",
             "--name", "ursoDATA", "--icon", str(icon),
             "--distpath", str(ROOT / "dist" / "app"), "--workpath", str(ROOT / "build" / "app"), "--specpath", str(ROOT / "build" / "app"),
-            "--collect-all", "ursodata", "--copy-metadata", "anndata",
+            "--collect-all", "ursodata", "--copy-metadata", "anndata", "--collect-submodules", "zarr", "--copy-metadata", "zarr", "--collect-submodules", "numcodecs", "--copy-metadata", "numcodecs",
             "--collect-data", "pptx", "--collect-data", "docx", "--copy-metadata", "ursodata",
             "--exclude-module", "tkinter", "--exclude-module", "webview", "--exclude-module", "PySide6.QtWebEngineCore",
             "--exclude-module", "PySide6.Qt3DCore", "--exclude-module", "PySide6.QtQuick", "--exclude-module", "PySide6.QtQml",

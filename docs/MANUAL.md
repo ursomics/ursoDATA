@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.5 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.6 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -12,6 +12,8 @@ You give it either **FASTQ files** or the **output folders** you received from a
 
 * **`project.rds`**: a Seurat v5 object for R (layer-based, one set of layers per sample).
 * **`project.h5ad`**: an AnnData object for Python (Scanpy, scverse, Squidpy).
+
+For spatial data it can also write **`project.zarr`**, a SpatialData object.
 
 Along the way it can run quality control (FastQC and MultiQC), align and count reads, add gene annotation from a reference genome, and attach your sample metadata to every cell. Afterwards the desktop app shows the quality of the run, its **Plot studio** makes figures and panel figures, and its **Report** page turns them into a Word, PowerPoint or PDF report with a Methods paragraph and references.
 
@@ -38,7 +40,7 @@ Download the file for your computer from the project's GitHub **Releases** page 
 
 The app can read pipeline output and write `.h5ad` files straight away. For FASTQ processing and `.rds` files you also need the aligners and R/Seurat. The app lists them under **Packages** (on the left, green dot = installed, red dot = missing) with **Install** next to each missing one. On Mac and Linux, installing needs [Miniforge](https://github.com/conda-forge/miniforge); on Windows nothing else is needed. The tools go into `~/.ursodata/tools`.
 
-* **Windows** can install kallisto | bustools (counts single-cell FASTQ files), FastQC with MultiQC, R and Seurat 5. STAR, salmon, simpleaf and TRUST4 are only made for Mac and Linux, so the list shows them in gray and bulk or BCR/TCR FASTQ files can't be counted there. Reading the output of these programs works on every system.
+* **Windows** can install kallisto | bustools (counts single-cell FASTQ files), FastQC with MultiQC, R and Seurat 5. STAR, salmon, simpleaf and TRUST4 are only made for Mac and Linux, so the list shows them in gray and bulk or BCR/TCR FASTQ files can't be counted there (section 2.8 says what to do instead). Reading the output of these programs works on every system.
 
 * **Install all** is at the end of the list when two or more are missing. If one of them cannot be installed on your computer, the others still are.
 * **Remove** appears on the right when you point at an installed one. It asks first and says if something else goes with it: Seurat, for example, cannot work without R. What came along with the tool and nothing else needs is removed too. Your data, results and genomes stay, and you can install the tool again at any time.
@@ -101,6 +103,29 @@ ud demo
 ```
 
 This makes tiny synthetic data and builds both files from it. Look in the `ursodata_demo/out` folder for `demo.h5ad` and `demo.rds`.
+
+### 2.8 STAR and salmon on Windows
+
+STAR, salmon, simpleaf and TRUST4 are only made for Mac and Linux, so the Windows app can't install them. What to do instead:
+
+| Your FASTQ files | On Windows |
+|---|---|
+| 10x single-cell | Use **kallisto \| bustools** in the Windows app. It also makes spliced and unspliced counts, and needs much less memory than STAR |
+| Bulk RNA-seq, BCR or TCR | Run ursoDATA on a Mac or Linux computer, or in WSL (below) |
+
+Results made elsewhere, by ursoDATA or by the programs themselves, open in the Windows app like any other results folder.
+
+**WSL** is Microsoft's free Linux inside Windows 10 and 11. We have not tested ursoDATA in it.
+
+1. Open **PowerShell** as administrator, run `wsl --install`, and restart the PC. This installs Ubuntu.
+2. In Ubuntu, install ursoDATA the Linux way (section 2.1 or 2.3).
+3. Copy your FASTQ files into the Linux folders (for example `~/data`), not `/mnt/c/...`: STAR needs a kind of temporary file that Windows drives don't have, and reading is much faster.
+4. STAR needs about 32 GB of memory for the human genome, and WSL gets half of the PC's memory unless you change it. On a PC with 48 GB, for example, make a text file `C:\Users\<your name>\.wslconfig` with these two lines, then run `wsl --shutdown` in PowerShell and open Ubuntu again ([Microsoft's guide](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)):
+
+   ```
+   [wsl2]
+   memory=40GB
+   ```
 
 ---
 
@@ -290,6 +315,7 @@ Under the switches are the **project name** (also the name of the files, unless 
 | STARsolo BAM | Write a BAM (slower). The barcode whitelist is on the Data step |
 | Matrix to load | `filtered` (cells called by the pipeline) or `raw` (all barcodes) |
 | Visium HD: read | Cells, and bins of the sizes that are in the folder; several can be on. The same choice as on the Data step. In a settings file: `"hd_bin": "cells,8"`. For one sample only, use the column `hd_bin_um` in the sample table (`cells`, `2`, `8`, `16`) |
+| SpatialData file | Spatial data only, off unless you switch it on (one of the switches at the top): the `.zarr` folder of section 6.3 |
 | Bulk strandedness | unstranded, forward, reverse |
 | Seurat split layers per sample | One `counts.<sample>` layer per sample, ready for integration (only with `.rds` output) |
 | Seurat normalized layers | Runs `NormalizeData` so `data.<sample>` layers exist (only with `.rds` output) |
@@ -477,6 +503,7 @@ In the output folder:
 ```
 project.rds              Seurat v5 object
 project.h5ad             AnnData object
+project.zarr/            SpatialData object (spatial data, when switched on)
 sample_metadata.csv      the sample sheet you used
 job.json                 every setting (re-run with: ud build --job job.json)
 run_summary.json         cells, genes, layers, warnings, versions of the packages and tools
@@ -551,6 +578,30 @@ atac = anndata.AnnData(adata.obsm["atac"], obs=adata.obs, var=adata.uns["atac_pe
 
 Cell names: with one sample they are the barcodes. With several samples they are `<sample_id>_<barcode>`, and the plain barcode is kept in `obs["barcode"]`.
 
+### 6.3 Opening the SpatialData object (Python or R)
+
+For Visium, Visium HD, Xenium and CosMx, switch on **SpatialData file** under Options. `project.zarr` is a folder: keep everything in it together. ursoDATA writes it by itself; to open it, install the packages in your own Python: `pip install spatialdata spatialdata-plot`.
+
+```python
+import spatialdata, spatialdata_plot
+sdata = spatialdata.read_zarr("project.zarr")
+sdata                                 # pictures, shapes, table and coordinate systems
+sdata["table"]                        # the AnnData object: raw counts and the cell table
+sdata.pl.render_images("sampleA_hires_image").pl.render_shapes("sampleA_cells", color="Slc17a7").pl.show(coordinate_systems="sampleA")
+```
+
+| Part | Name | What it is |
+|---|---|---|
+| Images | `sampleA_hires_image`, `sampleA_lowres_image` | The tissue pictures of Space Ranger (Visium, Visium HD). The full-size microscope picture is not included |
+| Shapes | `sampleA_cells` | Cell outlines (Visium HD cells, Xenium, new CosMx), or a circle with the area of the cell when there is no outline |
+| | `sampleA_square_008um` | Visium HD bins, as squares |
+| | `sampleA_spots` | Visium spots, as circles |
+| Table | `table` | All samples; `region` and `instance_id` say which shape belongs to each row |
+
+Each sample is a coordinate system with its own name, in full-size pixels (Xenium: µm). SpatialData allows only letters, numbers, `_`, `.` and `-` in names, so other characters in sample and column names become `_`.
+
+In R (4.5 or newer), the Bioconductor package `spatialdataR` reads the same folder with `readSpatialData("project.zarr")`. We have not tested that.
+
 ---
 
 ## 7. Command line reference
@@ -576,7 +627,7 @@ ud build --samples samples.csv --source cellranger --reference human -o results 
 ud build --samples fq.csv --source fastq --backend kallisto --kb-workflow nac --reference mouse -o results
 ```
 
-Common `build` options: `--assay singlecell|spatial|bulk`, `--source`, `--backend`, `--reference`, `--fasta` / `--gtf` (custom genome), `--threads`, `--mem-gb`, `--formats rds,h5ad`, `--no-unspliced`, `--no-fastqc`, `--celltype-reference`, `--celltype-markers`, `--dry-run`.
+Common `build` options: `--assay singlecell|spatial|bulk`, `--source`, `--backend`, `--reference`, `--fasta` / `--gtf` (custom genome), `--threads`, `--mem-gb`, `--formats rds,h5ad,zarr`, `--no-unspliced`, `--no-fastqc`, `--celltype-reference`, `--celltype-markers`, `--dry-run`.
 
 Example job files are in the `examples` folder. Any option in the app can also be set in a job file (see `src/ursodata/config.py` for the full list). The desktop app can save and open job files (**File → Save settings / Open settings**); the web UI has **Download job file** in step 5.
 
@@ -622,7 +673,7 @@ Folder pickers in the web UI show the **server's** folders. If your data is in S
 * The rat genome is GRCr8 (Ensembl replaced mRatBN7.2 with it); for mRatBN7.2 add it yourself (section 4.2) from an older Ensembl release.
 * Built-in genome links use GENCODE (human 49, mouse M38) and Ensembl 115 (macaque, pig, rat).
 * Cell-type annotation is lightweight (reference correlation and marker scores).
-* Xenium and CosMx: the cell-by-gene matrix, centers, cell outlines, clusters (Xenium) and per-cell metadata are imported; transcript tables and tissue images are not. CosMx coordinates stay in pixels (0.12028 µm per pixel).
+* Xenium and CosMx: the cell-by-gene matrix, centers, cell outlines, clusters (Xenium) and per-cell metadata are imported; transcript tables and tissue images are not, so they are not in the `.zarr` file either. CosMx coordinates stay in pixels (0.12028 µm per pixel).
 * Xenium was tested with a real Xenium Onboard Analysis 4.0 run, CosMx with a real older export (without outlines). The outlines and the new probe names of AtoMx 1.3.2 and later were tested with synthetic files that follow the documented layout.
 * Xenium protein (Onboard Analysis 4.0 and later) goes into its own assay. Its values are scaled mean intensities, not counts.
 * BCR and TCR FASTQ files: human and mouse 10x 5' libraries, on Mac and Linux. TRUST4 and Cell Ranger can name very similar V genes differently (97 % of TCR and 78 % of BCR V genes agreed in our test). Mutation and lineage analysis are not included.

@@ -24,6 +24,7 @@ PY_PACKAGES = [
     ("pandas", ["pandas"], "pandas", "Tables and cell metadata"),
     ("h5py", ["h5py"], "h5py", "Reading 10x .h5 and writing .h5ad"),
     ("pyarrow", ["pyarrow"], "pyarrow", "Fast reading of large tables"),
+    ("zarr", ["zarr"], "zarr", "Writing the SpatialData .zarr"),
     ("openpyxl", ["openpyxl"], "openpyxl", "Excel sample sheets"),
     ("pyyaml", ["pyyaml", "PyYAML"], "yaml", "Settings files"),
     ("truststore", ["truststore"], "truststore", "Downloads with the system's security certificates"),
@@ -246,6 +247,7 @@ def used(job, res=None):
     if res is not None and res.vdj_only: tl = {"FastQC"} if res.fastqc_html() else set(); r = set()
     if (res is not None and any((res.outdir / "vdj").glob("*/*_barcode_report.tsv"))) or any(fastqs(r.get(f"vdj_{c}")) for r in job.get("samples") or [] for c in ("bcr", "tcr")): tl.add("TRUST4")
     if "rds" in (job.get("formats") or []): r |= {"Seurat", "SeuratObject", "Matrix", "jsonlite"}
+    if "zarr" in (job.get("formats") or []): py |= {"zarr", "pyarrow"}
     if str(job.get("cell_metadata") or "").lower().endswith((".xlsx", ".xls")): py.add("openpyxl")
     if res is not None:
         rd = res.outdir / "report"

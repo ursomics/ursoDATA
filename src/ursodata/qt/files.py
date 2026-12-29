@@ -14,6 +14,7 @@ from .widgets import Elide, button, dim, h2
 # output -> what it is, the program that opens it, and the code: {f} is the file
 KINDS = {"h5ad": ("AnnData, for Python", "Open in Python", 'import anndata\nadata = anndata.read_h5ad("{f}")'),
          "rds": ("Seurat v5, for R", "Open in R", 'library(Seurat)\nobj <- readRDS("{f}")'),
+         "zarr": ("SpatialData", "Open the SpatialData file", 'import spatialdata\nsdata = spatialdata.read_zarr("{f}")'),
          "clones": ("Clone table, one line per clone", "Open the clone table in R", 'clones <- read.csv("{f}")'),
          "cells": ("Cell table, one line per cell", None, None)}
 
@@ -64,5 +65,5 @@ class Finished(QWidget):
         for w in self.more: self.left.removeWidget(w); w.hide(); w.deleteLater()
         self.more = []
         for p in parts[1:]:                     # Visium HD read in several ways: the files of the others
-            for k in ("h5ad", "rds"):
+            for k in ("h5ad", "rds", "zarr"):
                 if p.get(k) and Path(p[k]).exists(): w = FileRow(k); w.set(p[k]); self.left.insertWidget(self.left.count() - 1, w); self.more.append(w)

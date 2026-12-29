@@ -106,3 +106,38 @@ def test_cells_and_bins_together(hd, tmp_path):
     assert Job.load(tmp_path / "o" / "job.json").hd_bin == "cells, 8"
     with pytest.raises(ValueError, match="16 µm bins not found"): build_objects(Job.from_dict(dict(job, hd_bin="8,16")), **QUIET)
     assert build_objects(Job.from_dict(dict(job, hd_bin="cells,8", dry_run=True, outdir=str(tmp_path / "p"))), **QUIET)["dry_run"]
+
+
+def _zarr(d, src, tmp_path, n=1, **k):
+    r = build_objects(Job.from_dict(dict(name="z", outdir=str(tmp_path / "z"), samples=[dict(sample_id=f"s {i + 1}", path=str(d), **{"my note": "x"}) for i in range(n)], assay="spatial", source=src, reference="", formats=["h5ad", "zarr"], annotate_genes=False, **k)), **QUIET)
+    import zarr; return r, zarr.open_group(r["zarr"], mode="r")
+
+
+def test_spatialdata_file(hd, tmp_path):
+    """Two samples of Visium HD cells: pictures, outlines and one table, linked by region and instance_id."""
+    import struct
+    import anndata as ad, pyarrow.parquet as pq
+    r, g = _zarr(hd[0], "spaceranger", tmp_path, 2, hd_bin="cells"); assert Results(tmp_path / "z").zarr.name == "z.zarr" and not list((tmp_path / "z").glob("*.part"))
+    assert g.attrs["spatialdata_attrs"]["version"] in ("0.1", "0.2") and set(g["images"]) == {f"s_{i}_{k}_image" for i in (1, 2) for k in ("hires", "lowres")} and set(g["shapes"]) == {"s_1_cells", "s_2_cells"}
+    at = dict(g["images/s_1_hires_image"].attrs); ms = at.get("ome", at)["multiscales"][0]; assert g["images/s_1_hires_image/s0"].shape == (3, 200, 200) and ms["coordinateTransformations"][0]["scale"] == [1, 10, 10] and ms["coordinateTransformations"][0]["output"]["name"] == "s_1"
+    try: from anndata.io import read_elem
+    except ImportError: from anndata.experimental import read_elem
+    t = read_elem(g["tables/table"]); h = ad.read_h5ad(r["h5ad"]); assert abs(t.X - h.X).sum() == 0 and "my_note" in t.obs and "outlines" not in t.uns and dict(g["tables/table"].attrs)["region"] == ["s_1_cells", "s_2_cells"]
+    for s in ("s_1_cells", "s_2_cells"):
+        p = pq.read_table(tmp_path / "z" / "z.zarr" / "shapes" / s / "shapes.parquet"); q = t[(t.obs["region"] == s).to_numpy()]; assert p.column("__index_level_0__").to_pylist() == list(q.obs["instance_id"]) and len(p) == 30
+        for b, c in zip(p.column("geometry").to_pylist(), q.obsm["spatial"]): assert struct.unpack("<BIII", b[:13]) == (1, 3, 1, 5) and np.allclose(np.frombuffer(b[13:]).reshape(-1, 2)[:4].mean(0), c)
+
+
+def test_spatialdata_of_the_others(hd, tmp_path):
+    """Bins are squares; Visium spots and cells without outlines are circles. A second run replaces the file, but never a folder that isn't ours."""
+    import pyarrow.parquet as pq
+    p = lambda r, s: pq.read_table(f"{r['zarr']}/shapes/{s}/shapes.parquet")
+    r, _ = _zarr(hd[0], "spaceranger", tmp_path, hd_bin=8); assert len(p(r, "s_1_square_008um").column("geometry")[0].as_py()) == 93
+    v = synth.visium_dir(tmp_path / "v"); r, _ = _zarr(tmp_path / "v", "spaceranger", tmp_path); assert "radius" in p(r, "s_1_spots").column_names
+    c = tmp_path / "cx"; synth.cosmx_dir(c); r, g = _zarr(c, "cosmx", tmp_path); assert (p(r, "s_1_cells").column("radius").to_numpy() > 0).all() and not list(g["images"])
+    from ursodata.export.spatialdata import safe_names, write_spatialdata
+    assert safe_names(["a b", "A_b", "percent.mt", "__x"]) == ["a_b", "A_b_2", "percent.mt", "x"]
+    (tmp_path / "mine.zarr").mkdir(); (tmp_path / "mine.zarr" / "notes.txt").write_text("x")
+    with pytest.raises(FileExistsError): write_spatialdata(r["adata"], tmp_path / "mine.zarr")
+    j = dict(name="z", outdir=str(tmp_path / "sc"), assay="singlecell", source="cellranger", reference="", formats=["zarr"], annotate_genes=False, samples=[dict(sample_id="a", path=str(tmp_path / "v" / "outs"))])
+    assert any("only for spatial" in w for w in build_objects(Job.from_dict(j), **QUIET)["warnings"])

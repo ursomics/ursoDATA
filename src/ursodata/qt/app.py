@@ -307,7 +307,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     # ------------------------------------------------------------ data
     def assay(self): return self.assay_g.checkedButton().property("val")
     def fq(self): return self.start_g.checkedButton().property("val") == "fastq"
-    def formats(self): return [x for x, c in (("h5ad", self.f_h5ad), ("rds", self.f_rds)) if c.isChecked()]
+    def formats(self): return [x for x, c in (("h5ad", self.f_h5ad), ("rds", self.f_rds), ("zarr", self.f_zarr)) if c.isChecked() and (x != "zarr" or self.assay() == "spatial")]
 
     def refresh_mode(self):
         a = self.assay()
@@ -1136,7 +1136,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         setc = lambda cb, val: cb.setCurrentIndex(max(0, cb.findData(val) if cb.findData(val) >= 0 else cb.findText(str(val))))
         if j.source != "fastq": setc(self.source, j.source)
         else: setc(self.backend, j.backend)
-        self.name.setText(j.name); self.file_name.setText(getattr(j, "file_name", "") or ""); self.outdir.setText(j.outdir); self.f_rds.setChecked("rds" in j.formats); self.f_h5ad.setChecked("h5ad" in j.formats)
+        self.name.setText(j.name); self.file_name.setText(getattr(j, "file_name", "") or ""); self.outdir.setText(j.outdir); self.f_rds.setChecked("rds" in j.formats); self.f_h5ad.setChecked("h5ad" in j.formats); self.f_zarr.setChecked("zarr" in j.formats)
         self.threads.setValue(j.threads); self.mem.setValue(j.mem_gb); self.fastqc.setChecked(j.fastqc); setc(self.matrix, j.matrix); self._hd_want = hd_list(j.hd_bin)
         for w in (self.hd_bin, self.hd_data): w.set(self._hd_want or ["8"], quiet=True)
         self.include_unspliced.setChecked(j.include_unspliced); setc(self.kb_workflow, j.kb_workflow); self.kb_filter.setChecked(j.kb_filter)
@@ -1209,7 +1209,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if self.job_rec and self.job_rec.status == "running": return QMessageBox.information(self, "Run", "A run is already going.")
         j = self.build_job(dry)
         own = bool(j.samples) and all(M.vdj_only(r) for r in j.samples) and j.assay == "singlecell"       # BCR / TCR without gene expression
-        if not j.formats and not own: return QMessageBox.warning(self, "Run", "Switch on at least one file under Options (Seurat or AnnData).")
+        if not j.formats and not own: return QMessageBox.warning(self, "Run", "Switch on at least one file under Options.")
         ref = next((r for r in self.refs if r["name"] == j.reference), {})
         if not own and j.source == "fastq" and j.reference and not ref.get("ready") and not (j.fasta and j.gtf):
             self.go("genomes"); return QMessageBox.warning(self, "Run", f"The {ref.get('label') or j.reference} genome is needed to count FASTQ files, and it is not downloaded yet. Click Download in its row, then run again.")

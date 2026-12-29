@@ -60,6 +60,12 @@ class Results:
         return Path(p) if p and Path(p).exists() else next(iter(sorted(self.outdir.glob("*.rds"))), None)
 
     @property
+    def zarr(self):
+        """The SpatialData folder."""
+        p = (self.summary.get("outputs") or {}).get("zarr")
+        return Path(p) if p and Path(p).exists() else next(iter(sorted(self.outdir.glob("*.zarr"))), None)
+
+    @property
     def multiqc(self):
         p = self.outdir / "qc" / "multiqc_report.html"
         return p if p.exists() else None

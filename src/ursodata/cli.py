@@ -18,7 +18,7 @@ def main(argv=None):
     b.add_argument("--fasta"); b.add_argument("--gtf")
     b.add_argument("-o", "--outdir"); b.add_argument("--name"); b.add_argument("--file-name", help="output file base name (default: --name)")
     b.add_argument("--threads", type=int); b.add_argument("--mem-gb", type=int)
-    b.add_argument("--formats", help="comma list: h5ad,rds")
+    b.add_argument("--formats", help="comma list: h5ad,rds,zarr (zarr: SpatialData, spatial data only)")
     b.add_argument("--no-unspliced", action="store_true", help="skip spliced/unspliced layers")
     b.add_argument("--kb-workflow", choices=["standard", "nac", "lamanno"])
     b.add_argument("--no-fastqc", action="store_true")
@@ -145,7 +145,7 @@ def main(argv=None):
             job.samples = M.read_sheet(args.samples).to_dict("records")
         res = build_objects(job)
         for w in res.get("warnings", []): print("WARNING:", w)
-        for k in ("h5ad", "rds"):
+        for k in ("h5ad", "rds", "zarr"):
             if k in res: print(f"{k}: {res[k]}")
 
 

@@ -90,7 +90,8 @@ def path_row(placeholder="", folder=True, parent=None, caption="Choose"):
 def reveal(path, folder=False):
     p = Path(path).expanduser()
     if folder: p.mkdir(parents=True, exist_ok=True)
-    if MAC: subprocess.Popen(["open", str(p)] if folder or p.is_dir() else ["open", "-R", str(p)])
+    if not folder and p.suffix == ".zarr": folder, p = not MAC, p if MAC else p.parent      # one output, although it is a folder: show where it is
+    if MAC: subprocess.Popen(["open", str(p)] if folder or (p.is_dir() and p.suffix != ".zarr") else ["open", "-R", str(p)])
     elif WIN: subprocess.Popen(["explorer", str(p)] if folder or p.is_dir() else ["explorer", "/select,", str(p)])
     else: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p if folder or p.is_dir() else p.parent)))
 

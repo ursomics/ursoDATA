@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, os, re, shutil
 from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
-from .config import VDJ_STEP, Job, hd_label, hd_list
+from .config import VDJ_STEP, ZARR_STEP, Job, hd_label, hd_list
 from . import annotate as A, metadata as M, references as R
 from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
 from .io import arc
@@ -115,6 +115,12 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
         if not all(alone):
             raise ValueError(f"{', '.join(str(r['sample_id']) for r, x in zip(job.samples, alone) if x)}: BCR or TCR without gene expression can't be in the same run as samples with it. Run them on their own.")
         job.formats = ["h5ad"]; job.save(out / "job.json"); return _build_vdj_only(job, sheet, out, log)
+    if "zarr" in job.formats and job.assay != "spatial":
+        warnings.append("SpatialData (.zarr) is only for spatial data, so it was not written."); job.formats = [x for x in job.formats if x != "zarr"]
+    if "zarr" in job.formats:
+        from importlib.util import find_spec
+        if not find_spec("zarr"):          # an older installation from source: say it before the work starts
+            warnings.append("The SpatialData file was not written: it needs the Python package zarr. Install it with: pip install zarr"); job.formats = [x for x in job.formats if x != "zarr"]
     job.save(out / "job.json")
     # --- custom reference upload
     if job.fasta and job.gtf and job.reference not in [r["name"] for r in R.list_refs() if r["ready"]]:
@@ -136,7 +142,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     # progress markers ("▶ Step i/N: ...") are read by the desktop / web progress bars
     _steps = (["Quantifying FASTQ"] if job.source == "fastq" else []) + ["Reading samples"] \
         + ([VDJ_STEP] if vdj_fq else []) + ["Annotating"] \
-        + (["Writing .h5ad"] if "h5ad" in job.formats else []) + (["Writing .rds (Seurat)"] if "rds" in job.formats else [])
+        + (["Writing .h5ad"] if "h5ad" in job.formats else []) + (["Writing .rds (Seurat)"] if "rds" in job.formats else []) + ([ZARR_STEP] if "zarr" in job.formats else [])
     _n = len(_steps)
 
     def step(name):
@@ -145,7 +151,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
         for r in job.samples:
             p = str(r.get("path") or "").strip(); log(f"Would read {r['sample_id']} ({job.source}): {p or 'no path'}")
             if p and not Path(p).expanduser().exists(): warnings.append(f"{r['sample_id']}: {p} was not found.")
-        fname = re.sub(r"\.(rds|h5ad)$", "", re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip() or job.name), flags=re.I)
+        fname = re.sub(r"\.(rds|h5ad|zarr)$", "", re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip() or job.name), flags=re.I)
         for r, chain, value in vdj_fq: V.run_trust4(job, r["sample_id"], chain, value, log=log)
         for x in job.formats: log(f"Would write {out / f'{fname}.{x}'}")
         log("Dry run finished - nothing was written.")
@@ -234,7 +240,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     result = {"adata": adata, "warnings": warnings, "qc": str(out / "qc")}
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", job.name)                       # Seurat project name
     fname = re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip()) or name   # output file names
-    fname = re.sub(r"\.(rds|h5ad)$", "", fname, flags=re.I)
+    fname = re.sub(r"\.(rds|h5ad|zarr)$", "", fname, flags=re.I)
     if "h5ad" in job.formats:
         step("Writing .h5ad")
         from .export import write_h5ad
@@ -253,9 +259,13 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             p = write_seurat(adata, out / f"{fname}.rds", split_by="sample_id" if (job.split_layers and job.assay != "bulk") else None, normalize=job.normalize,
                              project=name, rscript=job.rscript, spatial={"samples": spatial_samples} if spatial_samples else None, log=log)
             result["rds"] = str(p)
+    if "zarr" in job.formats:
+        step(ZARR_STEP)
+        from .export.spatialdata import write_spatialdata
+        p = write_spatialdata(adata, out / f"{fname}.zarr", log); result["zarr"] = str(p); log(f"Wrote {p}")
     (out / "run_summary.json").write_text(json.dumps({
         "name": job.name, "n_cells": int(adata.n_obs), "n_genes": int(adata.n_vars), "samples": list(adatas),
-        "layers": layer_names(adata), "outputs": {k: v for k, v in result.items() if k in ("h5ad", "rds")}, **({"n_peaks": int(adata.obsm["atac"].shape[1]), "peaks_merged": merged} if "atac" in adata.obsm else {}),
+        "layers": layer_names(adata), "outputs": {k: v for k, v in result.items() if k in ("h5ad", "rds", "zarr")}, **({"n_peaks": int(adata.obsm["atac"].shape[1]), "peaks_merged": merged} if "atac" in adata.obsm else {}),
         "chemistry": {str(r["sample_id"]): r["chemistry"] for r in job.samples if r.get("chemistry")}, "versions": _versions(job, out, log), "warnings": warnings}, indent=2))
     return result
 
@@ -278,7 +288,7 @@ def _build_hd_parts(job: Job, log) -> dict:
         r = build_objects(Job.from_dict(dict(job.to_dict(), hd_bin=int(x) if x.isdigit() else x, outdir=str(d), file_name=f"{_file_name(job)}_{tag(x)}", samples=[{a: b for a, b in s.items() if a != "hd_bin_um"} for s in job.samples])), log=said)
         a = r.pop("adata", None); warn += [w for w in r.get("warnings", []) if w not in warn]
         if job.dry_run: continue
-        parts.append(dict(label=hd_label(x), dir=tag(x), n_cells=int(a.n_obs), **{f: r[f] for f in ("h5ad", "rds") if f in r})); del a
+        parts.append(dict(label=hd_label(x), dir=tag(x), n_cells=int(a.n_obs), **{f: r[f] for f in ("h5ad", "rds", "zarr") if f in r})); del a
         first = first or r
         (out / "run_summary.json").write_text(json.dumps(dict(name=job.name, parts=parts, samples=[str(s["sample_id"]) for s in job.samples], warnings=warn), indent=2))      # after each part, so that a stopped run can be opened too
     return dict(dry_run=True, warnings=warn) if job.dry_run else dict(first, parts=parts, warnings=warn)
@@ -287,7 +297,7 @@ def _build_hd_parts(job: Job, log) -> dict:
 def _file_name(job: Job) -> str:
     """Base name of the output files."""
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", (job.file_name or "").strip() or job.name)
-    return re.sub(r"\.(rds|h5ad)$", "", name, flags=re.I)
+    return re.sub(r"\.(rds|h5ad|zarr)$", "", name, flags=re.I)
 
 
 def _build_vdj_only(job: Job, sheet, out: Path, log) -> dict:

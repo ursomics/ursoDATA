@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QButtonGroup, QChe
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QRadioButton, QScrollArea, QSizePolicy, QSpinBox,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
-from ..config import VDJ_STEP, hd_label, hd_list
+from ..config import VDJ_STEP, ZARR_STEP, hd_label, hd_list
 from .. import help as H, metadata as M, references as R
 from . import theme as T
 from .files import Finished
@@ -340,7 +340,7 @@ class SetupMixin:
             s = Switch(); s.setChecked(on); setattr(self, attr, s); r = OptionRow(title, sub, s, O.get(tip, tip)); lv.addWidget(r); setattr(self, attr + "_row", r); s.toggled.connect(lambda *_: self._preview_soon())
             if key: self.opt_rows[key] = r
             return s
-        sw("f_h5ad", "AnnData file", "For Python, .h5ad", "formats"); sw("f_rds", "Seurat file", "For R, .rds", "formats"); sw("annotate_genes", "Gene annotation", "Biotype, chromosome, MT", "annotate_genes"); sw("normalize", "Normalized layers", "Ready for plots, in the Seurat file", "normalize"); sw("split_layers", "Split by sample", "For Seurat 5 integration", "split_layers")
+        sw("f_h5ad", "AnnData file", "For Python, .h5ad", "formats"); sw("f_rds", "Seurat file", "For R, .rds", "formats"); sw("f_zarr", "SpatialData file", "For spatial analysis, .zarr", "zarr", False); sw("annotate_genes", "Gene annotation", "Biotype, chromosome, MT", "annotate_genes"); sw("normalize", "Normalized layers", "Ready for plots, in the Seurat file", "normalize"); sw("split_layers", "Split by sample", "For Seurat 5 integration", "split_layers")
         sw("include_unspliced", "Spliced and unspliced", "Only from FASTQ files", "include_unspliced"); sw("fastqc", "Quality reports", "FastQC and MultiQC on your FASTQ files", "fastqc", key="fq")
         lv.addSpacing(u(16)); sf = QWidget(); fl = Form(sf); lv.addWidget(sf); self.name = QLineEdit("project"); self.name.setToolTip(O["project_name"]); fl.add("Project name", self.name)
         self.outdir = QLineEdit(str(Path.home() / "ursodata_out")); self.outdir.setParent(p); self.outdir.hide(); self.out_btn = button("", self._pick_out, tip=O["outdir"]); self.out_btn.setIcon(T.icon("folder")); ow = QWidget(); oh = QHBoxLayout(ow); oh.setContentsMargins(0, 0, 0, 0); self.out_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); oh.addWidget(self.out_btn, 1); oh.addWidget(button("Open", lambda: reveal(self.outdir.text(), folder=True))); fl.add("Save in", ow)
@@ -394,7 +394,7 @@ class SetupMixin:
 
     def base_name(self):
         """Name of the output files, as build.py makes it."""
-        cl = lambda t: re.sub(r"[^A-Za-z0-9_.-]", "_", t); return re.sub(r"\.(rds|h5ad)$", "", cl(self.file_name.text().strip()) or cl(self.name.text() or "project"), flags=re.I)
+        cl = lambda t: re.sub(r"[^A-Za-z0-9_.-]", "_", t); return re.sub(r"\.(rds|h5ad|zarr)$", "", cl(self.file_name.text().strip()) or cl(self.name.text() or "project"), flags=re.I)
 
     def _preview_soon(self):
         if hasattr(self, "pv_timer"): self.pv_timer.start()
@@ -415,6 +415,7 @@ class SetupMixin:
                 threading.Thread(target=work, daemon=True).start()
         alone = self.vdj_alone()
         for x in ("f_rds", "f_h5ad", "annotate_genes", "normalize", "split_layers", "include_unspliced"): getattr(self, x + "_row").setVisible(not alone)
+        self.f_zarr_row.setVisible(self.assay() == "spatial")
         self.alone_lbl.setVisible(alone); self.more.setVisible(not alone); self.matrix_pv.setVisible(not alone)
         if alone:
             b = self.base_name(); skip = {"path", "fastq_dir", "fastq_prefix", "vdj_bcr", "vdj_tcr", "chemistry"}; cols = [c for c in self.model.cols if c not in skip and any(str(r.get(c) or "").strip() for r in self.model.rows)] or ["sample_id"]
@@ -447,7 +448,7 @@ class SetupMixin:
         QGuiApplication.clipboard().setText(self.out.toPlainText()); self.status.showMessage("Log copied", 3000)
 
     STATIONS = {"Quantifying FASTQ": ("Count", "bars"), "Reading samples": ("Read", "read"), VDJ_STEP: ("BCR, TCR", "receptor"), "Annotating": ("Annotate", "dna"), "Writing": ("Build", "box")}
-    TITLES = {"Quantifying FASTQ": "Counting reads", "Reading samples": "Reading samples", VDJ_STEP: "Assembling BCR and TCR", "Annotating": "Annotating genes", "Writing .h5ad": "Writing the AnnData file", "Writing .rds (Seurat)": "Writing the Seurat file"}
+    TITLES = {"Quantifying FASTQ": "Counting reads", "Reading samples": "Reading samples", VDJ_STEP: "Assembling BCR and TCR", "Annotating": "Annotating genes", "Writing .h5ad": "Writing the AnnData file", "Writing .rds (Seurat)": "Writing the Seurat file", ZARR_STEP: "Writing the SpatialData file"}
 
     def _map_steps(self): return [k for k in self.STATIONS if self.STATIONS[k][0] in [x[0] for x in self.run_map.stations]]
 
@@ -461,7 +462,7 @@ class SetupMixin:
     def _map_file(self, i):
         """The finished file behind a card of the run map, or None."""
         r = self.job_rec; name = self.run_map.files[i][0]; parts = (r.result or {}).get("parts") if r is not None and self.run_state == "done" else None
-        if parts: p = next((parts[i][f] for f in ("h5ad", "rds") if parts[i].get(f)), None) if i < len(parts) else None; return p if p and Path(p).exists() else None
+        if parts: p = next((parts[i][f] for f in ("h5ad", "rds", "zarr") if parts[i].get(f)), None) if i < len(parts) else None; return p if p and Path(p).exists() else None
         p = (r.result or {}).get(re.search(r"(clones|cells)\.csv$|(\w+)$", name).group(0).split(".")[0]) if r is not None and self.run_state == "done" else None
         return p if p and Path(p).exists() else None
 
@@ -491,7 +492,7 @@ class SetupMixin:
     def draw_run(self):
         """The map of the run, from its settings and how far it is."""
         r = self.job_rec; live = r is not None and self.run_state in ("running", "done", "failed", "stopped") and not r.job.dry_run; k, n, name, frac = self.run_prog if live else (0, 1, "", 0.0); fq = self.fq() if not live else r.job.source == "fastq"; rows = r.job.samples if live else self.model.rows if self.folders or self.sheet_filled() else []; cc = condition_colors(rows)
-        fm = self.formats() if not live else r.job.formats; order = (["Quantifying FASTQ"] if fq else []) + ["Reading samples"] + ([VDJ_STEP] if self._vdj_step(rows) else []) + ["Annotating"] + (["Writing .h5ad"] if "h5ad" in fm else []) + (["Writing .rds (Seurat)"] if "rds" in fm else []); own = bool(rows) and self.assay() == "singlecell" and all(M.vdj_only(x) for x in rows)
+        fm = self.formats() if not live else r.job.formats; order = (["Quantifying FASTQ"] if fq else []) + ["Reading samples"] + ([VDJ_STEP] if self._vdj_step(rows) else []) + ["Annotating"] + (["Writing .h5ad"] if "h5ad" in fm else []) + (["Writing .rds (Seurat)"] if "rds" in fm else []) + ([ZARR_STEP] if "zarr" in fm else []); own = bool(rows) and self.assay() == "singlecell" and all(M.vdj_only(x) for x in rows)
         if own: order = ([VDJ_STEP] if self._vdj_step(rows) else []) + ["Reading samples", "Writing .h5ad"]; fm = ["h5ad", "clones", "cells"]
         at = order.index(name) if name in order else -1; st = self.run_state if live else ""; fin = st == "done"
         nread = 0 if at < 0 else (int(round(frac * len(rows))) if at == 0 else len(rows)); samples = [(str(x.get("sample_id") or f"sample {i + 1}"), cc[str(x.get("condition") or "").strip()], fin or i < nread) for i, x in enumerate(rows)] or [("Your samples", T.C["faint"], False)]
@@ -502,8 +503,8 @@ class SetupMixin:
         files = []; b = self.base_name() if not live else self._run_base; got = getattr(r, "result", {}) if live else {}
         many = hd_list(r.job.hd_bin if live else self._hd_choice()) if self.assay() == "spatial" else []; many = many if len(many) > 1 else []
         for i, x in enumerate(many):            # one card for each: its files have the same name
-            here = i < len(got.get("parts") or []) or (live and k > (i + 1) * len(order)); files.append((f"{b}_{x if x == 'cells' else x + 'um'}", " and ".join({"h5ad": "AnnData", "rds": "Seurat"}[f] for f in fm), "done" if here else "bad" if fin else ""))
-        for f, lbl in (("h5ad", "AnnData, for Python"), ("rds", "Seurat, for R")) if not many else ():
+            here = i < len(got.get("parts") or []) or (live and k > (i + 1) * len(order)); files.append((f"{b}_{x if x == 'cells' else x + 'um'}", (" and " if len(fm) < 3 else ", ").join({"h5ad": "AnnData", "rds": "Seurat", "zarr": "SpatialData"}[f] for f in fm), "done" if here else "bad" if fin else ""))
+        for f, lbl in (("h5ad", "AnnData, for Python"), ("rds", "Seurat, for R"), ("zarr", "SpatialData")) if not many else ():
             if f in fm: ok = bool(got.get(f)) or (live and at >= 0 and any(o.startswith(f"Writing .{f}") for o in order[:at])); files.append((f"{b}.{f}", lbl if not (fin and not got.get(f)) else "Not written, see below", "done" if ok and not (fin and not got.get(f)) else "bad" if fin else ""))
         for f, lbl in (("clones", "Clone table"), ("cells", "Cell table")):
             if f in fm: files.append((f"{b}_{f}.csv", lbl, "done" if got.get(f) else "bad" if fin else ""))

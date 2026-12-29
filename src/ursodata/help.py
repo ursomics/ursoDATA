@@ -73,6 +73,7 @@ OPTIONS = {
     "file_name": "Name of the output files, without extension. Leave empty to use the project name.",
     "outdir": "A folder for the results. It is created if it doesn't exist.",
     "formats": "AnnData .h5ad for Python (Scanpy); Seurat .rds for R. The .rds needs R with Seurat 5 installed.",
+    "zarr": "SpatialData .zarr, a folder with the counts, tissue pictures and cell outlines together. For Python (spatialdata, squidpy, napari) and for R (spatialdataR). ursoDATA needs nothing extra to write it.",
     "include_unspliced": "Extra spliced / unspliced count layers for RNA velocity (scVelo, velocyto), counted from the FASTQ files. Only for FASTQ runs: Cell Ranger output has no spliced / unspliced counts. Leave on unless you want smaller files.",
     "kb_workflow": "nac: mature + nascent counts (recommended). lamanno: classic spliced / unspliced. standard: total counts only (smallest index).",
     "kb_filter": "Drops barcodes that are empty droplets, keeping real cells.",
