@@ -35,15 +35,15 @@ TEMPLATES = {
         Col("path", True, desc="CellRanger/STARsolo/kb/alevin output folder (or .h5)"),
         Col("vdj_bcr", False, desc="Optional: BCR results (a Cell Ranger VDJ or TRUST4 folder) for this sample; adds bcr_* columns (clone, clone size, CDR3, V and J genes)"),
         Col("vdj_tcr", False, desc="Optional: TCR results (a Cell Ranger VDJ or TRUST4 folder) for this sample; adds tcr_* columns (clone, clone size, CDR3, V and J genes)"),
-        Col("species", False, SPECIES, "", "human"),
+        Col("species", False, [""] + SPECIES, "Optional: left empty, it is filled in from the genes"),
         Col("condition", False), Col("batch", False), Col("tissue", False),
         Col("replicate", False), Col("notes", False),
     ],
     "spatial": [
         Col("sample_id", True, desc="Unique name, no spaces"),
         Col("path", True, desc="Space Ranger output folder (outs/)"),
-        Col("species", False, SPECIES, "", "human"),
-        Col("hd_bin_um", False, ["", "cells", "2", "8", "16"], "Visium HD: cells (segmented by Space Ranger 4) or a bin size in µm. Blank = automatic"),
+        Col("species", False, [""] + SPECIES, "Optional: left empty, it is filled in from the genes"),
+        Col("hd_bin_um", False, ["", "cells", "2", "8", "16"], "Visium HD and Stereo-seq: cells or a bin size in µm. Blank = automatic"),
         Col("slide", False), Col("condition", False), Col("batch", False), Col("tissue", False), Col("notes", False),
     ],
     "bulk": [
@@ -59,15 +59,16 @@ TEMPLATE_LABELS = {
     "singlecell_fastq": "Single-cell from FASTQ", "singlecell_processed": "Single-cell from pipeline output (CellRanger, ...)",
     "spatial": "Spatial from Space Ranger output (Visium / Visium HD)", "bulk": "Bulk RNA-seq from FASTQ",
 }
+HIDDEN = {"hd_bin_um", "slide"}      # known columns that a new sheet does not show; a table that has them keeps them, and Add column takes them
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
 
 
 def blank_rows(template: str, n: int = 4) -> list:
     """An empty sheet as a list of rows."""
-    return [dict({c["name"]: c["default"] for c in TEMPLATES[template]}, sample_id=f"sample{i+1}") for i in range(n)]
+    return [dict({c["name"]: c["default"] for c in TEMPLATES[template] if c["name"] not in HIDDEN}, sample_id=f"sample{i+1}") for i in range(n)]
 
 
-def blank(template: str, n: int = 4) -> pd.DataFrame: return pd.DataFrame(blank_rows(template, n), columns=[c["name"] for c in TEMPLATES[template]])
+def blank(template: str, n: int = 4) -> pd.DataFrame: return pd.DataFrame(blank_rows(template, n), columns=[c["name"] for c in TEMPLATES[template] if c["name"] not in HIDDEN])
 
 
 def template_spec(template: str) -> list:
@@ -190,13 +191,21 @@ def scan_folder(template: str, folder, max_rows: int = 500) -> pd.DataFrame:
     else:
         keys = ("matrix.mtx", "matrix.mtx.gz", "filtered_feature_bc_matrix", "filtered_feature_bc_matrix.h5",
                 "sample_filtered_feature_bc_matrix", "Solo.out", "counts_filtered", "counts_unfiltered", "quants_mat.mtx",
-                "af_quant", "spatial", "binned_outputs", "segmented_outputs", "outs", "cell_feature_matrix.h5", "cell_feature_matrix", "experiment.xenium")
+                "af_quant", "spatial", "binned_outputs", "segmented_outputs", "outs", "cell_feature_matrix.h5", "cell_feature_matrix", "experiment.xenium", "experiment.spatial", "cell_feature_matrix.zarr.zip", "morphology_2d", "morphology_3d", "diffexp_genes")
         from .io.vdj import is_vdj_folder
         from .io.parse import scan_parse, is_parse
         if template == "singlecell_processed" and (is_parse(d) or any(is_parse(p) for p in d.iterdir() if p.is_dir())):
             rows = scan_parse(d); cands = []   # Parse split-pipe: per-sample folders, all-sample only if alone
         else:
             cands = [d] + sorted(p for p in d.iterdir() if p.is_dir())
+        if template == "spatial":
+            from .io.stereoseq import chips
+            for p in list(cands):              # Stereo-seq: a run folder is one sample; loose files of several chips are one each
+                c = chips(p)
+                if not c or (p != d and rows and rows[0]["path"] == str(d)): continue
+                cands.remove(p); clean = lambda x: _re.sub(r"[^A-Za-z0-9_.-]", "_", x)
+                rows += [{"sample_id": clean(next(iter(c)) if p.name in ("outs", "feature_expression") else p.name), "path": str(p)}] if len(c) == 1 else [{"sample_id": clean(sn), "path": str(next(iter(g.values())))} for sn, g in c.items()]
+                if p == d: cands = [] if len(c) == 1 else [x for x in cands if x.name not in ("outs", "feature_expression", "04.tissuecut", "041.cellcut", "05.cellcut")]; break
         for p in cands:
             if p != d and rows and rows[0]["path"] == str(d) and p.name in keys:
                 continue  # a part of the run itself (binned_outputs, segmented_outputs, spatial, outs), not another sample
@@ -207,11 +216,14 @@ def scan_folder(template: str, folder, max_rows: int = 500) -> pd.DataFrame:
                 continue  # VDJ (BCR/TCR) runs are listed separately by find_vdj()
             if any((p / k).exists() for k in keys) or any(p.glob("*exprMat_file.csv*")):
                 rows.append({"sample_id": _re.sub(r"[^A-Za-z0-9_.-]", "_", p.name), "path": str(p)})
+    if template == "spatial" and not rows:      # folders of folders, such as brain/a, brain/b, liver/c
+        rows = [r for p in sorted(d.iterdir()) if p.is_dir() and not p.name.startswith(".") for q in [scan_folder(template, p, 0)] for r in q.attrs["rows"]] if max_rows else []
     base = blank(template, 0)
     df = pd.DataFrame(rows[:max_rows]).reindex(columns=list(base.columns)).fillna("")
     for c in TEMPLATES[template]:
         if c["default"] and c["name"] in df:
             df[c["name"]] = df[c["name"]].replace("", c["default"])
+    df.attrs["rows"] = rows
     return df
 
 
@@ -275,14 +287,31 @@ def find_vdj(folder, gex_rows: list | None = None) -> list:
     return out
 
 
+def spatial_source(path) -> str:
+    """Which program made a spatial output folder: xenium, atera, cosmx, stereoseq or spaceranger; empty when the files don't say."""
+    if not str(path or "").strip(): return ""
+    from .io.stereoseq import is_stereoseq
+    if is_stereoseq(path): return "stereoseq"
+    p = Path(str(path)).expanduser(); p = p.parent if p.is_file() else p
+    from .io.atera import is_atera
+    if is_atera(p): return "atera"
+    for b in (p, p / "outs"):
+        if any((b / n).exists() for n in ("experiment.xenium", "cell_feature_matrix.h5", "cell_feature_matrix")): return "xenium"
+        if b.is_dir() and any(b.glob("*exprMat_file.csv*")): return "cosmx"
+        if any((b / n).exists() for n in ("binned_outputs", "segmented_outputs", "spatial")): return "spaceranger"
+    return ""
+
+
 def input_type(template: str, row: dict) -> str:
-    """Short label of what will be read for a sample row: FASTQ, H5, MTX, STARsolo, kb, alevin, Visium, Visium HD, Xenium, CosMx."""
+    """Short label of what will be read for a sample row: FASTQ, H5, MTX, STARsolo, kb, alevin, Visium, Visium HD, Xenium, Atera, CosMx, Stereo-seq."""
     if template in ("singlecell_fastq", "bulk") or row.get("fastq_dir") or row.get("fastq_1"):
         return "FASTQ"
     v = str(row.get("path") or "")
     if not v:
         return ""
     p = Path(v).expanduser()
+    from .io.stereoseq import is_stereoseq
+    if is_stereoseq(p): return "Stereo-seq"
     if p.is_file():
         n = p.name.lower()
         return "H5" if n.endswith(".h5") else "H5AD" if n.endswith(".h5ad") else (p.suffix.lstrip(".").upper() or "FILE")
@@ -291,6 +320,9 @@ def input_type(template: str, row: dict) -> str:
         return "Parse"
     bases = [p, p / "outs"]
     has = lambda *names: any((b / n).exists() for b in bases for n in names)
+    from .io.atera import is_atera
+    if is_atera(p):
+        return "Atera"
     if has("experiment.xenium", "cell_feature_matrix.h5"):
         return "Xenium"
     if any(p.glob("*exprMat_file.csv*")):

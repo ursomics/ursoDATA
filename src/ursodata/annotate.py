@@ -211,6 +211,32 @@ def annotate_cell_types(adata: ad.AnnData, reference: str | None = None, label_k
     return adata
 
 
+_ENS = {"": "human", "MUS": "mouse", "RNO": "rat", "SSC": "pig", "MMU": "rhesus_macaque"}
+
+
+def guess_reference(adata, species=()) -> str:
+    """The genome that the genes of a counted matrix belong to: by the Ensembl IDs, then a genome the user added, then the species
+    in the sample table, then the way the gene names are written (CD3E or Cd3e). "" when nothing fits."""
+    from . import references as R
+    refs = R.list_refs(); names = pd.Series(adata.var_names.astype(str)); ids = adata.var["gene_ids"].astype(str) if "gene_ids" in adata.var else names
+    code = ids.str.extract(r"^(?:.+_)?ENS([A-Z]*)G\d{6,}", expand=False); n = code.value_counts(); n = n[n >= max(1, .02 * len(ids))]
+    found = {_ENS.get(c, c) for c in n.index}
+    if len(found) > 1:      # cells of several species: only their combined genome fits
+        return next((r["name"] for r in refs if r.get("combined") and r["ready"] and set(r.get("parts") or []) == found), "")
+    if n.sum() >= .3 * len(ids) and found <= {r["name"] for r in refs}: return found.pop()
+    keys = set(ids.str.replace(r"\.\d+$", "", regex=True)) | set(names)
+    for r in refs:
+        if r["ready"] and not r.get("builtin") and not r.get("combined"):
+            g = parse_gtf(R.get_ref(r["name"])["gtf"]); have = set(g.index) | set(g["gene_name"])
+            if len(keys & have) > .5 * len(names): return r["name"]
+    if found: return ""                    # an animal without a genome here
+    want = {str(s).strip().lower() for s in species if str(s).strip() and str(s).lower() != "nan"}
+    if want: return next((r["name"] for r in refs if len(want) == 1 and r.get("builtin") and want <= {r["name"].lower(), str(r["species"]).lower()}), "")
+    a = names[names.str.match(r"^[A-Za-z]{3,}")]
+    if len(a) and (a.str.upper() == a).mean() > .7: return "human"
+    return "mouse" if len(a) and (a.str.capitalize() == a).mean() > .6 else ""
+
+
 def detect_genomes(adata, known: dict | None = None) -> dict:
     """Genome prefixes of a multi-species object ({prefix: species label}). Uses `known` (from a combined
     reference) or infers Cell Ranger-style prefixes ('GRCh38_', 'mm10_') from gene IDs. {} if single-species."""

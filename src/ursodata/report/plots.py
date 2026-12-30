@@ -1,6 +1,6 @@
 """Plot studio: QC figures of a finished run, with journal-style settings, saved as PNG / PDF / SVG."""
 from __future__ import annotations
-import copy, io, json, logging, re, time
+import copy, io, json, logging, os, re, time
 from pathlib import Path
 
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
@@ -16,7 +16,7 @@ from .results import Results, QC_LABEL
 
 from . import looks as L, clones, reads, tissue  # noqa: E402
 from .colors import palette  # noqa: E402
-from .style import F, FONTS, STYLE_FIELDS, STYLE_DEFAULTS, upgrade  # noqa: E402,F401
+from .style import F, FONTS, STYLE_FIELDS, STYLE_DEFAULTS, one_at_a_time, upgrade  # noqa: E402,F401
 
 
 def coerce_style(st):
@@ -138,7 +138,7 @@ def _levels(res, groupby, order, color_by):
     """The color level of every group (its most common value, since a group can hold cells of several levels)."""
     if color_by == groupby: return dict(zip(order, order))
     o = res.obs; t = pd.crosstab(o[groupby].astype(str), o[color_by].astype(str))
-    return {g: str(t.loc[g].idxmax()) for g in order}
+    return {g: str(t.loc[g].idxmax()) if g in t.index else "none" for g in order}
 
 
 def _num(v):
@@ -377,6 +377,7 @@ def available(res):
     return [k for k, v in KINDS.items() if v.get("needs", "cells") in ok and not (k == "vdj_cells" and "one" in ok)]
 
 
+@one_at_a_time
 def make(res, kind, args=None, style=None):
     st = coerce_style(style or {}); a = dict(ARG_DEFAULTS.get(kind, {})); a.update({k: v for k, v in (args or {}).items() if v not in (None,)})
     fig = KINDS[kind]["make"](res, a, st)
@@ -430,6 +431,7 @@ def caption(res, kind, args, style=None):
     }.get(kind, "")
 
 
+@one_at_a_time
 def preview_png(res, kind, args=None, style=None, dpi=None, target_px=None):
     st = coerce_style(style or {}); fig = make(res, kind, args, st)
     w, h = fig.get_size_inches()
@@ -445,6 +447,7 @@ SCREEN = ("qc_violin", "qc_scatter", "cells_per_sample", "umi_rank", "top_genes"
 def screen_png(*args, **kw): return screen_figure(*args, **kw)[0]
 
 
+@one_at_a_time
 def screen_figure(res, kind, args, style, w, h, colors, font_px=15, label_px=90, dpr=2.0):
     """(picture, color key) for the Results page: w x h screen pixels, clear background, the window's own text colors.
     colors = dict(bg, fg, muted, grid); label_px = room for the group names on the left (Curves and Dots)."""
@@ -492,13 +495,25 @@ def _reg(res):
     return res.report_dir() / "figures.json"
 
 
-def figures(res):
+def _all_figures(res):
     f = _reg(res)
     try: return json.loads(f.read_text()) if f.exists() else []
     except Exception: return []
 
 
+def _of_this_run(res, r):
+    """A folder can be used again for other samples: the figures of the run before stay on the disk, but not in the lists and reports."""
+    if not res.run_key: return True
+    if r.get("run") is not None: return r["run"] in ("", res.run_key)
+    try: return os.path.getmtime(r["files"]["png"]) > os.path.getmtime(res.outdir / "run_summary.json") - 120      # saved before 0.2.8, which wrote no run
+    except (OSError, KeyError): return True
+
+
+def figures(res): return [r for r in _all_figures(res) if _of_this_run(res, r)]
+
+
 def _write(res, recs):
+    ids = {r["id"] for r in recs}; recs = [dict(r, run=res.run_key) for r in recs] + [r for r in _all_figures(res) if r["id"] not in ids and not _of_this_run(res, r)]
     _reg(res).write_text(json.dumps(recs, indent=1))
 
 
@@ -506,12 +521,14 @@ def default_name(kind, args):
     return slug(kind + "_" + "_".join(str(v) for k, v in sorted((args or {}).items()) if v not in ("", "auto", None) and k in ("metric", "groupby", "color", "color_by", "chain", "locus", "plot", "file", "sample", "gene", "zoom") and not (kind == "tissue" and (k == "zoom" and str(v) == "1" or k == "gene" and (args or {}).get("color") != "gene"))))
 
 
+@one_at_a_time
 def set_order(res, ids):
     """The order of the saved figures (new ones go last)."""
     k = {x: i for i, x in enumerate(ids)}; _write(res, sorted(figures(res), key=lambda r: k.get(r["id"], len(k))))
 
 
-def save_figure(res, kind, args=None, style=None, name=None, title=None):
+@one_at_a_time
+def save_figure(res, kind, args=None, style=None, name=None, title=None, auto=False):
     st = coerce_style(style or {}); a = dict(args or {})
     fig = make(res, kind, a, st)
     base = slug(name) if name else default_name(kind, a)
@@ -527,11 +544,12 @@ def save_figure(res, kind, args=None, style=None, name=None, title=None):
         fig.savefig(p, dpi=max(300, int(st['dpi'])), bbox_inches="tight", pad_inches=0.05, facecolor="white"); files["png"] = str(p)
     plt.close(fig)
     rec = dict(id=base, kind=kind, title=title or (st["title"] or auto_title(kind, a)), caption=caption(res, kind, a, st), files=files,
-               args=a, style=st, at=time.strftime("%Y-%m-%d %H:%M"))
+               args=a, style=st, at=time.strftime("%Y-%m-%d %H:%M"), **({"auto": True} if auto else {}))
     recs = figures(res); at = next((i for i, r in enumerate(recs) if r["id"] == base), len(recs)); recs[at:at + 1] = [rec]; _write(res, recs)      # saved again: it keeps its place
     return rec
 
 
+@one_at_a_time
 def remove_figure(res, fid):
     _write(res, [r for r in figures(res) if r["id"] != fid])
 
@@ -541,14 +559,20 @@ STANDARD = [("qc_table", {}), ("tissue", {}), ("cells_per_sample", {}), ("qc_vio
             ("cdr3_length", dict(locus="TRB")), ("cdr3_length", dict(locus="IGH")), ("fastqc_table", {}), ("fastqc", {}), ("alignment", {}), ("reads", dict(per="sample"))]
 
 
-def standard_figures(res, style=None, log=print):
-    av = set(available(res)); made = []
+def standard_figures(res, style=None, log=print, auto=False):
+    """Every standard figure of a run. auto = saved by the app after a run: a figure the person saved before keeps its own look and title."""
+    av = set(available(res)); made = []; own = {r["id"]: r for r in figures(res) if not r.get("auto")} if auto else {}
     many = lambda kind, a: [dict(a, sample=s) for s in tissue.samples(res)] if kind == "tissue" and kind in av else [a]      # a map of every sample
     for kind, a in [(k, x) for k, a in STANDARD for x in many(k, a)]:
         if kind not in av: continue
         if kind == "qc_violin" and a["metric"] not in res.obs: continue
         if kind == "qc_scatter" and a.get("y", "nFeature_RNA") not in res.obs: continue
         if a.get("chain", "") and a["chain"] not in clones.receptors(res.obs) or a.get("locus", "") and a["locus"] not in [k for _, k in clones.loci(res.obs)]: continue
-        try: made.append(save_figure(res, kind, a, style)); log(f"Saved {made[-1]['id']}")
+        old = own.get(default_name(kind, a))
+        try:
+            if old and old.get("kind") == kind: made.append(save_figure(res, kind, old.get("args") or a, record_style(old), old["id"], old["title"]))
+            else: made.append(save_figure(res, kind, a, style, auto=auto))
+            if auto: time.sleep(.05)      # let the window draw in between
+            log(f"Saved {made[-1]['id']}")
         except Exception as e: log(f"Skipped {kind}: {e}")
     return made

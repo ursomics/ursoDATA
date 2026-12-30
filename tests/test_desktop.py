@@ -43,7 +43,9 @@ def test_demo_run_to_report(win):
     w.run_job(False); pump(until=lambda: w.run_state != "running"); assert w.run_state == "done", w._log_all[-5:]
     pump(until=lambda: w.R is not None); assert (w._dir / "out" / "demo_pbmc.h5ad").exists()
     for k in PAGES: w.go(k); pump(.2); assert w.current == k
-    w.go("plots"); b = next(b for b in w.findChildren(A_BTN) if b.text() == "Save all figures"); assert b.isVisible(); b.click(); pump(until=lambda: not w.tasks and len(w.recs) >= 6)
+    w.go("plots"); b = next(b for b in w.findChildren(A_BTN) if b.text() in ("Save default figures", "Apply the change")); pump(until=lambda: not w.tasks and len(w.recs) >= 6); assert b is w.b_all and b.isVisible() and b.text() == "Apply the change"
+    from PySide6.QtWidgets import QMessageBox as Q; ask = Q.question; Q.question = staticmethod(lambda *a, **k: Q.Yes); old = dict(w.fig_style); wide = {k: r["style"]["width"] for k, r in w.recs.items()}; w.fig_style.update(look="seurat", font="Helvetica", font_size=13, width=9.5, title="Mine"); b.click(); Q.question = ask; pump(until=lambda: not w.tasks); w.fig_style.clear(); w.fig_style.update(old)
+    assert all((r["style"]["look"], r["style"]["font"], r["style"]["font_size"], r["style"]["title"], r["style"]["width"]) == ("seurat", "Helvetica", 13, "", wide[k]) for k, r in w.recs.items())
     w._studio_mode("panel"); ids = list(w.recs)[:3]; [w._strip_click(i) for i in ids]; w._pan_make(); pump(until=lambda: not w.tasks and any(k.startswith("Figure") for k in w.recs))
     made = []; w._made = lambda p: made.append(str(p)); w.go("report")
     w._rep_mode("methods"); assert "takes a few seconds" in w.pkg_view.toPlainText(); pump(until=lambda: not w.tasks); s = w.pkg_view.toPlainText(); assert "anndata" in s and "Session info" in s and "Settings" in s and "flask" not in s
@@ -166,7 +168,7 @@ def test_windows_start_in_documents(win, monkeypatch, tmp_path):
     import ursodata.qt.app as A
     from PySide6.QtCore import QStandardPaths
     monkeypatch.setattr(QStandardPaths, "writableLocation", staticmethod(lambda k: str(tmp_path))); seen = []
-    monkeypatch.setattr(A.QFileDialog, "getOpenFileName", staticmethod(lambda p, t, d="", *a: (seen.append(d), ("", ""))[1])); monkeypatch.setattr(A.QFileDialog, "getSaveFileName", staticmethod(lambda p, t, d="", *a: (seen.append(d), ("", ""))[1]))
+    monkeypatch.setattr(A.QFileDialog, "getOpenFileName", staticmethod(lambda p, t, d="", *a: (seen.append(d), ("", ""))[1])); monkeypatch.setattr(A.QFileDialog, "getOpenFileNames", staticmethod(lambda p, t, d="", *a: (seen.append(d), ([], ""))[1])); monkeypatch.setattr(A.QFileDialog, "getSaveFileName", staticmethod(lambda p, t, d="", *a: (seen.append(d), ("", ""))[1]))
     win.open_job(); win.save_job(); assert seen == [str(tmp_path), str(tmp_path / "job.json")]
     monkeypatch.setattr(QStandardPaths, "writableLocation", staticmethod(lambda k: str(tmp_path / "none"))); seen.clear(); win.open_job(); assert seen == [str(A.Path.home())]
 
@@ -206,6 +208,26 @@ def test_start_over(win, tmp_path, monkeypatch):
     w.load_demo(); pump(.4); assert w.model.rowCount() == 4
 
 
+def test_card_again(win, tmp_path, monkeypatch):
+    """The chosen card opens another folder and replaces the data, Cancel keeps it, Add folder adds."""
+    w = win; w.load_template(); a, b, c = (tmp_path / x for x in "abc")
+    for d in (a, b, c): (d / f"s_{d.name}").mkdir(parents=True); [(d / f"s_{d.name}" / f).write_bytes(b"") for f in ("matrix.mtx.gz", "barcodes.tsv.gz", "features.tsv.gz")]
+    pick = []; monkeypatch.setattr(w, "ask_folders", lambda title=None: pick.pop(0)); names = lambda: sorted(r["sample_id"] for r in w.model.rows if r.get("sample_id"))
+    w._chosen = False; pick.append([str(a)]); w.cards["processed"].click(); pump(.2); assert w.folders == [str(a)] and len(names()) == 1
+    old = names(); w.run_state = "done"; pick.append([]); w.cards["processed"].click(); pump(.2)
+    assert w.folders == [str(a)] and names() == old and w.run_state == "done" and w.cards["processed"].isChecked()
+    pick.append([str(b)]); w.cards["processed"].click(); pump(.2); assert w.folders == [str(b)] and len(names()) == 1 and names() != old and w.run_state == "" and w.cards["processed"].isChecked()
+    pick.append([str(c)]); w.add_folder.click(); pump(.2); assert w.folders == [str(b), str(c)] and len(names()) == 2
+
+
+def test_import_table_of_fastq_with_vdj(win, tmp_path, monkeypatch):
+    """A table of FASTQ files turns FASTQ on, and BCR / TCR paths may be written from where the table is."""
+    w = win; (tmp_path / "fastq").mkdir(); (tmp_path / "t").mkdir(); f = tmp_path / "s.csv"; monkeypatch.setattr("ursodata.qt.app.QFileDialog.getOpenFileNames", lambda *a, **k: ([str(f)], ""))
+    w._set_mode("singlecell", False); w.load_template(); f.write_text("sample_id,fastq_dir,fastq_prefix,vdj_bcr,vdj_tcr\na,fastq,a_GEX,fastq/a_BCR,t;nothere/x\n"); w.import_sheet(); r = w.model.rows[0]
+    assert (w.assay(), w.fq()) == ("singlecell", True) and r["fastq_dir"] == str(tmp_path / "fastq") and r["vdj_bcr"] == str(tmp_path / "fastq" / "a_BCR") and r["vdj_tcr"] == str(tmp_path / "t") + ";nothere/x"
+    w.load_template()
+
+
 def test_side_width(win):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
@@ -214,6 +236,13 @@ def test_side_width(win):
     w._side_drag(5000); assert w.side.width() <= 2 * a and w.width() == 1440
     w._side_drag(10); pump(.1); assert w.side.width() >= a * .8 and w.seg_theme.geometry().right() <= w.side.width() and w.seg_size.width() >= w.seg_size.minimumSizeHint().width()
     QTest.mouseDClick(g, Qt.LeftButton); pump(.1); assert w.side.width() == a
+
+
+def test_wide_run_button(win, monkeypatch):
+    """The wide button under the run map shows and does the same as Run at the top."""
+    w = win; w.load_template(); w.go("run"); pump(.2); did = []; monkeypatch.setattr(w, "run_job", lambda dry=False: did.append(dry)); w.run_big.click(); assert did == [False]
+    for st, t in (("running", "Stop"), ("done", "Run again"), ("failed", "Run again"), ("", "Run")): w.run_state = st; w._run_look(); assert w.run_big.text() == w.run_btn.text() == t and w.run_big.objectName() == ("bigmain" if st in ("", "failed") else "big")
+    assert w.run_big.isVisible() and w.run_big.width() >= w.run_map.width() - 2 and w.run_big.height() > w.run_btn.height()
 
 
 def test_run_map_clicks(win, tmp_path, monkeypatch):
@@ -305,6 +334,7 @@ def test_every_figure_on_results(win, tmp_path):
     from ursodata.report import plots as P
     w = win; w.resize(1440, 900); w.load_demo(); pump(.5); w.outdir.setText(str(tmp_path / "out")); w.f_rds.setChecked(False); w.annotate_genes.setChecked(False); w.run_job(False); pump(until=lambda: w.run_state != "running", s=60); w.f_rds.setChecked(True); w.annotate_genes.setChecked(True); assert w.run_state == "done"
     for s in ("A_rep1", "B_rep1"): _fake_fastqc(tmp_path / "out" / "qc" / s, f"{s}_S1_L001_R2_001", "pass")
+    import json; jf = tmp_path / "out" / "job.json"; j = json.loads(jf.read_text()); jf.write_text(json.dumps(dict(j, source="fastq", fastqc=True)))      # a run that started from FASTQ files
     w.load_results(str(tmp_path / "out")); w.go("results"); pump(.3); assert w.res_files["h5ad"].isVisible() and w.res_files["h5ad"].path == w.R.h5ad and not w.res_files["rds"].isVisible() and w.res_codes["h5ad"].isVisible(); assert list(w.res_kinds) == list(w.kinds) and "fastqc" in w.res_kinds and w.res_kind == "qc_violin"
     for look in ("ursodata", "scanpy"):
         w._style_pick("look", look)
@@ -346,6 +376,27 @@ def test_project_name_in_three_places(win):
     win.top_pen.click(); assert win.top_edit.isVisible() and not win.top_pen.isVisible(); QTest.keyClick(win.top_edit, Qt.Key_Escape); assert win.top_pen.isVisible() and win.name.text() == "kidney"
     QTest.mouseClick(win.top_name, Qt.LeftButton); win.top_edit.setText("no"); QTest.keyClick(win.top_edit, Qt.Key_Escape); assert win.name.text() == "kidney" and not win.top_edit.isVisible()
     win.name.setText(old)
+
+
+def test_visium_hd_says_no_cells(win, tmp_path):
+    import shutil
+    from test_spatial import hd_dir
+    d = tmp_path / "old"; hd_dir(d); [shutil.rmtree(p) for p in list(d.rglob("segmented_outputs"))]; win._set_mode("spatial", False); win.load_template(); win.add_paths([str(d)]); pump(until=lambda: "8" in win.hd_data.btns and len(win.model.rows) == 1); pump(.2)
+    assert "cells" not in win.hd_data.btns and "No cell segmentation" in win.hd_note.text()
+
+
+def test_imported_table_fills_the_data_page(win, tmp_path, monkeypatch):
+    """Import table with finished results: the Data page lists the samples and offers Cells, also when FASTQ was chosen before."""
+    from test_spatial import hd_dir
+    w = win; monkeypatch.setattr("ursodata.qt.app.QFileDialog.getOpenFileNames", lambda *a, **k: ([str(tmp_path / t / "samples.csv")], ""))
+    for s in ("a", "b"):
+        hd_dir(tmp_path / "hd" / s); d = tmp_path / "parse" / s / "DGE_filtered"; d.mkdir(parents=True); (d / "DGE.mtx").write_text("%%MatrixMarket matrix coordinate integer general\n1 1 1\n1 1 3\n"); (d / "all_genes.csv").write_text("gene_id,gene_name\nE1,G1\n")
+    for t, src, label in (("hd", "spaceranger", "Visium HD"), ("parse", "parse", "Parse")):
+        (tmp_path / t / "samples.csv").write_text("sample_id,path,condition\na,a,x\nb,b,y\n"); w._set_mode("singlecell", True); w.load_template(); w._reset_data(); w.import_sheet(); w.go("data"); pump(.3)
+        assert (w.fq(), w.source.currentData(), set(w.type_of.values())) == (False, src, {label}) and w.found.isVisible() and not w.drop_lbl.isVisible() and w.sample_tree.topLevelItemCount() == 2 and [r["condition"] for r in w.model.rows] == ["x", "y"], t
+        assert w.r_hd.isVisible() == (t == "hd") and (t != "hd" or "cells" in w.hd_data.btns)
+    w.set_samples(False); assert not w.model.rows; w.set_samples(True); assert [r["condition"] for r in w.model.rows] == ["x", "y"]
+    w._set_mode("singlecell", False); w.load_template(); w._reset_data(); w.go("data")
 
 
 def test_visium_hd_choice_and_map(win, tmp_path):
@@ -425,17 +476,85 @@ def test_small_buttons_have_a_shape(win):
     assert im.pixelColor(im.width() // 2, 3).name() == T.C["btn"].lower() != T.C["bg"].lower(); win.go("data")
 
 
-def test_status_message_leaves_the_buttons_free(win):
-    """In the middle at the bottom, never on Back, About this step or Next, also when it is long or the window is small."""
+def test_xenium_and_cosmx_are_recognized(win, tmp_path, monkeypatch):
+    """Dropped or chosen folders of Xenium and CosMx are spatial data, with the right reader, whatever was chosen before."""
+    from ursodata.demo_data import cosmx_dir, visium_dir, xenium_dir
+    w = win; xenium_dir(tmp_path / "x" / "x1"); xenium_dir(tmp_path / "x" / "x2", seed=8); cosmx_dir(tmp_path / "c"); visium_dir(tmp_path / "v"); from test_spatial import atera_dir; atera_dir(tmp_path / "a")
+    for d, src, n, label in (("x", "xenium", 2, "Xenium"), ("a", "atera", 1, "Atera"), ("c", "cosmx", 1, "CosMx"), ("v", "spaceranger", 1, "Visium"), ("x/x1", "xenium", 1, "Xenium")):
+        w._set_mode("singlecell", False); w.load_template(); w._reset_data(); w.add_paths([str(tmp_path / d)]); pump(.1)
+        assert (w.assay(), w.source.currentData(), len(w.model.rows)) == ("spatial", src, n) and set(w.type_of.values()) == {label}, d; assert not {"hd_bin_um", "slide"} & set(w.model.cols); w.go("options"); assert w.f_zarr_row.isVisible(); w.go("data")
+    # a table with folders written from where it is, imported while Single-cell is chosen
+    w._set_mode("singlecell", False); w.load_template(); w._reset_data(); (tmp_path / "x" / "samples.csv").write_text("sample_id,path,condition,species\nmouse_with_a_long_name,x1,healthy,mouse\nb,x2,disease,Mouse\n")
+    monkeypatch.setattr("ursodata.qt.app.QFileDialog.getOpenFileNames", lambda *a, **k: ([str(tmp_path / "x" / "samples.csv")], "")); w.import_sheet()
+    assert (w.assay(), w.source.currentData()) == ("spatial", "xenium") and [(r["condition"], r["path"]) for r in w.model.rows] == [("healthy", str(tmp_path / "x" / "x1")), ("disease", str(tmp_path / "x" / "x2"))] and w.reference() == "mouse"; w._species_picked("human")
+    w.go("options"); pump(until=lambda: len(w._peek["samples"]) == 2)
+    # Stereo-seq: cells and bins to choose from, under its own name
+    from test_spatial import _stereo
+    _stereo(tmp_path / "st" / "s1", "SN1"); w.load_template(); w._reset_data(); w._set_mode("singlecell", False); w.go("data"); w.add_paths([str(tmp_path / "st")]); pump(.1)
+    assert (w.assay(), w.source.currentData(), set(w.type_of.values())) == ("spatial", "stereoseq", {"Stereo-seq"}) and w.r_hd.isVisible() and w.r_hd.lbl.text() == "Stereo-seq" and w.hd_have == ["cells", "10", "25", "50", "100"] and w._hd_choice() == "cells"
+    w.load_template(); w._reset_data(); w._set_mode("spatial", False); w.import_sheet(); w._species_picked("human")
+    # finished results never ask for a genome, FASTQ files do; sample names are shown in full
+    w.settings.setValue("sample_col_w", 70); w.go("data"); w.render_data(); pump(.6); assert not w.r_species.isVisible() and w.build_job().reference == "auto"; t = w.sample_tree; assert t.columnWidth(0) > 150
+    w.settings.remove("sample_col_w"); w.go("options")
+    w.f_rds.setChecked(False); w.f_zarr.setChecked(True); w.save_figures.setChecked(False); w.outdir.setText(str(tmp_path / "o")); w.run_job(False); pump(until=lambda: w.run_state != "running"); assert w.run_state == "done", w._log_all[-5:]
+    assert list((tmp_path / "o").glob("*.zarr")); w.f_zarr.setChecked(False); w.f_rds.setChecked(True); w.save_figures.setChecked(True); w._set_mode("singlecell", False); w.load_template(); w._reset_data(); w.go("data")
+    w._set_mode("singlecell", True); pump(.1); assert not w.r_species.isHidden() and w.build_job().reference == "human"; w._set_mode("singlecell", False); w.load_template()
+
+
+def test_figures_saved_after_a_run(win, tmp_path):
+    """The standard figures are saved by themselves, no panel figure; a figure the person saved keeps its look; the switch turns it off."""
+    from ursodata.report import plots
+    w = win; w.load_demo(); pump(.5); w.f_rds.setChecked(False); assert w.save_figures.isChecked() and w.build_job().save_figures
+    def run(d):
+        w.outdir.setText(str(tmp_path / d)); w.run_job(False); pump(until=lambda: w.run_state != "running"); assert w.run_state == "done"; pump(until=lambda: w.R is not None and w.R.outdir == tmp_path / d); pump(.7); pump(until=lambda: not w.tasks); return plots.figures(w.R)
+    r = run("on"); assert len(r) >= 6 and all(x["auto"] and x["kind"] != "composite" for x in r) and all((tmp_path / "on" / "figures" / f"{x['id']}.{e}").exists() for x in r for e in ("png", "pdf")) and len(w.recs) == len(r) and "figures are saved" in w.status.currentMessage()
+    v = next(x for x in r if x["kind"] == "qc_violin"); plots.save_figure(w.R, "qc_violin", v["args"], dict(v["style"], look="seurat"), v["id"], "Mine"); r = {x["id"]: x for x in run("on")}
+    assert (r[v["id"]]["style"]["look"], r[v["id"]]["title"]) == ("seurat", "Mine") and {x["style"]["look"] for k, x in r.items() if k != v["id"]} == {w.fig_style["look"]}
+    w.save_figures.setChecked(False); w._preview(); assert "figures" not in w.pv_txt["files"].text(); assert not run("off") and not (tmp_path / "off" / "figures").exists(); w.save_figures.setChecked(True); w.f_rds.setChecked(True); win.go("data")
+
+
+def test_status_bar(win):
+    """A row of its own at the bottom: it covers no page, shows messages, work without an end in sight and the steps of a run."""
+    import time
     from PySide6.QtCore import QPoint, QRect
-    from PySide6.QtWidgets import QFrame, QPushButton
-    size = win.size(); t = win.status
+    from ursodata.qt import theme as T
+    size = win.size(); b = win.status; at = lambda w: QRect(w.mapTo(win, QPoint(0, 0)), w.size())
     for w, h in ((1400, 900), (win.minimumWidth(), max(win.minimumHeight(), 640))):
         win.resize(w, h); pump(.2)
-        for page in ("data", "samples", "options", "run", "results"):
-            for m, busy in (("Saved", ""), ("Saved " + "a long name " * 9, ""), ("", "Installing Seurat 5 (R)")):
-                t.showMessage(m); t.set_busy(busy); win.go(page); pump(.1); r = t.geometry(); assert t.isVisible() and win.rect().contains(r), (page, m)
-                for f in win.findChildren(QFrame, "foot"):
-                    for b in f.findChildren(QPushButton) if f.isVisible() else (): assert not r.intersects(QRect(b.mapTo(win, QPoint(0, 0)), b.size())), (page, m, b.text())
-        if os.environ.get("SHOT"): t.set_busy(""); win.go("data"); t.showMessage("Ready for a new project"); pump(.3); win.grab().save(f"{os.environ['SHOT']}_{w}.png")
-    t.set_busy(""); t.clearMessage(); win.resize(size); win.go("data")
+        for page in PAGES: win.go(page); pump(.05); assert b.isVisible() and win.rect().contains(at(b)) and not at(b).intersects(at(win.stack)) and not at(b).intersects(at(win.side)), page
+        for m in ("", "Saved " + "a long name " * 9):
+            b.showMessage(m); b.set_busy("Installing Seurat 5 (R)", "12:34"); text, bar, clock = b.track(); assert b.move_t.isActive() and text.right() < bar.x() and bar.width() > 100 and bar.right() < clock.x() and clock.right() <= b.width()
+    b.clearMessage(); b.set_busy("Counting", "0:05", .5); assert not b.move_t.isActive(); pump(.1); _, bar, _ = b.track(); im = b.grab().toImage(); k = im.devicePixelRatio(); c = lambda f: im.pixelColor(int((bar.x() + bar.width() * f) * k), int(bar.center().y() * k)).name()
+    assert c(.25) == T.C["accent"].lower() and c(.75) == T.C["btn"].lower()
+    old = (win.run_state, win.run_prog, getattr(win, "t0", 0)); win.run_state, win.run_prog, win.t0 = "running", (2, 4, "x", .5), time.time() - 65; job, win.job_rec = win.job_rec, None; win._busy_tick(); assert (b.frac, b.clock) == (.375, "1:05")
+    win.run_state, win.run_prog, win.t0 = old; win.job_rec = job; win._busy_tick(); assert not b.busy and not b.move_t.isActive(); win.resize(size); win.go("data")
+
+
+def test_import_several_tables(win, tmp_path, monkeypatch):
+    """Several sample tables at once or one after the other; samples that are there already are filled in, not listed twice."""
+    from test_spatial import _stereo
+    w = win; sets = {"brain": ("sham", "tacs"), "liver": ("old", "young")}; pick = []; asked = []
+    for d, ss in sets.items():
+        for i, s in enumerate(ss): _stereo(tmp_path / d / s, f"SN{d}{i}")
+        (tmp_path / d / "samples.csv").write_text("sample_id,path,species,condition,dose\n" + "".join(f"{s},{s},mouse,c_{s},1\n" for s in ss))
+    monkeypatch.setattr("ursodata.qt.app.QFileDialog.getOpenFileNames", lambda *a, **k: ([str(p) for p in pick], "")); monkeypatch.setattr(w, "_ask_add", lambda *a: asked.append(a) or ans[0]); ans = [True]
+    got = lambda: {r["sample_id"]: r.get("condition") for r in w.model.rows}; full = {s: f"c_{s}" for ss in sets.values() for s in ss}
+    def start(*add): w.load_template(); w._reset_data(); w._set_mode("singlecell", False); w.go("data"); [w.add_paths([str(a)]) for a in add]; pump(.1)
+    # both folders are open: one table fills in two of them, the second table the other two
+    start(tmp_path / "brain", tmp_path / "liver"); assert set(got()) == set(full) and {r["species"] for r in w.model.rows} == {""}
+    pick[:] = [tmp_path / "brain" / "samples.csv"]; w.import_sheet(); assert got() == dict(full, old="", young="") and not asked
+    assert len(w.model.rows) == 4 and got()["sham"] == "c_sham" and not got()["old"]
+    pick[:] = [tmp_path / "liver" / "samples.csv"]; w.import_sheet(); assert got() == full and not asked and w.sample_tree.topLevelItemCount() == 4 and w.reference() == "mouse"
+    start(tmp_path); assert set(got()) == set(full) and len(w.folders) == 1      # or the folder that holds both
+    # both at once in an empty project
+    start(); pick[:] = [tmp_path / d / "samples.csv" for d in sets]; w.import_sheet(); assert got() == full and (w.assay(), w.source.currentData()) == ("spatial", "stereoseq") and len(w.folders) == 2 and w.sample_tree.topLevelItemCount() == 4
+    # other samples than the ones that are there: add, replace or cancel
+    start(tmp_path / "brain"); pick[:] = [tmp_path / "liver" / "samples.csv"]; w.import_sheet(); assert asked == [(2, 2)] and len(got()) == 4 and w.sample_tree.topLevelItemCount() == 4
+    start(tmp_path / "brain"); ans[0] = None; w.import_sheet(); assert set(got()) == {"sham", "tacs"}
+    ans[0] = False; w.import_sheet(); assert got() == {"old": "c_old", "young": "c_young"} and w.sample_tree.topLevelItemCount() == 2
+    # a table without folders goes by the sample names; the same name for another folder gets _2
+    (tmp_path / "names.csv").write_text("sample_id,condition\nold,x\n"); pick[:] = [tmp_path / "names.csv"]; w.import_sheet(); assert got() == {"old": "x", "young": "c_young"}
+    (tmp_path / "t.csv").write_text("sample_id,path\nold,brain/sham\n"); ans[0] = True; pick[:] = [tmp_path / "t.csv"]; w.import_sheet(); assert set(got()) == {"old", "young", "old_2"}
+    # only the kinds of cells and bins that every sample has are offered
+    [f.unlink() for f in (tmp_path / "brain").rglob("*.tissue.g*")]; start(tmp_path); assert w.hd_have == ["cells"] and "all samples" in w.hd_note.text(); start(tmp_path / "liver"); assert len(w.hd_have) == 5 and not w.hd_note.text()
+    w._species_picked("human"); w.load_template(); w._reset_data(); w._set_mode("singlecell", False); w.go("data")

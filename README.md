@@ -2,13 +2,13 @@
 
 **Turn FASTQ files, or the output you got from a core facility or company, into an AnnData `.h5ad` and a Seurat v5 `.rds`.**
 
-Bulk RNA-seq, single-cell and spatial (Visium, Visium HD, Xenium, CosMx). A desktop app for Mac, Windows and Linux, a web UI, and a command line. MIT licence.
+Bulk RNA-seq, single-cell and spatial (Visium, Visium HD, Xenium, Atera, CosMx, Stereo-seq). A desktop app for Mac, Windows and Linux, a web UI, and a command line. MIT licence.
 
 ## What it does
 
 | | |
 |---|---|
-| **You start with** | FASTQ files, or the output of Cell Ranger, Space Ranger, STARsolo, kb, alevin-fry, Parse, Xenium or CosMx |
+| **You start with** | FASTQ files, or the output of Cell Ranger, Space Ranger, STARsolo, kb, alevin-fry, Parse, Xenium, Atera, CosMx or Stereo-seq (SAW) |
 | **You add** | A sample sheet and a genome (human, macaque, pig, mouse, rat, mixed, or your own) |
 | **You get** | AnnData `.h5ad` for Python, Seurat v5 `.rds` for R, and SpatialData `.zarr` for spatial data |
 | **Then** | Quality figures, panel figures, and a Word, PowerPoint or PDF report |
@@ -21,16 +21,16 @@ The [user manual](docs/MANUAL.md) shows every step with screenshots. [docs/BUILD
 
 ## Download
 
-**Version 0.2.7**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
+**Version 0.2.8**, direct downloads (all versions are on the [Releases](../../releases) page, under **Assets**):
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.2.7-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.7/ursoDATA-0.2.7-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
-| macOS, Intel | [ursoDATA-0.2.7-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.7/ursoDATA-0.2.7-mac-intel.dmg) | As above. |
-| Windows 10/11 | [ursoDATA-0.2.7-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.2.7/ursoDATA-0.2.7-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
-| Linux (x86_64) | [ursoDATA-0.2.7-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.2.7/ursoDATA-0.2.7-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.2.7-linux-x86_64.AppImage`, then double-click it. |
-| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.2.7-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.2.7/ursoDATA-0.2.7-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.2.7-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
-| Linux: any distro (x86_64) | [ursoDATA-0.2.7-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.2.7/ursoDATA-0.2.7-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.2.7-linux-x86_64.tar.gz`, then `./ursoDATA-0.2.7-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
+| macOS, Apple Silicon (M1 and later) | [ursoDATA-0.2.8-mac-arm64.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.8/ursoDATA-0.2.8-mac-arm64.dmg) | Open the dmg and drag ursoDATA to Applications. If macOS says it can't check the app, see [First launch](docs/MANUAL.md#22-first-launch). |
+| macOS, Intel | [ursoDATA-0.2.8-mac-intel.dmg](https://github.com/ursomics/ursoDATA/releases/download/v0.2.8/ursoDATA-0.2.8-mac-intel.dmg) | As above. |
+| Windows 10/11 | [ursoDATA-0.2.8-windows-setup.exe](https://github.com/ursomics/ursoDATA/releases/download/v0.2.8/ursoDATA-0.2.8-windows-setup.exe) | Installer. If SmartScreen appears: **More info → Run anyway**. |
+| Linux (x86_64) | [ursoDATA-0.2.8-linux-x86_64.AppImage](https://github.com/ursomics/ursoDATA/releases/download/v0.2.8/ursoDATA-0.2.8-linux-x86_64.AppImage) | `chmod +x ursoDATA-0.2.8-linux-x86_64.AppImage`, then double-click it. |
+| Linux: Debian / Ubuntu (x86_64) | [ursoDATA-0.2.8-linux-amd64.deb](https://github.com/ursomics/ursoDATA/releases/download/v0.2.8/ursoDATA-0.2.8-linux-amd64.deb) | `sudo apt install ./ursoDATA-0.2.8-linux-amd64.deb`, then open ursoDATA from the app menu (or run `ursodata`). |
+| Linux: any distro (x86_64) | [ursoDATA-0.2.8-linux-x86_64.tar.gz](https://github.com/ursomics/ursoDATA/releases/download/v0.2.8/ursoDATA-0.2.8-linux-x86_64.tar.gz) | `tar xzf ursoDATA-0.2.8-linux-x86_64.tar.gz`, then `./ursoDATA-0.2.8-linux-x86_64/install.sh` (no sudo; `--remove` uninstalls). |
 
 On a Mac, opening the dmg shows this window. Drag **ursoDATA** onto **Applications**:
 
@@ -62,7 +62,7 @@ The web UI makes the same files in five steps. The [user manual](docs/MANUAL.md)
 | **Start from FASTQ** | Single-cell: **STARsolo**, **Kallisto\|bustools** (`kb`), **Alevin-fry** (`simpleaf`). Bulk: **STAR**, **HISAT2 + featureCounts**, **Salmon**, **Kallisto**. FastQC + MultiQC reports for every run. Spatial data starts from existing output. |
 | **BCR and TCR** (VDJ) | Added to the cells of the matching sample, from Cell Ranger `vdj` or TRUST4 results, or from **VDJ FASTQ files, assembled with TRUST4** (human and mouse; Mac and Linux). VDJ libraries are told apart from gene expression by their reads and names. Every cell gets its clone (named per sample), clone size, V and J genes, CDR3 (amino acids and DNA) and antibody class. **BCR or TCR without gene expression** works too: an `.h5ad`, a clone table and a cell table. |
 | **10x chemistry** | Detected from the reads (R1 length, poly-T vs 5' TSO, and which 10x barcode list the barcodes match: 3' v2, v3/v3.1, v4, 5'). The matching **barcode whitelist** is picked for STARsolo / alevin-fry and downloaded with one click into `~/.ursodata/whitelists`. Also `ud chemistry` and `ud whitelist`. |
-| **Start from pipeline output** | Cell Ranger `count`/`multi` (folder or `.h5`, filtered or raw, Antibody Capture), **Cell Ranger ARC** (RNA and ATAC of the same nuclei in one object; the peaks of several samples are merged and counted again), STARsolo `Solo.out`, `kb count`, Alevin-fry/simpleaf, **Parse Biosciences** split-pipe (`DGE_filtered`; each cell keeps its barcode `bc_wells` and the well of each round), Space Ranger (Visium, and Visium HD as segmented cells or bins of any size), **Xenium** bundles, **CosMx** flat files, bulk tables (STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, plain counts). |
+| **Start from pipeline output** | Cell Ranger `count`/`multi` (folder or `.h5`, filtered or raw, Antibody Capture), **Cell Ranger ARC** (RNA and ATAC of the same nuclei in one object; the peaks of several samples are merged and counted again), STARsolo `Solo.out`, `kb count`, Alevin-fry/simpleaf, **Parse Biosciences** split-pipe (`DGE_filtered`; each cell keeps its barcode `bc_wells` and the well of each round), Space Ranger (Visium, and Visium HD as segmented cells or bins of any size), **Xenium** bundles, **Atera** folders, **CosMx** flat files, **Stereo-seq** (SAW `.gef` and `.gem.gz`, as cells or bins), bulk tables (STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, plain counts). |
 | **Reference genomes** | Human (GRCh38), rhesus macaque (Mmul_10), pig (Sscrofa11.1), mouse (GRCm39) and rat (GRCr8). **Download** them (with progress; skipped if already installed) or **Upload files** you already have. Tick two or more species for xenograft / barnyard samples and ursoDATA builds a combined reference. Or add your own **FASTA + GTF**. Aligner indexes are built once and reused. |
 | **Spliced / unspliced** | One switch when starting from FASTQ. STARsolo Velocyto, Kallisto\|bustools `nac` or `lamanno`, Alevin-fry USA mode. Stored as `spliced`, `unspliced`, `ambiguous` layers. (Cell Ranger output has total counts only.) |
 | **Annotation** | Gene symbols, Ensembl IDs, biotype, chromosome, MT / ribosomal / hemoglobin flags, `percent.mt`. Choose which gene IDs to store (symbol, Ensembl, any GTF attribute such as `entrez_id`) and which one names the rows. Optional cell-type labels from a labelled `.h5ad` or a marker-gene JSON. |
@@ -147,13 +147,13 @@ bash packaging/linux/build_appimage.sh                             # Linux: .App
 bash packaging/linux/build_deb_tar.sh                              # Linux: .deb and .tar.gz (after the AppImage)
 ```
 
-Or push a version tag (`git tag v0.2.7 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
+Or push a version tag (`git tag v0.2.8 && git push --tags`) and GitHub Actions builds all three and attaches them to a Release. Signing setup and details: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Notes on the Seurat object
 
 * The RNA assay is a v5 `Assay5`. With several samples the layers are split per sample (`counts.ctrl`, `counts.trt`, …); turn off *split layers* for one joined layer.
 * Seurat turns underscores in gene names into dashes. Original symbols and Ensembl IDs are kept in the feature metadata (`gene_name`, `gene_ids`).
-* Xenium / CosMx cells get centers and outlines as a Seurat v5 `FOV`, and in `obsm["spatial"]` and `uns["outlines"]`. Control probes become extra assays. Visium uses Seurat's `Load10X_Spatial()`; Visium HD cells and bins get the same image object and assay names.
+* Xenium / Atera / CosMx / Stereo-seq cells get centers and outlines as a Seurat v5 `FOV`, and in `obsm["spatial"]` and `uns["outlines"]`. Control probes become extra assays. Visium uses Seurat's `Load10X_Spatial()`; Visium HD cells and bins get the same image object and assay names.
 * `.zarr` (SpatialData): pictures, shapes (cells, bins or spots) and one table; every sample is a coordinate system of its own. Checked by opening it with spatialdata 0.9.
 * `.h5ad`: `X` = raw counts, or log-normalized when processing is on (raw counts then in `layers["counts"]`).
 

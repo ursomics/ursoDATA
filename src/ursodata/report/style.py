@@ -1,5 +1,6 @@
 """Figure style fields and defaults (no matplotlib, so the app can build its style form at startup quickly)."""
 from __future__ import annotations
+import functools, threading
 import copy
 
 
@@ -69,3 +70,14 @@ def on_white(im):
     from PIL import Image
     if im.mode not in ("RGBA", "LA", "PA") and "transparency" not in im.info: return im.convert("RGB")
     im = im.convert("RGBA"); paper = Image.new("RGB", im.size, (255, 255, 255)); paper.paste(im, mask=im.getchannel("A")); return paper
+
+
+LOCK = threading.RLock()
+
+
+def one_at_a_time(fn):
+    """Matplotlib can't draw in two threads at once: figures saved in the background wait for the ones on the screen, and the other way around."""
+    @functools.wraps(fn)
+    def f(*a, **k):
+        with LOCK: return fn(*a, **k)
+    return f

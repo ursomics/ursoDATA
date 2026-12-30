@@ -253,7 +253,7 @@ class ResultsMixin:
             return self.res_table.set([dict(name=x, color=cols[x], cells=int(t.loc[x, "Cells"]), curve=(), at=0, **{c: f"{int(t.loc[x, c]):,}" for c, _ in num}) for x in cols], "", num)
         o = self.R.obs; k = a.get("metric") or "nFeature_RNA"; k = k if k in o else next((x for x in ("nFeature_RNA", "nCount_RNA") if x in o), None)
         if k is None: return self.res_table.setVisible(False)
-        c = a.get("color_by") or a.get("color") or "auto"; c = c if c in o or c == "auto" else "auto"; s = o["sample_id"].astype(str); cols = P.sample_colors(self.R, dict(color_by=c), st); top = float(np.nanmax(o[k])) or 1.0; g = np.linspace(0, top, 90); med = lambda q, c, f: f.format(q[c].median()) if c in q else ""; rows = []
+        c = "auto" if self.res_kind == "tissue" else a.get("color_by") or a.get("color") or "auto"; c = c if c in o or c == "auto" else "auto"; s = o["sample_id"].astype(str); cols = P.sample_colors(self.R, dict(color_by=c), st); top = float(np.nanmax(o[k])) or 1.0; g = np.linspace(0, top, 90); med = lambda q, c, f: f.format(q[c].median()) if c in q else ""; rows = []
         for name in cols:
             q = o[s == name]; v = q[k].astype(float).dropna().values; y = L.density(v, g) if len(v) else np.zeros(90); m = float(np.median(v)) if len(v) else 0
             rows.append(dict(name=name, color=cols[name], cells=len(q), curve=y / max(y.max(), 1e-12), at=min(1.0, m / top), genes=med(q, "nFeature_RNA", "{:,.0f}"), umis=med(q, "nCount_RNA", "{:,.0f}"), mt=med(q, "percent.mt", "{:.1f}%"), atac=med(q, "nCount_ATAC", "{:,.0f}")))

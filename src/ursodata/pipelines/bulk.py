@@ -1,5 +1,6 @@
 """Bulk RNA-seq FASTQ -> counts (STAR GeneCounts | HISAT2+featureCounts | Salmon | Kallisto)."""
 from __future__ import annotations
+import re
 from pathlib import Path
 from ..config import Job
 from ..tools import run, star_read_cmd, star_check_reads
@@ -17,14 +18,14 @@ def _reads(s):
 
 def run_bulk(job: Job, log=print) -> dict:
     """Returns {'kind': 'star'|'featurecounts'|'salmon'|'kallisto', 'files': {...}, 'tx2gene_gtf': path|None}"""
-    root = Path(job.outdir) / "quant"; root.mkdir(parents=True, exist_ok=True)
+    root = Path(job.outdir) / "quant"; root.mkdir(parents=True, exist_ok=True); qc = Path(job.outdir) / "qc"
     ref = R.get_ref(job.reference) if not job.dry_run or (R.ref_root() / job.reference / "ref.json").exists() else {"gtf": "genes.gtf"}
     files, kind = {}, job.backend
     if job.fastqc:
         allfq = []
         for s in job.samples:
             r1, r2 = _reads(s); allfq += r1 + r2
-        run_fastqc(allfq, Path(job.outdir) / "qc", job.threads, log=log, dry_run=job.dry_run, multiqc=False)
+        run_fastqc(allfq, qc, job.threads, log=log, dry_run=job.dry_run, multiqc=False)
     if kind == "star":
         idx = R.build_index(job.reference, "star", job.threads, log=log, dry_run=job.dry_run)
         for s in job.samples:
@@ -68,5 +69,5 @@ def run_bulk(job: Job, log=print) -> dict:
             files[sid] = od / "abundance.tsv"
     else:
         raise ValueError(f"Unknown bulk backend '{kind}' (use star, hisat2, salmon, kallisto)")
-    if job.fastqc: run_multiqc(Path(job.outdir) / "qc", root, log=log, dry_run=job.dry_run)
+    if job.fastqc: run_multiqc(qc, *[qc / (re.sub(r"(\.(fastq|fq|txt|gz|bz2))+$", "", Path(f).name) + "_fastqc.zip") for s in job.samples for r in _reads(s) for f in r or []], *[root / str(s["sample_id"]) for s in job.samples], root / "featureCounts.txt.summary", log=log, dry_run=job.dry_run)
     return {"kind": kind, "files": files, "gtf": ref["gtf"]}

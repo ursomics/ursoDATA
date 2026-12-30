@@ -42,7 +42,7 @@ class Job:
     backend: str = "starsolo"            # FASTQ aligner: starsolo|kallisto|alevin | star|hisat2|salmon|kallisto
     samples: list = field(default_factory=list)   # list of dict rows (metadata sheet)
     # reference
-    reference: str = "human"             # name in reference store
+    reference: str = "human"             # name in reference store; "auto" = from the gene IDs (results of another program)
     gtf: str = ""                        # optional override annotation (GTF) for gene annotation
     fasta: str = ""                      # optional custom FASTA (with gtf) -> registered as custom reference
     # run
@@ -68,6 +68,7 @@ class Job:
     formats: list = field(default_factory=lambda: ["h5ad", "rds"])      # and "zarr" (SpatialData) for spatial data
     split_layers: bool = True            # Seurat v5: one counts.<sample> layer per sample (nested layers)
     normalize: bool = True               # add Seurat 'data' layers (NormalizeData)
+    save_figures: bool = True            # desktop app: save the standard figures when the run is done
     rscript: str = "Rscript"
     # annotation
     annotate_genes: bool = True

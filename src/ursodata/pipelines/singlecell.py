@@ -150,5 +150,5 @@ def run_singlecell(job: Job, log=print) -> dict:
             vdj = [f for c in ("vdj_bcr", "vdj_tcr") for fs in (fastqs(s.get(c)) or {}).values() for f in fs]
             run_fastqc(sum(fq.values(), []) + vdj, qc / sid, job.threads, log=log, dry_run=job.dry_run, multiqc=False)   # one MultiQC for all samples below
         out[sid] = RUNNERS[job.backend](job, s, outd, log)
-    if job.fastqc: run_multiqc(qc, root, log=log, dry_run=job.dry_run)      # FastQC and STAR on one page
+    if job.fastqc: run_multiqc(qc, *[d / str(s["sample_id"]) for s in job.samples for d in (qc, root)], log=log, dry_run=job.dry_run)      # FastQC and STAR on one page
     return out

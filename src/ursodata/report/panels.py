@@ -7,7 +7,7 @@ from __future__ import annotations
 import io, math, time
 from pathlib import Path
 
-from .style import on_white
+from .style import on_white, one_at_a_time
 
 MM = 1 / 25.4
 WIDTHS = [(89, "Single column (89 mm)"), (120, "1.5 columns (120 mm)"), (183, "Double column (183 mm)")]
@@ -243,6 +243,7 @@ def draw(res, panels, lay=None, letters=True):
     return fig
 
 
+@one_at_a_time
 def preview_png(res, panels, lay=None, dpi=150):
     import matplotlib.pyplot as plt
     fig = draw(res, panels, lay); buf = io.BytesIO(); fig.savefig(buf, format="png", dpi=dpi, facecolor="white"); plt.close(fig)
@@ -296,6 +297,7 @@ def auto_legend(res, ids, letters="upper", panels=None, lay=None):
 
 
 # ---------------------------------------------------------------- saving
+@one_at_a_time
 def save(res, panels, lay=None, number=None, title="", legend="", log=print):
     """Make Figure <number> as PNG and PDF and add it to the saved figures. Returns its record."""
     import matplotlib.pyplot as plt

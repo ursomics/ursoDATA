@@ -181,7 +181,7 @@ def sheet():
     #foot {{ border: none; border-top: 1px solid {c['line']}; background: {c['bg']}; }} #page, #pagein {{ background: {c['bg']}; border: none; }}
     #hline {{ background: {c['line']}; border: none; }} #card {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: {u(10)}px; }}
     #soft {{ background: {c['side']}; border: none; border-radius: {u(10)}px; }} #popup {{ background: {c['side']}; border: 1px solid {c['border']}; border-radius: {u(10)}px; }}
-    #updatebar {{ background: {c['side']}; border: none; border-bottom: 1px solid {c['line']}; }} #toast {{ background: {c['btn']}; border: 1px solid {c['border']}; border-radius: {u(9)}px; }}
+    #updatebar {{ background: {c['side']}; border: none; border-bottom: 1px solid {c['line']}; }} #status {{ background: {c['bg']}; border: none; border-top: 1px solid {c['line']}; }}
     QScrollArea {{ background: transparent; border: none; }}
     QLabel {{ background: transparent; }} QLabel#muted, QLabel#hint {{ color: {c['muted']}; }} QLabel#warn {{ color: {c['warn']}; }} QLabel#ok {{ color: {c['ok']}; }} QLabel#err {{ color: {c['err']}; }}
     QPushButton, QToolButton#btn {{ min-height: {h}px; padding: 0 {u(16)}px; border: none; border-radius: {r}px; background: {c['btn']}; color: {c['text']}; }}
@@ -190,6 +190,8 @@ def sheet():
     QPushButton#menu {{ padding-right: {u(28)}px; }}
     QPushButton#primary {{ background: {c['accent']}; color: {c['on']}; font-weight: 600; }} QPushButton#primary:hover {{ background: {c['accenth']}; }}
     QPushButton#primary:disabled {{ background: {c['btn']}; color: {c['faint']}; }}
+    QPushButton#big, QPushButton#bigmain {{ min-height: {u(46)}px; font-size: {u(15)}px; font-weight: 600; border-radius: {u(10)}px; }}
+    QPushButton#bigmain {{ background: {c['accent']}; color: {c['on']}; }} QPushButton#bigmain:hover {{ background: {c['accenth']}; }} QPushButton#bigmain:disabled {{ background: {c['btn']}; color: {c['faint']}; }}
     QPushButton#link {{ min-height: {u(26)}px; padding: 0 {u(11)}px; border-radius: {u(6)}px; }}
     QPushButton#plain {{ background: transparent; min-height: {u(24)}px; padding: 0; text-align: left; }} QPushButton#plain:hover {{ color: {c['accent']}; }}
     QPushButton#small {{ min-height: {u(26)}px; padding: 0 {u(10)}px; border-radius: {u(6)}px; }}

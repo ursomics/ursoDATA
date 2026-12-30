@@ -32,7 +32,7 @@ from .studio import StudioMixin
 from .theme import C, u
 from .toolbar import Tool, ToolBar, undo_keys
 from .update_bar import Updates
-from .widgets import Form, SIDE_IN, NavItem, PackageRow, Segmented, SideGrip, SideIcon, SideRow, StepItem, Toast, button, dim, h2, hline, scaled
+from .widgets import Form, SIDE_IN, NavItem, PackageRow, Segmented, SideGrip, SideIcon, SideRow, StatusBar, StepItem, button, dim, h2, hline, scaled
 
 
 class Bridge(QObject):
@@ -83,7 +83,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.seg_size = Segmented([("A", "small"), ("A", "normal"), ("A", "large")], self._text_size_key(), tight=True, fill=True, side=True, tips=["Smaller text", "Normal text", "Larger text"]); self.seg_size.picked.connect(self.set_text_size)
         for k, x in (("small", .8), ("normal", 1.0), ("large", 1.25)): scaled(self.seg_size.btns[k], x)
         self.seg_theme = Segmented([("sun", "light"), ("Auto", "system"), ("moon", "dark")], self.settings.value("appearance", "dark"), icons=("sun", "moon"), tight=True, fill=True, side=True, tips=["Light", "Same as the computer", "Dark"]); self.seg_theme.picked.connect(self.set_appearance)
-        self.side_foot = bh = QHBoxLayout(); bh.addWidget(self.seg_size, 2); bh.addWidget(self.seg_theme, 3); self.color_btn = SideIcon("palette", "Theme colors: accent, left menu and window"); self.color_btn.clicked.connect(self.pick_colors); bh.addWidget(self.color_btn); sv.addLayout(bh); g.addWidget(self.side, 0, 0, 3, 1)
+        self.side_foot = bh = QHBoxLayout(); bh.addWidget(self.seg_size, 2); bh.addWidget(self.seg_theme, 3); self.color_btn = SideIcon("palette", "Theme colors: accent, left menu and window"); self.color_btn.clicked.connect(self.pick_colors); bh.addWidget(self.color_btn); sv.addLayout(bh); g.addWidget(self.side, 0, 0, 4, 1)
         self.grip = SideGrip(root); self.grip.dragged.connect(self._side_drag); self.grip.reset.connect(lambda: (self.settings.remove("side_w"), self._side_fit())); self.grip.done.connect(self._fit_top)
         # top: project, pages, run
         self.top = QFrame(); self.top.setObjectName("top"); tg = QGridLayout(self.top); tg.setContentsMargins(u(40), 0, u(20), 0); tg.setHorizontalSpacing(u(12)); pv = QVBoxLayout(); pv.setSpacing(0); from .widgets import Elide
@@ -93,9 +93,9 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         rh.addWidget(self.tools_btn)
         self.dry_btn = button("Preview commands", lambda: self.run_job(True), tip="Show every command without running anything"); self.run_btn = button("Run", self._run_clicked, "primary"); rh.addWidget(self.dry_btn); rh.addWidget(self.run_btn); tg.addWidget(rw, 0, 2); tg.setColumnStretch(0, 1); tg.setColumnStretch(2, 1); g.addWidget(self.top, 0, 1)
         # pages
-        self.toolbar = ToolBar(); g.addWidget(self.toolbar, 1, 1); self.stack = QStackedWidget(); g.addWidget(self.stack, 2, 1); self.pages, self.current, self._step = {}, "data", "data"
+        self.status = StatusBar(); g.addWidget(self.status, 3, 1); self.toolbar = ToolBar(); g.addWidget(self.toolbar, 1, 1); self.stack = QStackedWidget(); g.addWidget(self.stack, 2, 1); self.pages, self.current, self._step = {}, "data", "data"
         for k in ("data", "genomes", "samples", "options", "run", "results", "plots", "report"): self.pages[k] = getattr(self, f"_page_{k}")(); self.stack.addWidget(self.pages[k])
-        self._setup_tools(); self._pkg_popup(); self.color_win = ColorPopup(self); self.updates = Updates(self); self.setCentralWidget(self.updates.wrap(root)); self.status = Toast(self); self._menus(); self._sizes(); self.set_tools(self.tools_kind())
+        self._setup_tools(); self._pkg_popup(); self.color_win = ColorPopup(self); self.updates = Updates(self); self.setCentralWidget(self.updates.wrap(root)); self._menus(); self._sizes(); self.set_tools(self.tools_kind())
 
     def _style(self): self.setStyleSheet(T.sheet())
 
@@ -107,7 +107,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if hasattr(self, "status"): self.status.place(); self._side_fit(); self._fit_top()
+        if hasattr(self, "status"): self._side_fit(); self._fit_top()
 
     def _side_drag(self, w):
         """The width is kept in the units of the design, so it follows the text size."""
@@ -145,7 +145,6 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if key == "options": self._preview()
         if key in ("results", "plots", "report"): self._res_shown(key)
         self.tool_row(); self.update_nav()
-        if self.status.isVisible(): QTimer.singleShot(0, self.status.place)      # its place depends on the buttons of the page
 
     def tool_row(self):
         """The tools that belong to the page in view."""
@@ -403,7 +402,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             if Path(p).is_dir(): folders.append(p)
             elif Path(p).is_file():
                 par = str(Path(p).parent)
-                if Path(p).name.lower().endswith((".h5", ".h5ad", ".mtx", ".mtx.gz", ".csv", ".tsv", ".tsv.gz")) and not self.fq():
+                if Path(p).name.lower().endswith((".h5", ".h5ad", ".mtx", ".mtx.gz", ".csv", ".tsv", ".tsv.gz", ".gef", ".gem.gz")) and not self.fq():
                     par = str(Path(p).parent.parent) if Path(p).parent.name in ("filtered_feature_bc_matrix", "raw_feature_bc_matrix", "DGE_filtered", "DGE_unfiltered") else par
                 files.setdefault(par, []).append(p)
         errs = []
@@ -441,20 +440,20 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     def _guess_kind(d):
         """(assay, start) from what the folder holds (looks 4 levels down); either can be None if unclear.
         FASTQ with a short R1 (≤ 32 bp barcode read) = single-cell; matrix.mtx / .h5 / BCR and TCR contigs = single-cell output;
-        tissue_positions / spatial = spatial; quant.sf / abundance.tsv / ReadsPerGene = bulk output."""
+        tissue_positions / spatial, Xenium, Atera, CosMx and Stereo-seq files = spatial; quant.sf / abundance.tsv / ReadsPerGene = bulk output."""
         import gzip
         fq, r1s, names = 0, [], []; sc = sp = bulk = 0; root = Path(d); base = len(root.parts)
         for dp, dns, fns in os.walk(root):
             if len(Path(dp).parts) - base >= 4: dns[:] = []
             dns[:] = [x for x in dns if not x.startswith(".")]
-            if Path(dp).name == "spatial": sp += 1
+            if Path(dp).name in ("spatial", "segmented_outputs", "binned_outputs", "cell_feature_matrix"): sp += 1      # the last one: Xenium
             for f in fns:
                 fl = f.lower()
                 if fl.endswith((".fastq.gz", ".fq.gz", ".fastq", ".fq")):
                     fq += 1; names.append(os.path.join(Path(dp).name, f)) if len(names) < 200 else None
                     if ("_r1" in fl or "_1." in fl) and len(r1s) < 4 and not any(k in fl for k in ("vdj", "tcr", "bcr")): r1s.append(os.path.join(dp, f))
-                elif fl.startswith("tissue_positions"): sp += 1
-                elif fl.endswith(("matrix.mtx.gz", "matrix.mtx", ".h5", "quants_mat.mtx", "cells_x_genes.mtx", "filtered_contig_annotations.csv", "_barcode_report.tsv")): sc += 1
+                elif fl.startswith("tissue_positions") or fl in ("experiment.xenium", "experiment.spatial", "cell_feature_matrix.h5", "cell_feature_matrix.zarr.zip") or "exprmat_file.csv" in fl or fl.endswith((".gef", ".gem", ".gem.gz")): sp += 1
+                elif fl.endswith(("matrix.mtx.gz", "matrix.mtx", "dge.mtx", ".h5", "quants_mat.mtx", "cells_x_genes.mtx", "filtered_contig_annotations.csv", "_barcode_report.tsv")): sc += 1
                 elif fl in ("abundance.tsv", "quant.sf", "readspergene.out.tab"): bulk += 1
             if fq + sc + bulk > 400: break
         if fq and not (sc or bulk or sp):
@@ -543,10 +542,17 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             if v["path"] not in vp and v["target"] and not any(x is not v and x["on"] and x["target"] == v["target"] and x["chain"] == v["chain"] for x in self.vdj): v["on"] = True     # its sample is known: attached, like FASTQ libraries
         self.model.set_data(cols, sheet + fresh, spec)
         if any(v["on"] for v in self.vdj): self.vdj_apply()
+        self._spatial_reader(self.scanned)
         note = "; ".join(x for x in (f"{ren} sample name{'s were' if ren > 1 else ' was'} already used, so _2, _3… was added (rename them under Samples)" if ren else "",
                                      f"{dup} already listed" if dup else "") if x)
         self.in_note.setText(("Note: " + note + ".") if note else "")
         self.render_data(); self._species_fill()
+
+    def _spatial_reader(self, rows):
+        """Space Ranger, Xenium, Atera, CosMx or Stereo-seq: the files say which program made spatial data."""
+        made = [x for x in (M.spatial_source(r.get("path")) for r in rows) if x] if self.assay() == "spatial" else []
+        at = self.source.findData("spaceranger" if "spaceranger" in made else made[0]) if made else -1
+        if at >= 0 and at != self.source.currentIndex(): self.source.setCurrentIndex(at)
 
     def _reset_data(self):
         self.folders, self.scanned, self.src_of, self.type_of, self.vdj = [], [], {}, {}, []
@@ -667,13 +673,12 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
     _rendering = False
 
     def _sample_col_fit(self, saved=False):
-        """Width of the Sample column: the saved width if the person dragged it, otherwise wide enough for the longest name."""
-        w = QSettings("ursoSOFT", "ursoDATA").value("sample_col_w") if saved else None
-        if not w:
-            fm = self.sample_tree.fontMetrics(); n = self.sample_tree.topLevelItemCount()
-            names = [self.sample_tree.topLevelItem(i).text(0) for i in range(n)] or ["Sample"]; hd = self.sample_tree.header(); self._fitting = True; hd.resizeSection(1, max(hd.sectionSize(1), hd.title_width(1))); self._fitting = False
-            w = max(fm.horizontalAdvance(s) for s in names) + 34 + max(28, fm.height() + 12)   # text + padding + tick box
-            w = min(max(w, hd.title_width(0)), max(160, self.sample_tree.viewport().width() // 2))
+        """Width of the Sample column: wide enough for the longest name, or wider if the person dragged it."""
+        kept = int(QSettings("ursoSOFT", "ursoDATA").value("sample_col_w") or 0) if saved else 0
+        fm = self.sample_tree.fontMetrics(); n = self.sample_tree.topLevelItemCount()
+        names = [self.sample_tree.topLevelItem(i).text(0) for i in range(n)] or ["Sample"]; hd = self.sample_tree.header(); self._fitting = True; hd.resizeSection(1, max(hd.sectionSize(1), hd.title_width(1))); self._fitting = False
+        w = max(fm.horizontalAdvance(s) for s in names) + 34 + max(28, fm.height() + 12)   # text + padding + tick box
+        w = min(max(w, hd.title_width(0)), max(160, self.sample_tree.viewport().width() // 2)); w = max(w, kept)      # never narrower than the names
         self._fitting = True; self.sample_tree.header().resizeSection(0, int(w)); self._fitting = False
 
     def _sample_col_resized(self, col, old, new):
@@ -708,17 +713,9 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             s.setValue("ref_dir", d); os.environ["URSO_REF_DIR"] = d
         self._show_ref_dir(); self.refresh_refs()
 
-    def _ref_skip_changed(self, on=None):
-        on = self.ref_skip.isChecked() and not self.fq()
-        if hasattr(self, "ref_card"): self.ref_card.setEnabled(not on)
-        self._species_fill()
-        if hasattr(self, "annotate_genes") and on != getattr(self, "_skip_prev", False):   # only when skipping is switched
-            self.annotate_genes.setChecked(not on); self.annotate_genes.setEnabled(not on)
-        self._skip_prev = on
-        if hasattr(self, "threads"): self.update_nav()
-
-    def ref_skipped(self):
-        return hasattr(self, "ref_skip") and self.ref_skip.isChecked() and not self.fq()
+    def needs_genome(self):
+        """Only reads need a genome: FASTQ files, also of BCR and TCR next to finished results."""
+        return self.fq() or any(v.get("fastq") and self.vdj_used(v) for v in self.vdj)
 
     def reference(self):
         if len(self.pick) == 1: return self.pick[0]
@@ -953,11 +950,82 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         ix = self.model.index(row, c); self.sheet.setCurrentIndex(ix); self.sheet.scrollTo(ix); self.sheet.setFocus()
 
     def import_sheet(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Import sample sheet", start_dir(), "Sheets (*.csv *.tsv *.txt *.xlsx);;All files (*)")
-        if not p: return
-        try: df = M.read_sheet(p)
+        """One or more sample tables. They fill in the samples that are already there; other samples are added (or replace them, when asked)."""
+        ps, _ = QFileDialog.getOpenFileNames(self, "Import sample tables", start_dir(), "Sheets (*.csv *.tsv *.txt *.xlsx);;All files (*)")
+        if not ps: return
+        try: tabs = [self._read_table(p) for p in ps]
         except Exception as e: return QMessageBox.warning(self, "Import", str(e))
-        self.model.set_data(list(df.columns), [{k: _clean(v) for k, v in r.items()} for r in df.to_dict("records")], self.spec()); self.go("samples")
+        kinds = {self._table_kind(*t) for t in tabs} - {None}
+        if len(kinds) > 1: return QMessageBox.information(self, "Import", "These tables hold different kinds of data, for example FASTQ files and finished results. Import one kind at a time.")
+        want = next(iter(kinds), None); now = (self.assay(), self.fq() and self.assay() != "spatial")
+        old = [r for r in self.model.rows if self._where(r)]; rows = [r for _, rs in tabs for r in rs]
+        if want and want != now: old = []                       # another kind of data takes the place of the current one
+        if old:
+            here, ids = {self._where(r) for r in old}, {r.get("sample_id") for r in old}
+            if not any(self._where(r) in here if self._where(r) else r.get("sample_id") in ids for r in rows):
+                a = self._ask_add(len(old), len(rows))
+                if a is None: return
+                if not a: old = []
+        if not old:
+            self._reset_data(); self._chosen = True
+            if want and want != now: self._set_mode(*want)
+            if want and not want[1] and self.fq(): self._set_mode(want[0], False)
+            self._sync_cards()
+        cols = list(self.model.cols) if old else []; sheet = [dict(r) for r in old]; spec = self.spec(); known = {self._where(r): skey(r) for r in self.scanned}
+        for (p, rs), tcols in zip([(p, rs) for p, (_, rs) in zip(ps, tabs)], [c for c, _ in tabs]):
+            cols += [c for c in tcols if c not in cols]; folder = str(Path(p).parent)
+            for r in rs:
+                w = self._where(r); hit = next((x for x in sheet if (self._where(x) == w if w else r.get("sample_id") and x.get("sample_id") == r.get("sample_id"))), None)
+                ids = {x.get("sample_id") for x in sheet if x is not hit}; name = r.get("sample_id"); k = 2
+                while name and name in ids: name = f"{r['sample_id']}_{k}"; k += 1
+                if hit is not None:                             # the same sample: the table fills it in, its folder stays as it is
+                    hit.update({c: v for c, v in r.items() if str(v).strip() and c not in ("path", "fastq_dir", "fastq_prefix", "fastq_1")}); hit["sample_id"] = name or hit.get("sample_id"); continue
+                x = {c: spec.get(c, {}).get("default", "") for c in cols} if old else {}; x.update(r)
+                if name: x["sample_id"] = name
+                if w in known: x.update({c: v for c, v in next(s for s in self.scanned if self._where(s) == w).items() if c in ("path", "fastq_dir", "fastq_prefix", "fastq_1")})
+                elif w and Path(w[0]).exists() and (self.folders or not self.fq()):      # the Data page shows it as if its folder was added
+                    self.scanned.append(dict(x)); self.src_of[skey(x)] = folder; ty = M.input_type(self.kind, x); known[w] = skey(x)
+                    if ty: self.type_of[skey(x)] = ty
+                    if folder not in self.folders: self.folders.append(folder)
+                sheet.append(x)
+        if any(t == "Parse" for t in self.type_of.values()) and self.assay() == "singlecell" and not self.fq(): self.source.setCurrentIndex(max(0, self.source.findData("parse")))
+        self.model.set_data(cols, sheet, spec); self._spatial_reader(sheet); self._hd_items()
+        sp = {str(r.get("species") or "").strip().lower() for r in sheet} - {""}      # one species in the table: that genome
+        if len(sp) == 1 and sp <= {r["name"] for r in self.refs}: self.set_ref(sp.pop())
+        self.render_data(); self.go("samples")
+
+    @staticmethod
+    def _where(r):
+        """What tells that two rows are the same sample: its folder or files. None for a row without any."""
+        d, pre = skey(r); d = d.strip()
+        if not d: return None
+        return (os.path.realpath(Path(d).expanduser()), (pre or str(r.get("sample_id") or "")) if r.get("fastq_dir") else "")
+
+    @staticmethod
+    def _read_table(p):
+        df = M.read_sheet(p); here = Path(p).parent; rows = [{k: _clean(v) for k, v in r.items()} for r in df.to_dict("records")]
+        for r in rows:          # folders may be written from where the table is
+            for k in ("path", "fastq_dir"):
+                v = str(r.get(k) or "").strip()
+                if v and not Path(v).expanduser().is_absolute() and (here / v).exists(): r[k] = str(here / v)
+            for k in ("vdj_bcr", "vdj_tcr"):      # a folder, or a FASTQ folder with the start of the file names; several with ;
+                v = [x.strip() for x in str(r.get(k) or "").split(";") if x.strip()]
+                if v: r[k] = ";".join(x if Path(x).expanduser().is_absolute() or not ((here / x).exists() or (here / x).parent.is_dir()) else str(here / x) for x in v)
+        return list(df.columns), rows
+
+    def _table_kind(self, cols, rows):
+        """(experiment, FASTQ or not) of a table; None when it doesn't say, for example a table with only names and conditions."""
+        if any(r.get("fastq_dir") for r in rows): return ("singlecell", True)
+        if any(r.get("fastq_1") for r in rows): return ("bulk", True)
+        if any(M.spatial_source(r.get("path")) for r in rows): return ("spatial", False)
+        if any(r.get("path") and Path(str(r["path"])).expanduser().exists() for r in rows): return (self.assay() if self.assay() != "bulk" else "singlecell", False)
+
+    def _ask_add(self, n, m):
+        """True: add the samples of the table. False: they replace the current ones. None: cancel."""
+        mb = QMessageBox(self); mb.setWindowTitle("Import table"); mb.setIcon(QMessageBox.Question); s = lambda k: f"{k} sample{'s' if k != 1 else ''}"
+        mb.setText(f"Add {s(m)} to the {s(n)} you have?"); mb.setInformativeText("Replace removes the current samples from the list. Your files stay.")
+        add = mb.addButton("Add", QMessageBox.AcceptRole); rep = mb.addButton("Replace", QMessageBox.DestructiveRole); mb.addButton(QMessageBox.Cancel); mb.setDefaultButton(add); mb.exec()
+        return True if mb.clickedButton() is add else False if mb.clickedButton() is rep else None
 
     def export_sheet(self, ext):
         p, _ = QFileDialog.getSaveFileName(self, "Export sample sheet", str(Path(start_dir()) / f"sample_metadata.{ext}"))
@@ -1097,14 +1165,14 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             b0 = self.backend.currentData(); t0 = "kb" if (b0 == "kallisto" and self.assay() == "singlecell") else self.IDX_FOR.get(b0, b0)
             if t0 and self.idx_tool.findText(t0) >= 0: self.idx_tool.setCurrentText(t0)
         if hasattr(self, "idx_table"): self.refresh_idx_table()   # the index list follows the experiment type
-        if hasattr(self, "ref_opt"): self.ref_opt.setVisible(not self.fq()); self._ref_skip_changed()
+        self._species_fill()
         a, fq, b = self.assay(), self.fq(), self.backend.currentData()
         sc = a == "singlecell"
         src = self.source.currentData() or ""
         # Pipeline output: only the options that apply to the detected output type are shown
         vis = {"kb": sc and fq and b == "kallisto", "kbf": sc and fq and b == "kallisto", "af1": sc and fq and b == "alevin", "af2": sc and fq and b == "alevin",
                "star1": sc and fq and b == "starsolo", "exp": fq and b == "alevin", "matrix": not fq and a != "bulk" and src in ("cellranger", "starsolo", "kallisto", "parse", "spaceranger"),
-               "hd": a == "spatial" and src == "spaceranger" and bool(self.hd_have), "strand": a == "bulk" and fq, "fq": fq}
+               "hd": a == "spatial" and src in ("spaceranger", "stereoseq") and bool(self.hd_have), "strand": a == "bulk" and fq, "fq": fq}
         for k, w in self.opt_rows.items():
             if k == "fq": w.setVisible(vis[k])
             else: self.qform.show_row(w, vis.get(k, True))
@@ -1119,12 +1187,12 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         a, fq = self.assay(), self.fq()
         return Job(name=self.name.text() or "project", file_name=self.file_name.text().strip(), outdir=self.outdir.text(), assay=a, source="fastq" if fq else self.source.currentData(),
                    backend=self.backend.currentData() if fq else (self.source.currentData() if a == "bulk" else "cellranger"),
-                   samples=[dict(r) for r in self.model.rows], reference=self.reference(), threads=self.threads.value(), mem_gb=self.mem.value(), dry_run=dry,
+                   samples=[dict(r) for r in self.model.rows], reference=self.reference() if self.needs_genome() else "auto", threads=self.threads.value(), mem_gb=self.mem.value(), dry_run=dry,
                    fastqc=self.fastqc.isChecked(), matrix=self.matrix.currentData(), hd_bin=self._hd_choice(),
                    include_unspliced=self.include_unspliced.isChecked() if self.fq() else True, kb_workflow=self.kb_workflow.currentText(), kb_filter=self.kb_filter.isChecked(),
                    alevin_resolution=self.alevin_resolution.currentText(), alevin_cells=self.alevin_cells.currentText(), expect_cells=self.expect_cells.value(),
                    whitelist_dir=self.whitelist_dir.text(), star_bam=self.star_bam.isChecked(), bulk_strand=self.bulk_strand.currentText(), formats=self.formats(),
-                   split_layers=self.split_layers.isChecked(), normalize=self.normalize.isChecked(), annotate_genes=self.annotate_genes.isChecked(), gene_names=self._gene_names(), celltype_reference=self.celltype_reference.text(),
+                   split_layers=self.split_layers.isChecked(), normalize=self.normalize.isChecked(), save_figures=self.save_figures.isChecked(), annotate_genes=self.annotate_genes.isChecked(), gene_names=self._gene_names(), celltype_reference=self.celltype_reference.text(),
                    celltype_label_key=self.celltype_label_key.text(), celltype_markers=self.celltype_markers.text(), cell_metadata=self.cell_metadata.text())
 
     def _hd_choice(self):
@@ -1143,14 +1211,14 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         self.include_unspliced.setChecked(j.include_unspliced); setc(self.kb_workflow, j.kb_workflow); self.kb_filter.setChecked(j.kb_filter)
         setc(self.alevin_resolution, j.alevin_resolution); setc(self.alevin_cells, j.alevin_cells); self.expect_cells.setValue(j.expect_cells)
         self.whitelist_dir.setText(j.whitelist_dir) if j.whitelist_dir else None; self.star_bam.setChecked(j.star_bam); setc(self.bulk_strand, j.bulk_strand)
-        self.split_layers.setChecked(j.split_layers); self.normalize.setChecked(j.normalize)
+        self.split_layers.setChecked(j.split_layers); self.normalize.setChecked(j.normalize); self.save_figures.setChecked(j.save_figures)
         gl = [x.strip() for x in (j.gene_names or "symbol").split(",") if x.strip()]; oth = [x for x in gl if x not in ("symbol", "ensembl")]
         self.gn_sym.setChecked("symbol" in gl or len(gl) == 1); self.gn_ens.setChecked("ensembl" in gl); self.gn_oth.setChecked(bool(oth)); self.gene_attr.setText(", ".join(oth))
         self._gene_opts(); self.gene_rows.setCurrentIndex(max(0, self.gene_rows.findData(gl[0] if gl else "symbol")))
         self.annotate_genes.setChecked(j.annotate_genes); self.celltype_reference.setText(j.celltype_reference); self.celltype_label_key.setText(j.celltype_label_key)
         self.celltype_markers.setText(j.celltype_markers); self.cell_metadata.setText(j.cell_metadata)
-        if j.reference: self.set_ref(j.reference)
-        if j.samples: self._reset_data(); self.model.set_data(list(dict.fromkeys(c for r in j.samples for c in r)), j.samples, self.spec())
+        if j.reference and j.reference != "auto": self.set_ref(j.reference)
+        if j.samples: self._reset_data(); self.model.set_data([c for c in dict.fromkeys(c for r in j.samples for c in r) if c not in M.HIDDEN or any(str(r.get(c) or "").strip() for r in j.samples)], j.samples, self.spec())
         self._chosen = True; self._sync_cards(); self.render_data()
 
     def open_job(self):
@@ -1158,6 +1226,11 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         if p:
             try: self.apply_job(Job.load(p)); self.go("samples")
             except Exception as e: QMessageBox.warning(self, "Open job", str(e))
+
+    def _clear_run(self):
+        """Forget the last run in the window. Its files stay on disk."""
+        self.R = None; self._drawn = {}; self.job_rec = None; self.run_state, self.run_prog, self._run_base, self._ran_in = "", (0, 1, "", 0.0), "", ""; self._log_all = []; self.out.clear(); self.res.hide(); self._run_look()
+        self.run_page.title.setText(self._run_texts[0]); self.run_page.sub.setText(self._run_texts[1])
 
     def start_over(self):
         """Back to an empty project. Files on disk, genomes, packages, the save folder and the computer use stay as they are."""
@@ -1170,8 +1243,7 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             if mb.clickedButton() is not yes: return
         for k in keep: setattr(d, k, getattr(now, k))
         self._last_folders, self._tree_sort, self.chem_res, self._chem_key = [], None, {}, None
-        self.R = None; self._drawn = {}; self.job_rec = None; self.run_state, self.run_prog, self._run_base, self._ran_in = "", (0, 1, "", 0.0), "", ""; self._log_all = []; self.out.clear(); self.res.hide(); self._run_look()
-        self.run_page.title.setText(self._run_texts[0]); self.run_page.sub.setText(self._run_texts[1])
+        self._clear_run()
         self.apply_job(d); self.load_template(); self._chosen = False; self._sync_cards(); self.sheet_hist.reset(); self._run_look(); self.draw_run(); self.update_summary(); self.go("data"); self.pages["data"].scroll.verticalScrollBar().setValue(0)
         self.status.showMessage("Ready for a new project", 3000)
 
@@ -1198,13 +1270,21 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
 
     def _run_look(self):
         st = self.run_state; self.done_box.set((self.job_rec.result or {}) if st == "done" and self.job_rec is not None else {}); self.run_btn.setText({"running": "Stop", "done": "Run again", "failed": "Run again", "stopped": "Run again"}.get(st, "Run")); main = st in ("", "preview", "failed", "stopped")
-        if self.run_btn.objectName() != ("primary" if main else ""): self.run_btn.setObjectName("primary" if main else ""); self.run_btn.style().unpolish(self.run_btn); self.run_btn.style().polish(self.run_btn)
-        self.run_btn.setIcon(T.icon("play", C["on"], 18) if st in ("", "preview") else QIcon()); self.run_btn.setIconSize(QSize(u(15), u(15))); self.dry_btn.setEnabled(st != "running")
+        for b, names in ((self.run_btn, ("primary", "")), (self.run_big, ("bigmain", "big"))):
+            n = names[0 if main else 1]; b.setText(self.run_btn.text())
+            if b.objectName() != n: b.setObjectName(n); b.style().unpolish(b); b.style().polish(b)
+            b.setIcon(T.icon("play", C["on"], 18) if st in ("", "preview") else QIcon()); b.setIconSize(QSize(u(15), u(15)))
+        self.dry_btn.setEnabled(st != "running")
+
+    def _multiqc_of(self, d):
+        from ..report.results import Results
+        try: return Results(d).multiqc
+        except Exception: return None
 
     def stop_run(self):
         if self.run_state != "running": return
         if QMessageBox.question(self, "Stop the run", "Stop this run? Files made so far are kept.") == QMessageBox.Yes and self.run_state == "running":
-            self.job_rec.stop(); self.run_btn.setEnabled(False); self.run_btn.setText("Stopping")
+            self.job_rec.stop(); [(b.setEnabled(False), b.setText("Stopping")) for b in (self.run_btn, self.run_big)]
 
     def run_job(self, dry=False):
         if self.job_rec and self.job_rec.status == "running": return QMessageBox.information(self, "Run", "A run is already going.")
@@ -1254,13 +1334,13 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
             if m and self.run_prog[0]: self.run_prog = (*self.run_prog[:3], (int(m[1]) - 1) / max(1, int(m[2])))
         k, n, name, frac = self.run_prog; e = int(time.time() - self.t0); clock = f"{e // 60}:{e % 60:02d}"; T1, T2 = self.run_page.title, self.run_page.sub
         if r["status"] in ("queued", "running"):
-            T1.setText("Making the list of commands" if dry else self.TITLES.get(name, name) if k else "Starting"); T2.setText(f"Step {k} of {n}, {clock} so far. You can keep using the app." if k else f"{clock} so far. You can keep using the app."); self.draw_run(); return self.update_nav()
-        self.poll_t.stop(); self.run_btn.setEnabled(True); st = r["status"]; self._ran_in = clock; ok = st == "done"; self.run_state = "preview" if ok and dry else st; link = lambda u_, t: f"<a href='{u_}' style='color:{C['accent']}'>{t}</a>"; out = ""
+            T1.setText("Making the list of commands" if dry else self.TITLES.get(name, name) if k else "Starting"); T2.setText(f"Step {k} of {n}, {clock} so far. You can keep using the app." if k else f"{clock} so far. You can keep using the app."); self.draw_run(); self._busy_tick(); return self.update_nav()
+        self.poll_t.stop(); self.run_btn.setEnabled(True); self.run_big.setEnabled(True); st = r["status"]; self._ran_in = clock; ok = st == "done"; self.run_state = "preview" if ok and dry else st; self._busy_tick(); link = lambda u_, t: f"<a href='{u_}' style='color:{C['accent']}'>{t}</a>"; out = ""
         if ok and dry: T1.setText("Commands of this run"); T2.setText("Nothing was run. These are the commands ursoDATA would use." if self.fq() else "Nothing was written: starting from results, ursoDATA reads them itself without other programs.")
         elif ok:
-            q = Path(self.job_rec.job.outdir) / "qc" / "multiqc_report.html"; T1.setText("Finished"); T2.setText(f"Done in {clock}. Files are in {home_path(self.job_rec.job.outdir)}."); out = "<p>" + " &nbsp;&nbsp; ".join([link("go:results", "See the results"), link(f"folder:{self.job_rec.job.outdir}", "Open the folder")] + ([link(str(q), "Open the quality report (MultiQC)")] if q.exists() else [])) + "</p>"
+            q = self._multiqc_of(self.job_rec.job.outdir); T1.setText("Finished"); T2.setText(f"Done in {clock}. Files are in {home_path(self.job_rec.job.outdir)}."); out = "<p>" + " &nbsp;&nbsp; ".join([link("go:results", "See the results"), link(f"folder:{self.job_rec.job.outdir}", "Open the folder")] + ([link(str(q), "Open the quality report (MultiQC)")] if q else [])) + "</p>"
             od = self.job_rec.job.outdir
-            if any(r["outputs"].values()): QTimer.singleShot(0, lambda: self.load_results(od, quiet=True))
+            if any(r["outputs"].values()): QTimer.singleShot(0, lambda figs=self.job_rec.job.save_figures: (self.load_results(od, quiet=True), figs and self._auto_figures(od)))
         elif st == "stopped": T1.setText("Stopped"); T2.setText(f"Stopped after {clock}. Files made so far were kept.")
         else: T1.setText("The run failed"); T2.setText(f"It stopped after {clock}. The log below has the details."); out = f"<p style='color:{C['err']}'>{r['error']}</p>"
         out += "".join(f"<p style='color:{C['warn']}'>{w}</p>" for w in r["warnings"]); self.res.setText(out); self.res.setVisible(bool(out)); self._run_look(); self.draw_run(); self.update_nav()
@@ -1291,10 +1371,14 @@ class Main(SetupMixin, ResultsMixin, StudioMixin, ReportMixin, QMainWindow):
         threading.Thread(target=t, daemon=True).start()
 
     def _busy_tick(self):
-        """What runs in the background and for how long, in the corner of the window."""
-        if not self.busy_t0: self.busy_timer.stop(); return self.status.set_busy("")
+        """What is running and for how long, in the row at the bottom: a run first, then installs, downloads and figures."""
+        if not self.busy_t0: self.busy_timer.stop()
+        if self.run_state == "running":
+            k, n, name, frac = self.run_prog; e = int(time.time() - self.t0); dry = self.job_rec is not None and self.job_rec.job.dry_run
+            return self.status.set_busy("Making the list of commands" if dry else self.TITLES.get(name, name) if k else "Starting", f"{e // 60}:{e % 60:02d}", (k - 1 + frac) / max(1, n) if k and not dry else None)
+        if not self.busy_t0: return self.status.set_busy("")
         title, t0 = next(iter(self.busy_t0.items())); e = int(time.time() - t0); more = f" and {len(self.busy_t0) - 1} more" if len(self.busy_t0) > 1 else ""
-        if e >= 1 or self.status.busy.text(): self.status.set_busy(f"{title}{more}, {e // 60}:{e % 60:02d}")
+        if e >= 1 or self.status.busy: self.status.set_busy(f"{title}{more}", f"{e // 60}:{e % 60:02d}")
 
     def _task_done(self, title, ok, err):
         took = time.time() - self.busy_t0.pop(title, time.time()); self._busy_tick()

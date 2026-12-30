@@ -22,7 +22,7 @@ BACKENDS = {
 if WIN: BACKENDS["singlecell"] = [("kallisto", "Kallisto | bustools")]     # the other programs are only made for Mac and Linux
 SOURCES = {
     "singlecell": [("cellranger", "Cell Ranger"), ("starsolo", "STARsolo"), ("kallisto", "Kallisto | bustools"), ("alevin", "Alevin-fry (simpleaf)"), ("parse", "Parse Biosciences")],
-    "spatial": [("spaceranger", "Space Ranger (Visium, Visium HD)"), ("xenium", "10x Xenium"), ("cosmx", "CosMx flat files")],
+    "spatial": [("spaceranger", "Space Ranger (Visium, Visium HD)"), ("xenium", "Xenium, Xenium Ranger"), ("atera", "Atera"), ("cosmx", "AtoMx (CosMx)"), ("stereoseq", "SAW (Stereo-seq)")],
     "bulk": [("counts", "Counts table (genes × samples)"), ("star", "STAR ReadsPerGene.out.tab"), ("salmon", "Salmon quant.sf"), ("kallisto", "Kallisto abundance.tsv")],
 }
 
@@ -37,7 +37,7 @@ SRC_HINT = {
     "starsolo": "the STARsolo output folder that contains Solo.out/.", "kallisto": "the kb count output folder (with counts_filtered/).",
     "alevin": "the simpleaf / alevin-fry output folder (with af_quant/).", "spaceranger": "the Space Ranger run folder or its outs/ folder.",
     "parse": "the split-pipe output folder (one folder per sample with DGE_filtered/, or all-sample/). Each cell keeps its Parse barcode (bc_wells and the well of each round).",
-    "xenium": "the Xenium output bundle folder.", "cosmx": "the CosMx flat-file folder (exprMat + metadata files).",
+    "xenium": "the Xenium output bundle folder.", "atera": "the Atera output folder (with cell_feature_matrix.zarr.zip and cells.zarr.zip).", "cosmx": "the CosMx flat-file folder (exprMat + metadata files).", "stereoseq": "the SAW output folder (with .cellbin.gef or .tissue.gef files), or one .gef or .gem.gz file.",
     "counts": "the folder with the counts table.", "star": "the folder with ReadsPerGene.out.tab files.", "salmon": "the folder with one quant.sf per sample.",
 }
 # the steps on the left, and the pages opened from the top bar
@@ -45,7 +45,7 @@ STEPS = [("data", "Data"), ("samples", "Samples"), ("options", "Options"), ("run
 TABS = [("setup", "Setup"), ("results", "Results"), ("plots", "Plot studio"), ("report", "Report")]
 NAV_ICON = {"setup": "setup", "results": "results", "plots": "image", "report": "report"}
 TOOL_NAME = {"starsolo": "STARsolo", "cellranger": "Cell Ranger", "kallisto": "Kallisto | bustools", "alevin": "Alevin-fry", "parse": "Parse split-pipe", "spaceranger": "Space Ranger",
-             "star": "STAR", "hisat2": "HISAT2", "salmon": "Salmon", "xenium": "Xenium", "cosmx": "CosMx", "counts": "Counts table"}
+             "star": "STAR", "hisat2": "HISAT2", "salmon": "Salmon", "xenium": "Xenium", "atera": "Atera", "cosmx": "CosMx", "stereoseq": "SAW", "counts": "Counts table"}
 
 
 def _clean(v):
@@ -296,7 +296,7 @@ class SheetView(QTableView):
     def fit_cols(self):
         """Every column as wide as its longest value, within limits."""
         fm = self.fontMetrics()
-        for j, c in enumerate(self.m.cols): self.setColumnWidth(j, min(T.u(320), max(T.u(110), max([fm.horizontalAdvance(str(self.m.index(i, j).data() or "")) for i in range(min(60, len(self.m.rows)))] or [0]) + T.u(44 if c == "condition" else 28), self.horizontalHeader().title_width(j))))
+        for j, c in enumerate(self.m.cols): self.setColumnWidth(j, min(T.u(320), max(T.u(110), max([fm.horizontalAdvance(str(self.m.index(i, j).data() or "")) for i in range(min(60, len(self.m.rows)))] or [0]) + T.u(68 if c == "condition" else 28), self.horizontalHeader().title_width(j))))
 
     def shown(self):
         """Columns from left to right as shown, without the hidden ones."""

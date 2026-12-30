@@ -51,27 +51,52 @@ class Results:
         p = (self.summary.get("outputs") or {}).get("h5ad")
         if p and Path(p).exists(): return Path(p)
         if p and (self.outdir / Path(p).name).exists(): return self.outdir / Path(p).name
-        hs = sorted(self.outdir.glob("*.h5ad"))
-        return hs[0] if hs else None
+        return self._any("*.h5ad", p)
+
+    # A folder can hold files of an earlier run (other samples, another program), so only what belongs to the last run is shown.
+    def _any(self, pattern, named):
+        """A file with another name, only when the run says that it made one (renamed by hand) or doesn't say what it made."""
+        return next(iter(sorted(self.outdir.glob(pattern))), None) if named or not self.summary.get("outputs") else None
+
+    @property
+    def sample_ids(self) -> list: return [str(s.get("sample_id")) for s in self.job.get("samples") or []]
+
+    @property
+    def from_fastq(self) -> bool:
+        """The last run started from FASTQ files (gene expression, or BCR and TCR)."""
+        if not self.job or self.job.get("source", "fastq") == "fastq": return True
+        return any(str(r.get(f"vdj_{c}") or "").strip() and (self.outdir / "vdj" / str(r.get("sample_id")) / f"{c}_barcode_report.tsv").exists() for r in self.job.get("samples") or [] for c in ("bcr", "tcr"))
+
+    @property
+    def run_key(self) -> str:
+        """What tells the runs of one folder apart: the kind of data and the samples."""
+        return "|".join([str(self.job.get("assay") or ""), str(self.job.get("source") or "")] + sorted(self.sample_ids)) if self.job else ""
+
+    def _fastqc_files(self, end):
+        """The FastQC files of this run's samples."""
+        qc = self.outdir / "qc"
+        if not qc.is_dir() or not self.from_fastq or not self.job.get("fastqc", True): return []
+        ids = set(self.sample_ids); bulk = {re.sub(r"(\.(fastq|fq|txt|gz|bz2))+$", "", Path(f.strip()).name) for s in self.job.get("samples") or [] for k in ("fastq_1", "fastq_2") for f in str(s.get(k) or "").split(",") if f.strip()}
+        return [p for p in sorted(qc.rglob("*" + end)) if not ids or (p.parent.name in ids if p.parent != qc else not bulk or p.name[:-len(end)] in bulk)]
 
     @property
     def rds(self):
         p = (self.summary.get("outputs") or {}).get("rds")
-        return Path(p) if p and Path(p).exists() else next(iter(sorted(self.outdir.glob("*.rds"))), None)
+        return Path(p) if p and Path(p).exists() else self.outdir / Path(p).name if p and (self.outdir / Path(p).name).exists() else self._any("*.rds", p)
 
     @property
     def zarr(self):
         """The SpatialData folder."""
         p = (self.summary.get("outputs") or {}).get("zarr")
-        return Path(p) if p and Path(p).exists() else next(iter(sorted(self.outdir.glob("*.zarr"))), None)
+        return Path(p) if p and Path(p).exists() else self.outdir / Path(p).name if p and (self.outdir / Path(p).name).exists() else self._any("*.zarr", p)
 
     @property
     def multiqc(self):
         p = self.outdir / "qc" / "multiqc_report.html"
-        return p if p.exists() else None
+        return p if p.exists() and self._fastqc_files("_fastqc.zip") else None
 
     def fastqc_html(self):
-        return sorted((self.outdir / "qc").rglob("*_fastqc.html")) if (self.outdir / "qc").exists() else []
+        return self._fastqc_files("_fastqc.html")
 
     @property
     def vdj_only(self):
@@ -103,6 +128,11 @@ class Results:
                 for c in (f"{p}_chains", f"{p}_isotype"):
                     if c in self._obs and f"has_{p}" in self._obs:
                         v = self._obs[c].astype(str); has = self._obs[f"has_{p}"].astype(bool); self._obs[c] = v.where(v != "", np.where(has, "not found", f"no {p.upper()}"))
+            for c in self._obs:           # a sample without a condition or clusters: a group of its own, so that no figure trips over empty values
+                v = self._obs[c]
+                if not pd.api.types.is_numeric_dtype(v) and v.isna().any() and not v.isna().all():
+                    if str(v.dtype) == "category": self._obs[c] = (v if "none" in v.cat.categories else v.cat.add_categories("none")).fillna("none")
+                    else: self._obs[c] = v.astype(object).where(v.notna(), "none")
         return self._obs
 
     def group_cols(self):
@@ -152,7 +182,7 @@ class Results:
         a.file.close(); self._top = (frac * 100, list(names))
         return self._top[1][:n], self._top[0][:, :n]
 
-    # ---- positions in the tissue (Visium, Visium HD, Xenium, CosMx)
+    # ---- positions in the tissue (Visium, Visium HD, Xenium, Atera, CosMx)
     @property
     def has_spatial(self) -> bool:
         if self._sp is None and self.h5ad:
@@ -240,8 +270,7 @@ class Results:
         from .reads import sections
         if self._fq is not None: return self._fq[0].copy()
         rows = []; secs = {}
-        qc = self.outdir / "qc"
-        for z in sorted(qc.rglob("*_fastqc.zip")) if qc.exists() else []:
+        for z in self._fastqc_files("_fastqc.zip"):
             try:
                 with zipfile.ZipFile(z) as zf:
                     nm = next(n for n in zf.namelist() if n.endswith("fastqc_data.txt"))

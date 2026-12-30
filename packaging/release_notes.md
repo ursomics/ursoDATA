@@ -15,6 +15,31 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.8
+
+- On the Data page, click the chosen card again to open another folder in place of the current one. **Add folder** still adds samples to the ones you have.
+- **Fixed**: when an output folder was used again for other samples, Results, Plot studio and the report still showed the FastQC plots, alignment, saved figures and .rds of the earlier run. Now they show only the last run. No file is deleted.
+- In Plot studio, **Save all figures** is now **Apply the change**, because the figures already save themselves after a run. It gives all saved figures the look, colors, fonts and lines you see, and replaces **Use for all figures**.
+- A wide **Run** button under the map on the Run step, besides the one at the top.
+- The sample table for spatial data no longer shows the columns **Bin** and **Slide** by default. The bin size is chosen once on the Data page. A table you import keeps them.
+- **New**: **Stereo-seq** from STOmics. Choose the output folder of SAW, or a `.gef` or `.gem.gz` file. ursoDATA reads the cells with their outlines, or square bins of 10, 25, 50 and 100 µm (bin 20, 50, 100 and 200), and makes `.h5ad`, `.rds`, SpatialData `.zarr` and tissue maps.
+- **New**: **Atera** from 10x Genomics. Choose the Atera output folder: ursoDATA reads the counts, positions, cell outlines, clusters and cell types, and makes `.h5ad`, `.rds`, SpatialData `.zarr` and tissue maps.
+- **New**: a status bar at the bottom of the window. It shows what is running, how far it is and for how long, on every page. Short messages appear there too.
+- **New**: a default set of figures is saved by itself when a run is done, in the folder `figures`. Tissue maps of single genes and panel figures are not included. The switch **Save default figures** under Options turns it off.
+- **Fixed**: Xenium and CosMx folders are recognized by themselves. They were taken for Cell Ranger output, so the run stopped and the **SpatialData file** switch was hidden. A samples table can also name folders relative to where the table is, and its species sets the genome.
+- **Species** is asked for FASTQ files only. For finished results ursoDATA finds it from the gene IDs.
+- The sample list shows full sample names.
+- A Visium HD folder without cell segmentation says so next to its bin sizes.
+- **Parse**: files from older split-pipe versions (`DGE.mtx`) are read too, and the first page names Parse. Tested with real data from Parse Biosciences.
+- **Import table** with finished results also fills the Data page: the sample list, **Made by**, and the choice of cells or bins for Visium HD.
+- The tissue map in Plot studio starts with the clusters.
+- **Import table** takes several tables at once. A table fills in the samples you already have and keeps the others; new samples are added.
+- **Species** in the sample table stays empty for finished results until you or your table fill it in. It used to say human for every sample. A run fills it in from the genes.
+- **Fixed**: the tissue map stayed empty, or said that it can't be drawn, for a sample without cell outlines or clusters when another sample in the same run had them. Samples without a condition no longer stop other figures.
+- For Visium HD and Stereo-seq, only the cells and bin sizes that all samples have are offered, so a run doesn't stop halfway.
+- **Import table** finds BCR and TCR folders written relative to the table, and a table of FASTQ files switches ursoDATA to FASTQ by itself.
+- **Made by** names the program for spatial data: Space Ranger, Xenium Ranger, Atera, AtoMx (CosMx) or SAW (Stereo-seq).
+
 ## New in 0.2.7
 
 - **Fixed**: the small status message no longer covers the **Next** button. It is in the middle at the bottom now.

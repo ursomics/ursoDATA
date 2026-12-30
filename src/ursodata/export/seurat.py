@@ -61,7 +61,7 @@ def stage_for_seurat(adata: ad.AnnData, stage: Path, opts: dict) -> Path:
         for s in sp_s:
             d = Path(s["outs"]) / "spatial"; up = [d, *(q / "spatial" for q in Path(s["outs"]).parents[:2])]
             s["image"] = next((str(q / "tissue_lowres_image.png") for q in up if (q / "tissue_lowres_image.png").exists()), ""); s["scales"] = str(d / "scalefactors_json.json")
-    if "spatial" in adata.obsm and str(src_t := (adata.uns.get("source", {}) or {}).get("type", "")) in ("xenium", "cosmx") or own:
+    if "spatial" in adata.obsm and str(src_t := (adata.uns.get("source", {}) or {}).get("type", "")) in ("xenium", "atera", "cosmx", "stereoseq") or own:
         xy = np.asarray(adata.obsm["spatial"])
         sid = adata.obs["sample_id"].astype(str).values if "sample_id" in adata.obs else np.array(["sample"] * adata.n_obs)
         pd.DataFrame({"cell": adata.obs_names, "x": xy[:, 0], "y": xy[:, 1], "sample": sid}).to_csv(stage / "coords.csv", index=False)

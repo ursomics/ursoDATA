@@ -51,7 +51,7 @@ def wanted(job: Job) -> list:
 
 def species_of(job: Job) -> str:
     from .. import references as R
-    s = str(job.reference or next((r.get("species") for r in job.samples if r.get("species")), "") or "").lower()
+    s = str(("" if job.reference == "auto" else job.reference) or next((r.get("species") for r in job.samples if r.get("species")), "") or "").lower()
     try: s = str(R.get_ref(job.reference).get("species") or s).lower()
     except Exception: pass
     return "human" if re.search("human|homo", s) else "mouse" if re.search("mouse|mus", s) else s

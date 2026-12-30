@@ -144,10 +144,10 @@ class StudioMixin:
         self.studio_mode = "single"; w = QWidget(); w.setObjectName("page"); v = QVBoxLayout(w); v.setContentsMargins(u(40), u(18), u(28), u(12)); v.setSpacing(u(14))
         h = QHBoxLayout(); self.mode_seg = Segmented([("Single figure", "single"), ("Panel figure", "panel")], "single"); self.mode_seg.picked.connect(self._studio_mode); h.addWidget(self.mode_seg); h.addStretch(1); h.addWidget(dim("Figures from", wrap=False, k=1.0)); h.addWidget(self._folder_btn()); v.addLayout(h)
         self.studio_stack = QStackedWidget(); self.studio_stack.addWidget(self._single_page()); self.studio_stack.addWidget(self._panel_page()); v.addWidget(self.studio_stack, 1)
-        g = QHBoxLayout(); g.setSpacing(u(16)); g.addWidget(h2("Saved figures")); g.addWidget(button("Save all figures", self._fig_standard, None, "Save every standard figure of this run at once, in the look you see now: summary table, cells per sample, UMI, gene and % MT plots, scatter, UMI rank, top genes, FastQC")); g.addStretch(1); self.strip_hint = dim("", wrap=False); g.addWidget(self.strip_hint)
+        g = QHBoxLayout(); g.setSpacing(u(16)); g.addWidget(h2("Saved figures")); self.b_all = button("Save default figures", self._fig_apply); g.addWidget(self.b_all); g.addStretch(1); self.strip_hint = dim("", wrap=False); g.addWidget(self.strip_hint)
         self.strip_single = [button("Remove", self._fig_remove, "link", "Take it off the list (the files stay in the folder)"), button("Open folder", lambda: self.R and self._open_link(f"folder:{self.R.outdir / 'figures'}"), "link")]
         for b in self.strip_single: g.addWidget(b)
-        v.addLayout(g); self.strip = Strip("Saved figures show up here. Save all figures makes the whole set at once."); self.strip.clicked.connect(self._strip_click); self.strip.double.connect(self._strip_double); v.addWidget(self.strip)
+        v.addLayout(g); self.strip = Strip("Saved figures show up here. Save default figures makes the usual set at once."); self.strip.clicked.connect(self._strip_click); self.strip.double.connect(self._strip_double); v.addWidget(self.strip)
         self._pv_timer = QTimer(self, singleShot=True, interval=250); self._pv_timer.timeout.connect(self._fig_draw); self._pan_timer = QTimer(self, singleShot=True, interval=200); self._pan_timer.timeout.connect(self._pan_draw)
         self.fig_hist = History(self._fig_state, lambda s: self._fig_put(*s, hist=False)); self.pan_hist = History(lambda: dict(figs=self.pans, at=self.pan_i), self._pan_put); self._studio_tools(); self._style_sync(); self._pan_sync(); self._studio_mode("single"); return self._with_empty(w, "Run your data first, or open the output folder of an earlier run.")
 
@@ -169,7 +169,7 @@ class StudioMixin:
         self.toolbar.add("plots_panel", [self._undo_pan.pair(), self.al_tools[:3], self.al_tools[3:], self.same_tools, None, [Tool("cross", "Clear panels", "Start with an empty figure", self._pan_clear), Tool("copy", "Copy image", "Copy the figure", self._pan_copy)]])
 
     def _studio_mode(self, m):
-        self.studio_mode = m; self.mode_seg.set(m); self.studio_stack.setCurrentIndex(0 if m == "single" else 1); [b.setVisible(m == "single") for b in self.strip_single]; self.strip_hint.setText("Double-click one to edit it again" if m == "single" else "Click figures in the order you want them"); self._strip_marks()
+        self.studio_mode = m; self.mode_seg.set(m); self.studio_stack.setCurrentIndex(0 if m == "single" else 1); [b.setVisible(m == "single") for b in self.strip_single]; self._all_button(); self.strip_hint.setText("Double-click one to edit it again" if m == "single" else "Click figures in the order you want them"); self._strip_marks()
         if self.current == "plots": self.tool_row(); self._studio_draw()
 
     def _studio_draw(self): (self._fig_draw if self.studio_mode == "single" else self._pan_draw)()
@@ -178,7 +178,7 @@ class StudioMixin:
         """The saved figures, then the panel figures made from them."""
         from ..report import plots
         recs = [r for r in plots.figures(self.R) if Path(r["files"].get("png", "")).is_file()] if self.R else []; self.recs = {r["id"]: r for r in recs}; one = [r for r in recs if r.get("kind") != "composite"]; many = [r for r in recs if r.get("kind") == "composite"]
-        self.strip.fill([(r["id"], r["files"]["png"], r["title"]) for r in one + many]); self._pan_known(); self._pan_tabs_fill(); self._strip_marks(); self._drawn.pop("panel", None)
+        self.strip.fill([(r["id"], r["files"]["png"], r["title"]) for r in one + many]); self._pan_known(); self._pan_tabs_fill(); self._strip_marks(); self._drawn.pop("panel", None); self._all_button()
 
     def _strip_marks(self):
         from ..report.panels import letter
@@ -203,7 +203,7 @@ class StudioMixin:
         m = QVBoxLayout(); m.setSpacing(u(12)); self.preview = Picture("", paper=True); self.preview.on_resize = lambda: self._fig_changed(False); m.addWidget(self.preview, 1); nh = self.names_l = QBoxLayout(QBoxLayout.LeftToRight); nh.setSpacing(u(14)); self.fig_name, self.fig_title = QLineEdit(), QLineEdit()
         for lbl, e, tip in (("File name", self.fig_name, "Files with this name are replaced when you save"), ("Slide title", self.fig_title, "Title of the figure in reports")): q = QHBoxLayout(); q.setSpacing(u(10)); t = dim(lbl, wrap=False); t.setMinimumWidth(u(74)); q.addWidget(t); q.addWidget(e, 1); e.setToolTip(tip); e.textEdited.connect(lambda *_: self.fig_hist.soon()); nh.addLayout(q, 1)
         m.addLayout(nh); h.addLayout(m, 1); sc, v = side_column(); R = QVBoxLayout(); R.setSpacing(u(12)); R.addWidget(sc, 1); h.addLayout(R); f = self._style_field
-        lh = QHBoxLayout(); lh.addWidget(h2("Look")); lh.addStretch(1); lh.addWidget(button("Use for all figures", self._fig_all_look, "link", "Give every saved figure this look and these colors")); v.addLayout(lh); v.addWidget(f("look")); self.fig_form = Form(); v.addLayout(self.fig_form); self.w_shape = self.fig_form.add("Shape", f("shape")); self.args_form = Form(); v.addLayout(self.args_form); self.col_form = Form(); v.addLayout(self.col_form)
+        lh = QHBoxLayout(); lh.addWidget(h2("Look")); lh.addStretch(1); v.addLayout(lh); v.addWidget(f("look")); self.fig_form = Form(); v.addLayout(self.fig_form); self.w_shape = self.fig_form.add("Shape", f("shape")); self.args_form = Form(); v.addLayout(self.args_form); self.col_form = Form(); v.addLayout(self.col_form)
         self.w_palette = self.col_form.add("Colors", f("palette")); self.w_cmap = self.col_form.add("Color scale", f("cmap")); self.folds = {}; self._fold_forms = {}
         for k, t in (("size", "Size and file"), ("text", "Text"), ("lines", "Lines and labels"), ("points", "Points"), ("axes", "Title and axes")): fo = Fold(t); v.addWidget(fo); self.folds[k] = fo; q = Form(); fo.v.addLayout(q); self._fold_forms[k] = q
         F = self._fold_forms; extra = lambda form, key, lbl: self._only_without_tools(form, form.add(lbl, f(key)))
@@ -273,7 +273,7 @@ class StudioMixin:
             if t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(d.get(key) or 20)); sb.valueChanged.connect(self._fig_changed); w = StepField(sb); w.val = sb
             else:
                 items = self._arg_items(k, t); w = Combo(items, lambda *_: (self._fig_uses(), self._fig_changed())); v = d.get(key) or ("condition" if key == "color_by" and any(g == "condition" for g, _ in gs) else None)
-                if key == "color" and key not in vals and any(g == "condition" for g, _ in gs): v = "condition"
+                if key == "color" and k != "tissue" and key not in vals and any(g == "condition" for g, _ in gs): v = "condition"
                 if v == "auto" and t == "qc+group": v = "condition" if any(g == "condition" for g, _ in gs) else "sample_id"
                 w.set(v)
             f.add(ARG_NAME.get(key, label), w); self._arg_w[key] = w
@@ -356,20 +356,49 @@ class StudioMixin:
     def _fig_standard(self):
         if not self.R: return
         from ..report import plots
-        R, st = self.R, dict(self.fig_style, title="", xlabel="", ylabel=""); self.bg("Save all figures", lambda log: plots.standard_figures(R, st, log=log), after=lambda: (self._gallery_fill(), self._report_fill()))
+        R, st = self.R, dict(self.fig_style, title="", xlabel="", ylabel=""); self.bg("Save default figures", lambda log: plots.standard_figures(R, st, log=log), after=lambda: (self._gallery_fill(), self._report_fill()))
+
+    AUTO = "Saving the figures"
+
+    def _auto_figures(self, outdir):
+        """After a run: every standard figure (no panel figures) goes into its folder "figures", for each kind of Visium HD cells and bins."""
+        wait = self._auto_next = getattr(self, "_auto_next", [])
+        if self.AUTO in self.tasks: return None if outdir in wait else wait.append(outdir)      # the figures of the run before are still being saved
+        st = dict(self.fig_style, title="", xlabel="", ylabel=""); n = []
+        def job(log):
+            from ..report import Results, plots
+            try:
+                R = Results(outdir)
+                for r in [Results(d) for _, d in R.parts] or [R]: n.extend(plots.standard_figures(r, st, log=log, auto=True))
+            except Exception as e: log(f"Warning: the figures were not saved: {e}")          # the data files are fine
+        def done():
+            self._gallery_fill(); self._report_fill()
+            self.status.showMessage(f"{len(n)} figures are saved in the folder figures" if n else "The figures were not saved. The log on the Run page says why.")
+            if wait: self._auto_figures(wait.pop(0))
+        self.bg(self.AUTO, job, after=done)
+
+    # What stays with each figure when a change is applied to all: its texts, its size and the axis settings that fit its data
+    OWN = ("title", "xlabel", "ylabel", "width", "height", "log_y", "rotate_x")
+
+    def _all_button(self):
+        """The button beside "Saved figures": the figures save themselves after a run, so it applies the change to them. Without any, it makes them."""
+        have = any(r.get("kind") != "composite" for r in getattr(self, "recs", {}).values()); self.b_all.setText("Apply the change" if have else "Save default figures"); self.b_all.setVisible(self.studio_mode == "single" or not have)
+        self.b_all.setToolTip("Draw all saved figures again with the look, colors, fonts and lines you see now. Each keeps its own title and size." if have else "Save the default set of figures of this run, in the look you see now. Maps of single genes are not in it.")
+
+    def _fig_apply(self): self._fig_all_look() if self.b_all.text() == "Apply the change" else self._fig_standard()
 
     def _fig_all_look(self):
-        """Give every saved figure the look, shape and colors shown now."""
+        """Give every saved figure the style shown now."""
         from ..report import plots
-        recs = [r for r in plots.figures(self.R) if r.get("kind") in plots.KINDS] if self.R else []; s = {k: self.fig_style[k] for k in ("look", "shape", "palette", "frame", "show_median", "show_n")}
+        recs = [r for r in plots.figures(self.R) if r.get("kind") in plots.KINDS] if self.R else []; s = {k: v for k, v in self.fig_style.items() if k not in self.OWN}
         if not recs: return self.status.showMessage("Save some figures first")
-        if QMessageBox.question(self, "Use for all figures", f"Draw all {len(recs)} saved figures again in the {dict(self.STYLE['look']['choices'])[s['look']]} look? Their files are replaced.") != QMessageBox.Yes: return
+        if QMessageBox.question(self, "Apply the change", f"Draw all {len(recs)} saved figures again the way this one looks? Their files are replaced.") != QMessageBox.Yes: return
         R = self.R
         def job(log):
             order = [r["id"] for r in plots.figures(R)]
             for r in recs: plots.save_figure(R, r["kind"], r.get("args") or {}, dict(plots.record_style(r), **s), r["id"], r["title"]); log(f"Saved {r['id']}")
             plots.set_order(R, order)
-        self.bg("Use this look for all figures", job, after=lambda: (self._gallery_fill(), self._report_fill()))
+        self.bg("Applying the change", job, after=lambda: (self._gallery_fill(), self._report_fill()))
 
     # ------------------------------------------------------------ panel figures
     def _pan_new(self, number=1):
@@ -658,7 +687,7 @@ class StudioMixin:
         if self.canvas.busy(): return self._pan_timer.start()
         from ..report import panels as PN
         self._drawn["panel"] = True; ps = self.pan["panels"]; self.canvas_hint.setVisible(bool(ps)); self._legend_hint()
-        if not ps: return self.canvas.set_png(None, "Click Save all figures below, or save your own under Single figure." if not any(r.get("kind") != "composite" for r in self.recs.values()) else "Click the saved figures below in the order you want them: A, B, C.")
+        if not ps: return self.canvas.set_png(None, "Click Save default figures below, or save your own under Single figure." if not any(r.get("kind") != "composite" for r in self.recs.values()) else "Click the saved figures below in the order you want them: A, B, C.")
         try: QGuiApplication.setOverrideCursor(Qt.WaitCursor); self.canvas.set_png(PN.preview_png(self.R, ps, self.pan["lay"], dpi=self.canvas.dpi()))
         except Exception as e: self.canvas.set_png(None, f"This figure can't be drawn: {e}")
         finally: QGuiApplication.restoreOverrideCursor()

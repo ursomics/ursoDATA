@@ -14,6 +14,9 @@ SETS = [("T cells", ["CD3D", "CD3E", "CD3G", "IL7R", "LTB", "TRAC", "CD2", "CD27
 def find(path, source="", hd=None):
     """The matrix file (.h5 or matrix.mtx) of one sample, or None."""
     p = Path(str(path)).expanduser()
+    if source == "stereoseq":      # only the cells can be read quickly
+        from .io.stereoseq import files
+        f = files(p).get("cells"); return f if f and f.name.endswith(".gef") and hd in (None, "", "cells") else None
     if p.is_file(): return p if p.name.endswith((".h5", ".mtx", ".mtx.gz")) else None
     if source == "spaceranger" and hd:
         from .io.spatial import locate_spatial
@@ -25,11 +28,26 @@ def find(path, source="", hd=None):
         try: f = find_cellranger_matrix(p)
         except FileNotFoundError: return None
         return f if f.is_file() else next((f / n for n in ("matrix.mtx.gz", "matrix.mtx") if (f / n).exists()), None)
+    if source == "xenium":
+        return next((f for f in (p / "cell_feature_matrix.h5", p / "outs" / "cell_feature_matrix.h5", *(d / "cell_feature_matrix" / n for d in (p, p / "outs") for n in ("matrix.mtx.gz", "matrix.mtx"))) if f.is_file()), None)
+    if source == "atera":
+        from .io.atera import MATRIX, find_atera_dir
+        d = find_atera_dir(p); return d / MATRIX if d else None
     if source == "starsolo":
         for n in ("matrix.mtx", "matrix.mtx.gz"):
             f = next(iter(sorted(p.glob(f"**/Gene*/filtered/{n}"))), None)
             if f: return f
     return None
+
+
+def _atera(f, want):
+    from .io.atera import head
+    return head(f, want)
+
+
+def _gef(f, want):
+    from .io.stereoseq import head
+    return head(f, want)
 
 
 def _h5(f, want):
@@ -73,7 +91,7 @@ def peek(rows, source="cellranger", cells=12, genes=28, read=60):
     for r in rows:
         f = find(r.get("path") or "", source, r.get("hd_bin_um"))
         if not f: continue
-        try: raw[str(r.get("sample_id"))] = (_h5 if f.name.endswith(".h5") else _mtx)(f, read)
+        try: raw[str(r.get("sample_id"))] = (_h5 if f.name.endswith(".h5") else _gef if f.name.endswith(".gef") else _atera if f.name.endswith(".zarr.zip") else _mtx)(f, read)
         except Exception: continue
     if not raw: return dict(samples={}, sets=[])
     common = None

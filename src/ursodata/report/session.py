@@ -204,7 +204,7 @@ SETTINGS = [   # job.json key, label, shown when
     ("include_unspliced", "Velocity layers", "fastq"), ("kb_workflow", "kb workflow", "kallisto"), ("kb_filter", "bustools filtering", "kallisto"),
     ("alevin_resolution", "Alevin-fry resolution", "alevin"), ("alevin_cells", "Alevin-fry cell calling", "alevin"), ("expect_cells", "Expected cells", "alevin"),
     ("star_bam", "STARsolo BAM", "starsolo"), ("bulk_strand", "Strandedness", "bulk"), ("matrix", "Matrix loaded", "processed"),
-    ("hd_bin", "Visium HD (cells, or bin in µm)", "spatial"), ("split_layers", "One counts layer per sample", None), ("normalize", "Normalized layer", None),
+    ("hd_bin", "Visium HD, Stereo-seq (cells, or bin in µm)", "spatial"), ("split_layers", "One counts layer per sample", None), ("normalize", "Normalized layer", None),
     ("annotate_genes", "Gene annotation from the GTF", None), ("gene_names", "Gene names", None), ("cell_metadata", "Extra cell metadata table", None),
 ]
 
@@ -245,7 +245,7 @@ def used(job, res=None):
         py.add("truststore")
     from ..pipelines.vdj import fastqs
     if res is not None and res.vdj_only: tl = {"FastQC"} if res.fastqc_html() else set(); r = set()
-    if (res is not None and any((res.outdir / "vdj").glob("*/*_barcode_report.tsv"))) or any(fastqs(r.get(f"vdj_{c}")) for r in job.get("samples") or [] for c in ("bcr", "tcr")): tl.add("TRUST4")
+    if (res is not None and any(p.parent.name in res.sample_ids for p in (res.outdir / "vdj").glob("*/*_barcode_report.tsv")) and res.from_fastq) or any(fastqs(r.get(f"vdj_{c}")) for r in job.get("samples") or [] for c in ("bcr", "tcr")): tl.add("TRUST4")
     if "rds" in (job.get("formats") or []): r |= {"Seurat", "SeuratObject", "Matrix", "jsonlite"}
     if "zarr" in (job.get("formats") or []): py |= {"zarr", "pyarrow"}
     if str(job.get("cell_metadata") or "").lower().endswith((".xlsx", ".xls")): py.add("openpyxl")

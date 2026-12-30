@@ -270,8 +270,10 @@ def fastqc_table(res, a, st):
 # ---------------------------------------------------------------- STAR
 def star_logs(res):
     """{sample: Log.final.out as a dict of numbers}."""
-    out = {}; q = Path(res.outdir) / "quant"
+    out = {}; q = Path(res.outdir) / "quant"; ids = res.sample_ids
+    if not res.from_fastq or not str(res.job.get("backend") or "star").startswith("star"): return {}      # left there by an earlier run
     for p in sorted(q.glob("*/Log.final.out")) if q.is_dir() else []:
+        if ids and p.parent.name not in ids: continue
         d = {}
         for line in p.read_text(errors="replace").splitlines():
             if "|" in line: a, b = line.split("|", 1); v = _num(b.strip().rstrip("%")); d[a.strip()] = v
@@ -298,7 +300,7 @@ def in_genes(res):
             uniq = d["Uniquely mapped reads number"]; g = g * n; multi = d.get("Number of reads mapped to multiple loci", 0) + d.get("Number of reads mapped to too many loci", 0)
             out[s] = {"In genes": g, "Multi-mapped": multi, "Not in genes": max(uniq - g, 0), "Unmapped": max(n - uniq - multi, 0)}; break
     p = q / "featureCounts.txt.summary"
-    if not out and p.exists():
+    if not out and p.exists() and res.from_fastq and str(res.job.get("backend") or "hisat2") in ("hisat2", "featurecounts"):
         t = pd.read_csv(p, sep="\t", index_col=0); g = lambda c, *ks: float(sum(t[c].get(k, 0) for k in ks))
         for c in t: out[re.sub(r"(\.sorted)?\.bam$", "", Path(c).name)] = dict(zip(ASSIGNED, (g(c, "Assigned"), g(c, "Unassigned_Ambiguity"), g(c, "Unassigned_MultiMapping"), g(c, "Unassigned_NoFeatures"), g(c, "Unassigned_Unmapped"))))
     return out

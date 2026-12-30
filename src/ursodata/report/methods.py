@@ -91,7 +91,7 @@ def methods(res, version=""):
 CHEM = {"SC3Pv2": "Chromium 3\u2032 v2", "SC3Pv3": "Chromium 3\u2032 v3", "SC3Pv4": "Chromium GEM-X 3\u2032 v4", "SC5P-R2": "Chromium 5\u2032 (read 2 only)",
         "SC5P-PE": "Chromium 5\u2032 (paired end)", "SC5P-PE-v3": "Chromium GEM-X 5\u2032 v3 (paired end)"}
 SOURCE = {"cellranger": ("Cell Ranger", ["cellranger"]), "starsolo": ("STARsolo", ["starsolo", "star"]), "kallisto": ("kallisto | bustools", ["kallisto"]), "alevin": ("alevin-fry", ["alevin"]),
-          "parse": ("Parse Biosciences split-pipe", []), "spaceranger": ("Space Ranger", []), "xenium": ("Xenium Onboard Analysis", []), "cosmx": ("CosMx", []),
+          "parse": ("Parse Biosciences split-pipe", []), "spaceranger": ("Space Ranger", []), "xenium": ("Xenium Onboard Analysis", []), "atera": ("Atera Onboard Analysis", []), "cosmx": ("CosMx", []), "stereoseq": ("the Stereo-seq Analysis Workflow (SAW)", []),
           "star": ("STAR", ["star"]), "hisat2": ("HISAT2 and featureCounts", ["hisat2", "featurecounts"]), "featurecounts": ("featureCounts", ["featurecounts"]), "salmon": ("Salmon", ["salmon"])}
 STRAND = {"unstranded": "without regard to strand", "forward": "for a forward-stranded library", "reverse": "for a reverse-stranded library"}
 SPECIES = {"rhesus_macaque": "rhesus macaque"}
@@ -115,6 +115,8 @@ def pipeline_facts(path):
     """Version, reference and intron setting that Cell Ranger wrote into its web summary, when that file is still next to the data."""
     try:
         p = Path(str(path)).expanduser(); dirs = ([p, p / "outs"] if p.is_dir() else []) + ([p.parent] if p.is_file() or "feature_bc_matrix" in p.name else [])
+        from ..io.atera import info, is_atera
+        if is_atera(p): return {k: x for k, x in dict(version=str(info(p).get("analysis_sw_version") or "").replace("atera-", "")).items() if x}
         near = next((x[0] for d in dirs if len(x := list(d.glob("*web_summary.html"))) == 1), None)
         if near is None: return {}
         t = near.read_text(encoding="utf-8", errors="ignore"); g = lambda k: (m := re.search(r'\["' + k + r'",\s*"([^"]+)"\]', t, re.I)) and m.group(1)
@@ -197,7 +199,7 @@ def full(res, info=None):
         if tool == "counts": name, ks = "", []
         if arc: name += " ARC"
         # what the pipeline says about itself, when every sample says the same
-        got = [pipeline_facts(r.get("path")) for r in rows] if tool in ("cellranger", "spaceranger") else []; same = lambda k: (x := {d.get(k) for d in got}) and len(x) == 1 and next(iter(x)) or ""
+        got = [pipeline_facts(r.get("path")) for r in rows] if tool in ("cellranger", "spaceranger", "atera") else []; same = lambda k: (x := {d.get(k) for d in got}) and len(x) == 1 and next(iter(x)) or ""
         ver_, ref_, intr = same("version"), same("reference"), same("introns")
         p = [f"Reads were aligned and counted with {name}{f' (version {ver_})' if ver_ else ''}{cite(*ks)}{f' against the {ref_} reference' if ref_ else ''}{', with intronic reads included' if str(intr).lower() == 'true' else ''} before this analysis." if name
              else "Reads were aligned and counted before this analysis, and the table of counts was imported."]
@@ -206,7 +208,7 @@ def full(res, info=None):
         elif name: p.append("The counts of each sample were imported.")
         p.append(keep)
         add("Alignment and quantification", *p)
-        if name and tool not in ("xenium", "cosmx"):
+        if name and tool not in ("xenium", "atera", "cosmx", "stereoseq"):
             miss = [w for w, x in (("version", ver_), ("reference genome", ref_)) if not x]
             if miss: notes.append(f"Add the {_and(miss)} of {name}. The files this run read don't say {'them' if len(miss) > 1 else 'it'}.")
 

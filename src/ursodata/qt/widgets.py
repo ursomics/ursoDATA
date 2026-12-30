@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QFontMetricsF, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
-                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSizePolicy, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from . import theme as T
 from .theme import C, col, scol, u
@@ -440,28 +440,39 @@ class PackageRow(QAbstractButton):
         if sub: p.setPen(scol("accent" if sub.startswith("Install") and sub != "Installing" else "text" if sub == self.act and self.on_action(self.mapFromGlobal(QCursor.pos()).x()) else "muted")); p.drawText(QRectF(u(38), 0, self.width() - u(38 + SIDE_IN), h), Qt.AlignVCenter | Qt.AlignRight, sub)
 
 
-class Toast(QFrame):
-    """Short messages and the progress of installs and downloads, in the middle of the bottom, clear of the buttons there."""
-    def __init__(self, win):
-        super().__init__(win); self.setObjectName("toast"); self.win = win; self.texts = {}; v = QVBoxLayout(self); v.setContentsMargins(u(14), u(10), u(14), u(10)); v.setSpacing(u(6)); self.msg = QLabel(); self.busy = QLabel(); self.bar = QProgressBar(); self.bar.setTextVisible(False); self.bar.setRange(0, 0)
-        for w in (self.msg, self.busy, self.bar): v.addWidget(w); w.hide()
-        self.t = QTimer(self, singleShot=True); self.t.timeout.connect(self.clearMessage); self.hide()
-    def showMessage(self, m, ms=0): self.texts[self.msg] = m[:140]; self.msg.setText(m[:140]); self.msg.setVisible(bool(m)); self.t.start(ms or 6000); self._show()
-    def clearMessage(self): self.msg.hide(); self._show()
-    def set_busy(self, text): self.texts[self.busy] = text or ""; self.busy.setText(text or ""); self.busy.setVisible(bool(text)); self.bar.setVisible(bool(text)); self._show()
-    def currentMessage(self): return "" if self.msg.isHidden() else self.texts[self.msg]
+class StatusBar(QFrame):
+    """The row at the bottom of the window: what is running, how far it is and for how long, or a short message. It never covers anything."""
+    def __init__(self):
+        super().__init__(); self.setObjectName("status"); self.msg = self.busy = self.clock = ""; self.frac = None; self.at = 0.0
+        self.t = QTimer(self, singleShot=True); self.t.timeout.connect(self.clearMessage); self.move_t = QTimer(self, interval=33); self.move_t.timeout.connect(self._step); T.BUS.changed.connect(self._size); self._size()
+    def _size(self): self.setFixedHeight(u(38)); self.update()
+    def showMessage(self, m, ms=0): self.msg = m[:140]; self.t.start(ms or 6000); self._show()
+    def clearMessage(self): self.t.stop(); self.msg = ""; self._show()
+    def currentMessage(self): return self.msg
+    def set_busy(self, text, clock="", frac=None):
+        """frac: 0 to 1, or None when nobody knows how long it takes (the bar then moves)."""
+        self.busy, self.clock, self.frac = text or "", clock, None if frac is None else min(1.0, max(0.0, frac)); self._show()
     def _show(self):
-        on = not (self.msg.isHidden() and self.busy.isHidden()); self.setVisible(on)
-        if on: self.place()
-    def place(self):
-        side = getattr(self.win, "side", None); a = side.width() if side is not None and side.isVisible() else 0; W, H = self.win.width(), self.win.height()
-        for l, t in self.texts.items(): l.setText(l.fontMetrics().elidedText(t, Qt.ElideRight, max(u(120), W - a - u(80))))      # a small window: as much as fits
-        self.adjustSize(); w, h = self.width(), self.height()
-        x, y = a + max(0, W - a - w) // 2, H - h - u(20); foot = next((f for f in self.win.findChildren(QFrame, "foot") if f.isVisible()), None)
-        if foot is not None:                    # a row of buttons: between them when there is room, otherwise just above
-            at = lambda q: q.mapTo(self.win, q.rect().topLeft()); r = [(at(b).x(), at(b).x() + b.width()) for b in foot.findChildren(QPushButton) if b.isVisible()]; gap = u(12); top = at(foot).y()
-            y = top + (foot.height() - h) // 2 if h <= foot.height() and all(q + gap <= x or x + w + gap <= p for p, q in r) else top - h - gap
-        self.move(x, y); self.raise_()
+        on = bool(self.busy) and self.frac is None
+        if on != self.move_t.isActive(): self.move_t.start() if on else self.move_t.stop()
+        t = self.msg or self.busy or "Ready"; self.setAccessibleName(t); self.setToolTip(t if t != "Ready" else ""); self.update()
+    def _step(self):
+        self.at = (self.at + .008) % 1
+        if self.isVisible(): self.update()
+    def track(self):
+        """Where the text, the bar and the time go."""
+        f = QFontMetrics(T.font(.95)); a, b = u(40), self.width() - u(40); w = b - a
+        if not self.busy: return QRectF(a, 0, w, self.height()), None, None
+        c = max(f.horizontalAdvance("00:00"), f.horizontalAdvance(self.clock)) + u(4); n = min(f.horizontalAdvance(self.msg or self.busy) + u(2), int(w * .5)); x = a + n + u(20)
+        return QRectF(a, 0, n, self.height()), QRectF(x, self.height() / 2 - u(3), b - c - u(16) - x, u(6)), QRectF(b - c, 0, c, self.height())
+    def paintEvent(self, e):
+        super().paintEvent(e); p = QPainter(self); p.setRenderHint(QPainter.Antialiasing); text, bar, clock = self.track(); f = T.font(.95); p.setFont(f); t = self.msg or self.busy
+        p.setPen(col("text" if t else "muted")); p.drawText(text, Qt.AlignLeft | Qt.AlignVCenter, QFontMetrics(f).elidedText(t or "Ready", Qt.ElideRight, int(text.width())))
+        if bar is None: return
+        p.setPen(col("muted")); p.drawText(clock, Qt.AlignRight | Qt.AlignVCenter, self.clock); r = bar.height() / 2; way = QPainterPath(); way.addRoundedRect(bar, r, r); p.setPen(Qt.NoPen); p.fillPath(way, col("btn")); w = bar.width()
+        if self.frac is None: n = w * .25; q = QRectF(bar.x() - n + (w + n) * self.at, bar.y(), n, bar.height())
+        else: q = QRectF(bar.x(), bar.y(), max(bar.height(), w * self.frac), bar.height())
+        p.setClipPath(way); p.setBrush(col("accent")); p.drawRoundedRect(q, r, r)
 
 
 # ---------------------------------------------------------------- pictures

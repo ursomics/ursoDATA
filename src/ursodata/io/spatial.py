@@ -25,7 +25,9 @@ def _outs(path) -> Path:
 
 
 def hd_choices(path) -> list:
-    """What a Visium HD folder holds: "cells" (Space Ranger 4 cell segmentation) and every bin size in µm. Empty for standard Visium."""
+    """What a Visium HD folder holds: "cells" (Space Ranger 4 cell segmentation) and every bin size in µm. Empty for standard Visium. Stereo-seq files give the same choices."""
+    from .stereoseq import choices, is_stereoseq
+    if is_stereoseq(path): return choices(path)
     b = _outs(path); out = []
     if _find(b / "segmented_outputs", CELL_MATRIX): out.append("cells")
     for d in sorted((b / "binned_outputs" if (b / "binned_outputs").exists() else b).glob("square_*um")):

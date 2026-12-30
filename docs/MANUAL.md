@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.7 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.8 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -21,7 +21,7 @@ Along the way it can run quality control (FastQC and MultiQC), align and count r
 |---|---|---|
 | Bulk RNA-seq | STAR, HISAT2 + featureCounts, Salmon, Kallisto | STAR `ReadsPerGene`, Salmon `quant.sf`, Kallisto `abundance.tsv`, a counts table |
 | Single-cell RNA-seq | STARsolo, Kallisto\|bustools, Alevin-fry | Cell Ranger, STARsolo, `kb count`, Alevin-fry / simpleaf, Parse Biosciences split-pipe |
-| Spatial: Visium, Visium HD, Xenium, CosMx | not available (run the vendor software first) | Space Ranger `outs` folder, Xenium bundle, CosMx flat files |
+| Spatial: Visium, Visium HD, Xenium, Atera, CosMx, Stereo-seq | not available (run the vendor software first) | Space Ranger `outs` folder, Xenium bundle, Atera output folder, CosMx flat files, SAW output folder (Stereo-seq) |
 
 ---
 
@@ -150,6 +150,7 @@ What you see:
 * **Top bar**: the name and state of your project, the four pages **Setup**, **Results**, **Plot studio** and **Report**, and the **Preview commands** and **Run** buttons. While a run is going, Run becomes **Stop**.
 * **Left**: the pages **Setup**, **Results**, **Plot studio** and **Report** (also at the top), and under Setup its four steps **Data**, **Samples**, **Options** and **Run**, each with its state. A check mark means the step is ready, a yellow mark means it still needs something. Below them is the **Packages** list: a green dot means the program is installed, a red dot means it is missing, and **Install** next to it gets it. You only need the ones for your own data. Click **Packages** to close or open the list; **View → Packages** says what each one is for. At the bottom are three text sizes, the light / automatic / dark switch and the theme colors. Drag the right edge of this panel to make it wider or narrower; double-click the edge for the normal width.
 * **Toolbar**: one row of tools under the top bar that changes with the page (see 4.9).
+* **Status bar**: the row at the bottom. It shows what is running (a run, an install, a download or a figure), how far it is and for how long, on every page. Short messages such as "Saved" appear there too, and it says **Ready** when nothing is running. The bar fills up during a run; for installs and downloads it moves from left to right.
 * **About this step**, at the bottom right of a step, explains why the step is there, what it does and what to check.
 
 **Try it first.** Press **Try the demo data** on the Data step. The app brings 800 real blood cells in four samples (two healthy donors, from 10x Genomics, CC BY 4.0), already as Cell Ranger output. Press **Run** and you have results in a few seconds, without downloading or installing anything (the Seurat file needs R with Seurat).
@@ -162,20 +163,20 @@ Pick the card closest to what you have:
 |---|---|
 | **FASTQ files** | Raw reads ending in `.fastq.gz` |
 | **A results folder** | Output of Cell Ranger, STARsolo, kb, alevin-fry, Parse split-pipe, or a bulk counts table |
-| **Spatial data** | Output of Space Ranger (Visium, Visium HD with cells or bins), Xenium or CosMx |
+| **Spatial data** | Output of Space Ranger (Visium, Visium HD with cells or bins), Xenium, Atera, CosMx or Stereo-seq (SAW) |
 | **I am not sure** | Choose a folder and ursoDATA checks what is in it |
 
 Then choose the folder in the window that opens, or **drag folders or files** from Finder / Explorer onto the app. A dropped file (for example the R1 and R2 of one sample, or a `.h5`) adds its folder with only that sample ticked.
 
 **What ursoDATA found** shows the result, and you can change every line:
 
-* **Folder**: **Add folder** adds more data and keeps what you have; **Change** starts from another folder. With several folders, each one gets a tick box; right-click one to remove it.
+* **Folder**: **Add folder** adds more data and keeps what you have; **Change**, or a click on the chosen card, opens another folder in its place (Cancel keeps what you have). The files of finished runs stay. With several folders, each one gets a tick box; right-click one to remove it.
 * **Contents**: how many samples were found. The list below shows each sample with its file type; **Hide samples** closes it. Untick the ones you don't want. Click a column title (the small arrows beside it) to sort the list.
 * **Count with** (FASTQ) or **Made by** (results): the counting tool, or the program that made the files.
 * **Project name**: the name of the results. You can also change it on the Options step, or with the pencil beside the name at the top of the window.
 * **Visium HD** (only for Visium HD folders): **Cells**, the cells that Space Ranger 4 or newer segmented, or **bins** of 2, 8 or 16 µm and any other size in the folder. 8 µm is on to start with; 2 µm is the finest the slide has. **Several can be on together.** Cells and bins of each size are different rows, so each gets its own folder (`cells`, `8um`) with its own files, made in one run. On Results, *Data* switches between them, and the figure stays at the same place of the tissue. In Plot studio and Report, the folder button at the top right does the same.
 * **Experiment**: single-cell, bulk or spatial.
-* **Species**: the genome. FASTQ files need it for counting; **Download** gets it. For results of another program it only adds gene types and chromosomes, and **None** leaves it out. **Genomes** opens the page of section 4.2.
+* **Species**: the genome. FASTQ files need it for counting; **Download** gets it. It is not shown for results of another program, because they are already counted: ursoDATA finds the species from the gene IDs, and adds gene types and chromosomes when that genome is downloaded. **Genomes** opens the page of section 4.2.
 * **Chemistry** and **Barcode list** (10x FASTQ): detected from the reads: the length of R1, poly-T (3') or the template-switch oligo (5'), and which 10x barcode list the barcodes match (3' v2, 3' v3/v3.1, 3' v4, 5'). Until that list is on your computer the chemistry is a *best guess*. When your samples have different chemistries, every list they need is named. **Download** gets exactly the missing ones (18 MB for 10x 3' v3) into `~/.ursodata/whitelists`; once it is there, **Open folder** shows it. STARsolo needs the list, kb brings its own. When all samples have the same chemistry it is shown once; otherwise there is one line per chemistry with the samples that differ. Hover over it for each sample. A chemistry typed in the sample table wins over detection.
 * **BCR and TCR**: immune receptor libraries, shown when there are any. See below.
 
@@ -229,7 +230,7 @@ Which counting tool?
 | Kallisto\|bustools | Very fast, low memory. Workflows: **nac** (mature / nascent / ambiguous), **lamanno** (spliced / unspliced), **standard** (total only). |
 | Alevin-fry (simpleaf) | Selective alignment, USA mode for spliced / unspliced / ambiguous. |
 
-**Parse Biosciences (Evercode WT) output.** Choose the split-pipe output folder. Every sample folder with `DGE_filtered/` (`count_matrix.mtx`, `all_genes.csv`, `cell_metadata.csv`) becomes one sample; `all-sample/` is used only when there are no per-sample folders. ursoDATA sets **Parse Biosciences** for you and shows a **Parse** badge. Each cell is named by its Parse barcode combination (`bc_wells`, for example `01_37_80`), and all of `cell_metadata.csv` goes into the cell metadata as `parse_*` columns: the well of each barcoding round (`parse_bc1_well`, `parse_bc2_well`, `parse_bc3_well`), species, gene and transcript counts. Choosing *raw* under **More options → Matrix to load** reads `DGE_unfiltered/` instead. (Parse FASTQ files need Parse's own split-pipe first.)
+**Parse Biosciences (Evercode WT) output.** Choose the split-pipe output folder. Every sample folder with `DGE_filtered/` (`count_matrix.mtx`, or `DGE.mtx` in older versions, with `all_genes.csv` and `cell_metadata.csv`) becomes one sample; `all-sample/` is used only when there are no per-sample folders. ursoDATA sets **Parse Biosciences** for you and shows a **Parse** badge. Each cell is named by its Parse barcode combination (`bc_wells`, for example `01_37_80`), and all of `cell_metadata.csv` goes into the cell metadata as `parse_*` columns: the well of each barcoding round (`parse_bc1_well`, `parse_bc2_well`, `parse_bc3_well`), species, gene and transcript counts. Choosing *raw* under **More options → Matrix to load** reads `DGE_unfiltered/` instead. (Parse FASTQ files need Parse's own split-pipe first.)
 
 ### 4.2 Genomes
 
@@ -259,7 +260,7 @@ One row per sample, filled in from your data. Columns marked with **\*** are req
 | Lists | Species, chemistry, strandedness and others offer a list |
 | Rows and columns | Tools in the toolbar, or right-click. Add any column you like: donor, age, treatment |
 | Sort | Click a column title, with the small arrows beside it; click again for the other direction. Empty cells stay at the end. The output files follow this order |
-| Import / export | **Import table** and **Export** in the toolbar (CSV, TSV, Excel) |
+| Import / export | **Import table** and **Export** in the toolbar (CSV, TSV, Excel). You can choose several tables at once, or import one after the other. Samples that are already in the list are filled in from the table and the other samples stay. When a table has only other samples, ursoDATA asks if they are added or replace the current ones. A table with sample names but no folders fills in the samples with the same names. Folders in the table, also those of BCR and TCR (`vdj_bcr`, `vdj_tcr`), can be full paths or relative to where the table is. A table of FASTQ files switches ursoDATA to FASTQ by itself |
 | Undo / redo | The arrows in the toolbar, or Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z |
 
 Problems are listed under the table; double-click one to jump to its cell.
@@ -276,7 +277,7 @@ Problems are listed under the table; double-click one to jump to its cell.
 |---|---|---|
 | `singlecell_fastq` | Single-cell, starting from FASTQ | `sample_id`, `fastq_dir`, `species` |
 | `singlecell_processed` | Single-cell, starting from pipeline output | `sample_id`, `path` |
-| `spatial` | Spatial from Space Ranger, Xenium or CosMx output | `sample_id`, `path` (and `hd_bin_um` for Visium HD) |
+| `spatial` | Spatial from Space Ranger, Xenium, Atera, CosMx or SAW output | `sample_id`, `path` (and `hd_bin_um` for Visium HD and Stereo-seq) |
 | `bulk` | Bulk from FASTQ | `sample_id`, `fastq_1`, `species` (`fastq_2` for paired-end) |
 
 The optional `vdj_bcr` / `vdj_tcr` columns hold the BCR or TCR library of a sample: a results folder, or a FASTQ folder and file prefix. The Data step fills them in. A row with one of them and an empty `fastq_dir` (or `path`) is a sample without gene expression; a job can't mix samples with and without it. Two FASTQ libraries with `;` between them are one library sequenced twice.
@@ -293,6 +294,8 @@ What goes in `path`?
 | Alevin-fry / simpleaf | the quantification folder (the one containing `af_quant/alevin`) |
 | Space Ranger | the Space Ranger run folder (or its `outs`) |
 | Xenium | the Xenium output bundle (contains `cell_feature_matrix.h5` and `cells.parquet` or `cells.csv.gz`) |
+| Atera | the Atera output folder (contains `experiment.spatial`, `cell_feature_matrix.zarr.zip` and `cells.zarr.zip`) |
+| Stereo-seq | the SAW run folder, its `outs` or `feature_expression` folder, or one `.gef` or `.gem.gz` file. Cells: `*.adjusted.cellbin.gef`, `*.cellbin.gef` or `*.cellbin.gem.gz`. Bins: `*.tissue.gef` or `*.tissue.gem.gz`. Files of several chips in one folder are one sample each |
 | CosMx | the folder with `*_exprMat_file.csv(.gz)` and `*_metadata_file.csv(.gz)`, and `*polygons.csv(.gz)` when there is one |
 | Visium HD | the Space Ranger folder or its `outs`, with `segmented_outputs` (cells) and `binned_outputs` (bins). The folder is one sample |
 | Bulk | the per-sample file (`ReadsPerGene.out.tab`, `quant.sf`, `abundance.tsv`) or one counts table |
@@ -314,7 +317,8 @@ Under the switches are the **project name** (also the name of the files, unless 
 | Alevin-fry resolution and cell calling | cr-like, cr-like-em, parsimony, trivial; permit list, knee, expected or forced cells |
 | STARsolo BAM | Write a BAM (slower). The barcode whitelist is on the Data step |
 | Matrix to load | `filtered` (cells called by the pipeline) or `raw` (all barcodes) |
-| Visium HD: read | Cells, and bins of the sizes that are in the folder; several can be on. The same choice as on the Data step. In a settings file: `"hd_bin": "cells,8"`. For one sample only, use the column `hd_bin_um` in the sample table (`cells`, `2`, `8`, `16`) |
+| Cells or bins | For Visium HD and Stereo-seq. Cells, and bins of the sizes that are in the folder; several can be on. The same choice as on the Data step. In a settings file: `"hd_bin": "cells,8"`. For one sample only, use the column `hd_bin_um` in the sample table (not shown by default: import a table that has it, or type `hd_bin_um` under Add column) (`cells`, `2`, `8`, `16`). Stereo-seq has cells and 10, 25, 50 and 100 µm, which are bin 20, 50, 100 and 200 |
+| Save default figures | On at the start: when the run is done, the default set of figures is saved in `figures/`, in the look you last used. A figure you saved yourself keeps its look and is drawn again with the new data. Tissue maps of single genes and panel figures are not included: save those in Plot studio |
 | SpatialData file | Spatial data only, off unless you switch it on (one of the switches at the top): the `.zarr` folder of section 6.3 |
 | Bulk strandedness | unstranded, forward, reverse |
 | Seurat split layers per sample | One `counts.<sample>` layer per sample, ready for integration (only with `.rds` output) |
@@ -328,7 +332,7 @@ Under the switches are the **project name** (also the name of the files, unless 
 
 ### 4.5 Run
 
-The map shows how your samples become files. Press **Preview commands** to see every command without running anything, then **Run** (Ctrl/Cmd+Enter). You can keep using the app while it runs.
+The map shows how your samples become files. Press **Preview commands** to see every command without running anything, then **Run** (the wide button under the map, the one at the top, or Ctrl/Cmd+Enter). You can keep using the app while it runs.
 
 ![Ready to run](screenshots/desktop-06-run.png)
 
@@ -389,12 +393,12 @@ The six BCR and TCR figures appear when the cells have a receptor. The FastQC an
 
 ![Clone size in the Plot studio (real cells; the large clones are made up for this picture)](screenshots/desktop-16-clones.png)
 
-* **Look** and **Shape** work as on Results. **Use for all figures** gives every saved figure the look you see now.
+* **Look** and **Shape** work as on Results. **Apply the change**, next to *Saved figures*, draws every saved figure again with the look, colors, fonts and lines you see now. Each figure keeps its own title and size.
 * **Axis lines**: X and Y in every look to start with. Box, X only, Y only and None are the others; **As the original** draws them as Scanpy or Seurat does (a box in most Scanpy plots).
 * **Color key**: right, top, best place or none. A button that does nothing for the figure in view is gray, and its tip says why.
 * **Colors**: Automatic follows the look; ursus, Okabe-Ito (colorblind-safe), Scanpy, tab10, Set2, Dark2 and Paired are the others.
 * The folded parts hold the size (one journal column is about 3.5 in wide, a page about 7 in), resolution (600 DPI to start with), file types (PNG, PDF, SVG; text in PDF and SVG stays editable), fonts, lines, points and axis texts.
-* **Save figure** writes to `<results folder>/figures/`. **Save all figures**, next to *Saved figures*, saves the whole standard set at once in the look you see (summary table, a tissue map per sample for spatial data, cells per sample, violins, scatter, UMI rank, top genes, and the FastQC, STAR and BCR/TCR figures your run has); a saved figure with the same name is replaced. Double-click a saved figure to change it again.
+* The standard figures are already there after a run (switch **Save default figures** under Options). **Save figure** writes to `<results folder>/figures/`. If there are none yet, the button **Save default figures** next to *Saved figures* saves the whole standard set at once in the look you see (summary table, a tissue map per sample for spatial data, cells per sample, violins, scatter, UMI rank, top genes, and the FastQC, STAR and BCR/TCR figures your run has); a saved figure with the same name is replaced. Double-click a saved figure to change it again.
 
 **Panel figure.** Click saved figures in the order you want them; they become panels A, B, C.
 
@@ -510,7 +514,7 @@ run_summary.json         cells, genes, layers, warnings, versions of the package
 quant/                   per-sample aligner output (FASTQ runs)
 vdj/                     TRUST4 results per sample (BCR or TCR FASTQ files)
 qc/                      FastQC and MultiQC HTML reports (FASTQ runs)
-figures/                 figures from the Plot studio (PNG / PDF / SVG)
+figures/                 the standard figures, and yours from the Plot studio (PNG / PDF / SVG)
 report/                  Word / PowerPoint / PDF reports, the methods and packages report, references.ris, figures.json
 ```
 
@@ -545,12 +549,12 @@ library(Signac)
 obj[["peaks"]] <- CreateChromatinAssay(counts = peaks, sep = c("-", "-"), fragments = Misc(obj, "atac_fragments")[[1]])
 ```
 
-Standard Visium is loaded with Seurat's own `Load10X_Spatial()`. Visium HD gets the same kind of image object that Seurat makes (`VisiumV2`) and the same assay names: `Spatial.Polygons` for cells, `Spatial.008um` for 8 µm bins. For Xenium and CosMx each sample gets a `FOV` with centers and, when the files have them, cell outlines (`Images(obj)`, `GetTissueCoordinates(obj[["sampleA"]])`). To draw the tissue:
+Standard Visium is loaded with Seurat's own `Load10X_Spatial()`. Visium HD gets the same kind of image object that Seurat makes (`VisiumV2`) and the same assay names: `Spatial.Polygons` for cells, `Spatial.008um` for 8 µm bins. For Xenium, Atera, CosMx and Stereo-seq each sample gets a `FOV` with centers and, when the files have them, cell outlines (`Images(obj)`, `GetTissueCoordinates(obj[["sampleA"]])`). To draw the tissue:
 
 ```r
 SpatialFeaturePlot(obj, "Slc17a7", plot_segmentations = TRUE)     # Visium HD cells with their outlines
 SpatialDimPlot(obj, group.by = "cluster")                         # Visium, Visium HD
-ImageDimPlot(obj, fov = "sampleA", boundaries = "segmentation")   # Xenium, CosMx
+ImageDimPlot(obj, fov = "sampleA", boundaries = "segmentation")   # Xenium, Atera, CosMx, Stereo-seq cells
 ```
 
 In all spatial data control probes and codewords are kept as extra assays (`NegProbes`, `SystemControl`) or `ctrl_*` metadata columns. Seurat turns underscores in gene names into dashes; original symbols and Ensembl IDs are in the feature metadata (`gene_name`, `gene_ids`).
@@ -564,7 +568,7 @@ adata.obs.head()                      # per-cell metadata (sample_id, condition,
 adata.layers.keys()                   # spliced, unspliced, ambiguous (if requested)
 adata.obsm["spatial"]                 # spatial coordinates (spatial data)
 adata.uns["spatial"]                  # tissue pictures and scale factors (Visium, Visium HD)
-adata.uns["outlines"]                 # cell outlines: cell, x, y (Visium HD cells, Xenium, new CosMx)
+adata.uns["outlines"]                 # cell outlines: cell, x, y (Visium HD cells, Xenium, Atera, new CosMx, Stereo-seq cells)
 ```
 
 With RNA and ATAC, the peaks are in `obsm`, and what is known of them in `uns`. As an AnnData object of their own:
@@ -580,7 +584,7 @@ Cell names: with one sample they are the barcodes. With several samples they are
 
 ### 6.3 Opening the SpatialData object (Python or R)
 
-For Visium, Visium HD, Xenium and CosMx, switch on **SpatialData file** under Options. `project.zarr` is a folder: keep everything in it together. ursoDATA writes it by itself; to open it, install the packages in your own Python: `pip install spatialdata spatialdata-plot`.
+For Visium, Visium HD, Xenium, Atera, CosMx and Stereo-seq, switch on **SpatialData file** under Options. `project.zarr` is a folder: keep everything in it together. ursoDATA writes it by itself; to open it, install the packages in your own Python: `pip install spatialdata spatialdata-plot`.
 
 ```python
 import spatialdata, spatialdata_plot
@@ -593,12 +597,12 @@ sdata.pl.render_images("sampleA_hires_image").pl.render_shapes("sampleA_cells", 
 | Part | Name | What it is |
 |---|---|---|
 | Images | `sampleA_hires_image`, `sampleA_lowres_image` | The tissue pictures of Space Ranger (Visium, Visium HD). The full-size microscope picture is not included |
-| Shapes | `sampleA_cells` | Cell outlines (Visium HD cells, Xenium, new CosMx), or a circle with the area of the cell when there is no outline |
+| Shapes | `sampleA_cells` | Cell outlines (Visium HD cells, Xenium, Atera, new CosMx, Stereo-seq cells), or a circle with the area of the cell when there is no outline |
 | | `sampleA_square_008um` | Visium HD bins, as squares |
 | | `sampleA_spots` | Visium spots, as circles |
 | Table | `table` | All samples; `region` and `instance_id` say which shape belongs to each row |
 
-Each sample is a coordinate system with its own name, in full-size pixels (Xenium: µm). SpatialData allows only letters, numbers, `_`, `.` and `-` in names, so other characters in sample and column names become `_`.
+Each sample is a coordinate system with its own name, in full-size pixels (Xenium, Atera, Stereo-seq: µm). SpatialData allows only letters, numbers, `_`, `.` and `-` in names, so other characters in sample and column names become `_`.
 
 In R (4.5 or newer), the Bioconductor package `spatialdataR` reads the same folder with `readSpatialData("project.zarr")`. We have not tested that.
 
@@ -675,6 +679,9 @@ Folder pickers in the web UI show the **server's** folders. If your data is in S
 * Cell-type annotation is lightweight (reference correlation and marker scores).
 * Xenium and CosMx: the cell-by-gene matrix, centers, cell outlines, clusters (Xenium) and per-cell metadata are imported; transcript tables and tissue images are not, so they are not in the `.zarr` file either. CosMx coordinates stay in pixels (0.12028 µm per pixel).
 * Xenium was tested with a real Xenium Onboard Analysis 4.0 run, CosMx with a real older export (without outlines). The outlines and the new probe names of AtoMx 1.3.2 and later were tested with synthetic files that follow the documented layout.
+* Atera (Atera Onboard Analysis 1.0 and later): the counts, centers, cell outlines, clusters and the Azimuth cell types (`azimuth_broad`, `azimuth_coarse`, `azimuth_fine`) are imported; transcripts and pictures are not. Cells are named by their barcode, and `cell_id` holds the number that Seurat's `LoadAtera()` uses. Negative control probes and genomic controls become extra assays; of the thousands of control codewords only the sum per cell is kept. Tested with real 1.0.4 and 1.1.1 data from 10x Genomics. Early preview data from 10x has the Xenium layout and is read as Xenium.
+* Whole Atera slides are big. A kidney slide with 399,120 cells needed about 6 GB of memory only to read it, and slides with more counts per cell need two to three times as much, so use a computer with 32 GB or more, or start with a part of the slide.
+* Stereo-seq (STOmics, output of SAW): the counts, centers, cell outlines, cell areas and SAW's clusters are imported, all in µm (one spot is 0.5 µm). ursoDATA reads the cells when there are any, and else 25 µm bins. The file with adjusted cell borders is used when both are there. Text files (`.gem.gz`) hold no outlines, so the center of a cell is the middle of its spots. Not imported: the microscope pictures, the `.raw.gef` of the whole chip when there is a `.tissue.gef`, exon counts, and the proteins of Stereo-CITE. Tested with real cell files (GEF and GEM) from public data; bins were compared with STOmics' own reader (gefpy) and gave the same counts.
 * Xenium protein (Onboard Analysis 4.0 and later) goes into its own assay. Its values are scaled mean intensities, not counts.
 * BCR and TCR FASTQ files: human and mouse 10x 5' libraries, on Mac and Linux. TRUST4 and Cell Ranger can name very similar V genes differently (97 % of TCR and 78 % of BCR V genes agreed in our test). Mutation and lineage analysis are not included.
 * RNA and ATAC (10x Multiome) are read from Cell Ranger ARC output, not from FASTQ files. ATAC without RNA, Slide-seq and MERFISH are not supported.

@@ -83,10 +83,11 @@ OPTIONS = {
     "whitelist_dir": "The list of valid 10x barcodes for your chemistry (for example 3M-february-2018.txt.gz for v3). STARsolo needs it.",
     "expect_cells": "Roughly how many cells you loaded. 0 (automatic) works for most runs.",
     "matrix": "filtered: only barcodes the pipeline called as cells (usual). raw: every barcode, for your own empty-droplet filtering.",
-    "hd_bin": "What to read from Visium HD. Several can be on: each one gets its own files, made in one run. Cells: the segmented cells of Space Ranger 4 or newer, with their outlines. Bins: 8 µm is the usual size and on to start with, 2 µm is the finest the slide has and very large, 16 µm is smaller and smoother. Other sizes appear when Space Ranger made them. Standard Visium ignores this.",
+    "hd_bin": "What to read from Visium HD or Stereo-seq. Several can be on: each one gets its own files, made in one run. Cells: the segmented cells of Space Ranger 4 or newer, with their outlines. Bins: 8 µm is the usual size and on to start with, 2 µm is the finest the slide has and very large, 16 µm is smaller and smoother. Other sizes appear when Space Ranger made them. Stereo-seq: the cells found by SAW, or bins of 10, 25, 50 and 100 µm (bin 20, 50, 100 and 200). Standard Visium ignores this.",
     "bulk_strand": "Library strandedness. Most modern kits (for example Illumina TruSeq Stranded) are reverse. Ask your core if unsure.",
     "fastqc": "Quality reports for every FASTQ file (read quality, adapters, duplication), combined into one MultiQC page.",
     "split_layers": "Keeps each sample's counts in its own layer (counts.ctrl, counts.trt …), which Seurat 5 integration expects.",
+    "save_figures": "When the run is done, every standard figure is saved in the folder figures inside your results: summary table, cells per sample, violins, scatter, UMI rank, top genes, and the FastQC, STAR, BCR/TCR and tissue figures your run has. They are drawn in the look you last used. Panel figures are not made.",
     "normalize": "Adds log-normalized layers so the object is ready for plots right away.",
     "annotate_genes": "Adds gene symbols, Ensembl IDs, biotype and MT / ribosomal / hemoglobin flags, plus percent.mt per cell.",
     "gene_names": "Tick every gene ID you want stored in the gene metadata, then pick one for the row names. Gene symbols are easiest to read; Ensembl IDs are unique and stable. Other: type GTF gene attributes, for example entrez_id.",
@@ -101,12 +102,12 @@ OPTIONS = {
 ASSAY = {
     "bulk": "Bulk RNA-seq: one expression profile per sample (tissue or sorted population). You get a samples × genes object.",
     "singlecell": "Single-cell RNA-seq (10x Chromium and similar): thousands of cells per sample, each with its own barcode. You get a cells × genes object from the gene-expression (GEX) library. BCR and TCR (VDJ) libraries are added to the cells too: from Cell Ranger or TRUST4 results, or from FASTQ files, which are assembled with TRUST4.",
-    "spatial": "Spatial transcriptomics: expression plus each spot's or cell's position in the tissue (Visium, Visium HD, Xenium, CosMx).",
+    "spatial": "Spatial transcriptomics: expression plus each spot's or cell's position in the tissue (Visium, Visium HD, Xenium, Atera, CosMx, Stereo-seq).",
 }
 START = {
     "fastq": "FASTQ files: the raw reads from the sequencer. ursoDATA runs QC, counts them with the tool below, then builds the objects.",
     "processed": "Existing pipeline output: you already have count matrices (from a core, a company or your own pipeline). They are read directly; nothing is re-aligned.",
-    "spatial": "Spatial data starts from the vendor's output (Space Ranger, Xenium, CosMx), so FASTQ is not offered here.",
+    "spatial": "Spatial data starts from the vendor's output (Space Ranger, Xenium, Atera, CosMx, Stereo-seq), so FASTQ is not offered here.",
 }
 TOOLS = {
     "singlecell/starsolo": "STARsolo aligns reads to the genome with STAR and counts them per cell. Closest to Cell Ranger results; free and fast. Gives spliced / unspliced counts. Needs about 32 GB of memory for human and the 10x barcode whitelist.",
@@ -121,8 +122,10 @@ TOOLS = {
     "out/kallisto": "kb count output: the folder kb count wrote (counts_filtered/ or the nac / lamanno matrices).",
     "out/alevin": "Alevin-fry / simpleaf output: the folder that contains af_quant/.",
     "out/spaceranger": "Space Ranger output for Visium or Visium HD: counts plus the tissue image and positions. For Visium HD pick cells or the bin size in Options.",
+    "out/atera": "Atera output: the cell-by-gene matrix, cell centers and outlines (in µm), clusters and cell types from 10x Atera.",
     "out/xenium": "Xenium output bundle: the cell-by-gene matrix and cell centroids (in µm) from 10x Xenium.",
     "out/cosmx": "CosMx flat files: the exprMat and metadata CSV files exported from AtoMx.",
+    "out/stereoseq": "Stereo-seq output of SAW: cells with their outlines (.cellbin.gef) or square bins (.tissue.gef), or the same as text (.gem.gz).",
     "out/counts": "A counts table: one row per gene and one column per sample (CSV / TSV / Excel), for example from a core facility.",
     "out/star": "STAR ReadsPerGene.out.tab files, one per sample.",
     "out/salmon": "Salmon quant.sf files, one per sample; transcripts are summed per gene.",

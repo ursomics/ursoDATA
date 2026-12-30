@@ -1,4 +1,5 @@
 """Visium HD (cells and bins), Xenium and CosMx outlines, and the tissue map. Small made-up folders with the file names and columns of the real ones."""
+import io
 import json
 import os
 import sys
@@ -141,3 +142,107 @@ def test_spatialdata_of_the_others(hd, tmp_path):
     with pytest.raises(FileExistsError): write_spatialdata(r["adata"], tmp_path / "mine.zarr")
     j = dict(name="z", outdir=str(tmp_path / "sc"), assay="singlecell", source="cellranger", reference="", formats=["zarr"], annotate_genes=False, samples=[dict(sample_id="a", path=str(tmp_path / "v" / "outs"))])
     assert any("only for spatial" in w for w in build_objects(Job.from_dict(j), **QUIET)["warnings"])
+
+
+def atera_dir(d, nc=12, ng=20, seed=1):
+    """An Atera run: zipped Zarr files with the names, groups and columns of Atera Onboard Analysis 1.1. Returns the counts of all features."""
+    import inspect
+    import zarr
+    from zarr.storage import ZipStore
+    d.mkdir(parents=True, exist_ok=True); r = np.random.default_rng(seed); old = {"zarr_format": 2} if "zarr_format" in inspect.signature(zarr.open_group).parameters else {}
+    kind = ["Negative Control Codeword"] * 3 + ["Gene Expression"] * ng + ["Genomic Control", "Negative Control Probe", "Unassigned Codeword"]; n = len(kind); M = r.poisson(1.0, (nc, n)); pre = np.arange(nc) * 7 + 5
+    words = lambda g, k, v: write_elem(g, k, np.asarray(v, dtype=object)); cat = lambda g, k, v, c: write_elem(g, k, pd.Categorical(np.array(v, dtype=object), pd.Index(c, dtype=object))); from anndata.io import write_elem
+    from scipy import sparse
+    s = ZipStore(str(d / "cell_feature_matrix.zarr.zip"), mode="w"); g = zarr.open_group(s, mode="w", **old); o = g.create_group("obs"); v = g.create_group("var"); write_elem(g, "X", sparse.csr_matrix(M.astype("int32")))
+    words(o, "barcode", [f"c{seed}{chr(97 + i)}-1" for i in range(nc)]); write_elem(o, "cell_id", pre + (1 << 32)); cat(o, "leiden_res_1.0", [["10", "2"][i % 2] for i in range(nc)], ["10", "2"]); cat(o, "azimuth_broad", [["Immune cell", None][i % 2] for i in range(nc)], ["Immune cell", "Neuron"])
+    for k, x in (("centroid_column", np.arange(nc) * 20.0 + 10), ("centroid_row", np.arange(nc) * 5.0 + 10), ("cell_area", np.full(nc, 64.0)), ("transcript_counts", M[:, 3:3 + ng].sum(1))): write_elem(o, k, x)
+    words(v, "feature_name", [f"C{i}" for i in range(3)] + ["GENE0"] * 2 + [f"GENE{i}" for i in range(2, ng)] + ["G", "N", "U"]); words(v, "feature_id", [f"ENSG{i:011d}" for i in range(n)]); cat(v, "feature_type", kind, sorted(set(kind))); s.close()
+    s = ZipStore(str(d / "cells.zarr.zip"), mode="w"); g = zarr.open_group(s, mode="w", **old); g.attrs.update(polygon_set_names=["nucleus", "cell"], segmentation_methods=["stain", "nucleus"]); back = np.arange(nc)[::-1]      # the cells in another order
+    write_elem(g, "cell_id", np.c_[pre[back], np.ones(nc)].astype("uint32")); write_elem(g, "cell_summary", np.c_[np.zeros(nc), back + 1.0]); g["cell_summary"].attrs["column_names"] = ["cell_centroid_x", "nucleus_count"]; p = g.create_group("polygon_sets").create_group("1")
+    V = np.zeros((nc - 1, 12), "float32"); x, y = back[:-1] * 20.0 + 10, back[:-1] * 5.0 + 10
+    for i, (a, b) in enumerate(((-4, -4), (4, -4), (4, 4), (-4, 4), (-4, -4))): V[:, 2 * i], V[:, 2 * i + 1] = x + a, y + b
+    write_elem(p, "vertices", V); write_elem(p, "num_vertices", np.full(nc - 1, 5, "int32")); write_elem(p, "cell_index", np.arange(nc - 1).astype("uint32")); write_elem(p, "method", np.ones(nc - 1, "uint32")); s.close()
+    (d / "experiment.spatial").write_text(json.dumps(dict(pixel_size=.2119, analysis_sw_version="atera-1.1.1.0"))); seed == 1 and (d / "morphology_2d").mkdir(exist_ok=True); return M
+
+
+def test_bin_and_slide_are_not_in_a_new_sheet(tmp_path):
+    synth.xenium_dir(tmp_path / "x"); assert not {"hd_bin_um", "slide"} & set(M.blank_rows("spatial")[0]) and not {"hd_bin_um", "slide"} & (set(M.blank("spatial")) | set(M.scan_folder("spatial", tmp_path / "x")))
+    assert not M.validate(pd.DataFrame([dict(sample_id="a", path="p", hd_bin_um="16", slide="s")]), "spatial") and M.validate(pd.DataFrame([dict(sample_id="a", path="p", hd_bin_um="big")]), "spatial")      # still known when a table has them
+
+
+def test_atera(tmp_path, monkeypatch):
+    from ursodata.io import atera
+    from ursodata.peek import peek
+    from ursodata.report.methods import pipeline_facts
+    M1 = atera_dir(tmp_path / "in" / "a"); atera_dir(tmp_path / "in" / "b" / "outs", seed=2); atera_dir(tmp_path / "two" / "c", seed=3); assert len(M.scan_folder("spatial", tmp_path / "two")) == 1; d = tmp_path / "in" / "a"
+    for step in (7, 10 ** 6):      # read in small pieces and at once: the same
+        monkeypatch.setattr(atera, "STEP", step); a = atera.read_atera(d)
+        assert a.shape == (12, 20) and np.array_equal(a.X.toarray(), M1[:, 3:23]) and (a.X.sum(1).ravel() == a.obs["transcript_counts"].to_numpy()).all() and list(a.obs["genomic_control_counts"]) == list(M1[:, 23])
+    assert a.var_names.is_unique and a.var["gene_ids"].iloc[0] == "ENSG00000000003" and list(a.obsm["assay_Negative_Control_Probe"]["N"]) == list(M1[:, 24]) and not any("Codeword" in k for k in a.obsm)
+    assert list(a.obs["cluster"].cat.categories) == ["2", "10"] and set(a.obs["azimuth_broad"]) == {"Immune cell", "none"} and a.obs["cell_id"].iloc[1] == str((1 << 32) + 12) and list(a.obs["nucleus_count"]) == list(range(1, 13))
+    ol = a.uns["outlines"]; c = ol.groupby("cell")[["x", "y"]].agg(lambda x: (x.min() + x.max()) / 2); assert len(c) == 11 and np.allclose(c.to_numpy(), pd.DataFrame(a.obsm["spatial"], a.obs_names).loc[c.index]) and a.obs["segmentation_method"].iloc[0] == "none" and a.obs["segmentation_method"].iloc[1] == "nucleus"
+    # recognized, not taken for Xenium, also when a folder outs is in between
+    rows = M.scan_folder("spatial", tmp_path / "in").to_dict("records"); assert [r["sample_id"] for r in rows] == ["a", "b"] and all(M.spatial_source(r["path"]) == "atera" and M.input_type("spatial", r) == "Atera" for r in rows) and len(M.scan_folder("spatial", d)) == 1
+    x = tmp_path / "x"; synth.xenium_dir(x); (x / "cell_feature_matrix.zarr.zip").write_bytes(b""); assert M.spatial_source(x) == "xenium" and M.input_type("spatial", dict(path=str(x))) == "Xenium"
+    assert pipeline_facts(d) == dict(version="1.1.1.0") and peek(rows, "atera", read=5)["samples"]["a"]["genes"] == 20
+    out = tmp_path / "out"; build_objects(Job.from_dict(dict(name="p", outdir=str(out), samples=[{k: v for k, v in r.items() if v == v} for r in rows], assay="spatial", source="spaceranger", reference="", formats=["h5ad", "zarr"], annotate_genes=False)), **QUIET)
+    R = Results(str(out)); assert (out / "p.zarr").is_dir() and "tissue" in [k for k in plots.available(R)] and tissue.um_per_unit({}, R.spatial()["kind"], None, {}) == 1.0 and tissue.settings(R, {})["color"] == "cluster"
+
+
+def _stereo(d, sn, borders=True):
+    """A tiny Stereo-seq run as SAW writes it: 3 cells in a cellbin.gef, the same spots in a tissue.gef (bin 1) and in GEM text. Also the counts it should give."""
+    import h5py
+    f = d / "outs" / "feature_expression"; f.mkdir(parents=True); genes = [("ENSG1", "ACTB"), ("ENSG2", "CD3E"), ("ENSG3", "ACTB")]
+    spots = [(100, 100, 0, 2, 7), (101, 100, 1, 1, 7), (149, 149, 0, 1, 0), (160, 110, 2, 3, 8), (161, 110, 2, 1, 8), (210, 210, 1, 5, 9)]      # x, y, gene, count, cell (0 = outside)
+    s = pd.DataFrame(spots, columns=["x", "y", "g", "n", "c"]); gt = np.array([(a.encode(), b.encode()) for a, b in genes], dtype=[("geneID", "S64"), ("geneName", "S64")]); by = s.sort_values("g", kind="stable")
+    with h5py.File(f / f"{sn}.tissue.gef", "w") as h:
+        e = h.create_dataset("geneExp/bin1/expression", data=np.array(list(zip(by.x, by.y, by.n)), dtype=[("x", "<i4"), ("y", "<i4"), ("count", "u1")])); e.attrs["resolution"] = np.array([500], "u4"); n = by.g.value_counts().reindex(range(3)).to_numpy()
+        h["geneExp/bin1/gene"] = np.array([(*gt[i], int(n[:i].sum()), int(n[i])) for i in range(3)], dtype=[("geneID", "S64"), ("geneName", "S64"), ("offset", "<u4"), ("count", "<u4")])
+    want = s[s.c > 0].groupby(["c", "g"]).n.sum().reset_index(); cells, off = [], 0
+    with h5py.File(f / f"{sn}.adjusted.cellbin.gef", "w") as h:
+        h.attrs["resolution"] = np.array([500], "u4")
+        for c, q in want.groupby("c"): cells.append((c, int(s[s.c == c].x.mean()), int(s[s.c == c].y.mean()), off, len(q), int(q.n.sum()), 2, 40, 0, 0)); off += len(q)
+        h["cellBin/cell"] = np.array(cells, dtype=[("id", "<u4"), ("x", "<i4"), ("y", "<i4"), ("offset", "<u4"), ("geneCount", "<u2"), ("expCount", "<u2"), ("dnbCount", "<u2"), ("area", "<u2"), ("cellTypeID", "<u2"), ("clusterID", "<u2")])
+        h["cellBin/cellExp"] = np.array(list(zip(want.g, want.n)), dtype=[("geneID", "<u4"), ("count", "<u2")]); h["cellBin/gene"] = np.array([(*x, 0, 0, 0, 0) for x in gt], dtype=[("geneID", "S64"), ("geneName", "S64"), ("offset", "<u4"), ("cellCount", "<u4"), ("expCount", "<u4"), ("maxMIDcount", "<u2")])
+        if borders: b = np.full((3, 32, 2), 32767, np.int16); b[:, :4] = [[-4, -4], [4, -4], [4, 4], [-4, 4]]; h["cellBin/cellBorder"] = b
+    with h5py.File(f / f"{sn}.protein.tissue.gef", "w") as h: h["geneExp/x"] = [1]       # Stereo-CITE proteins: another table, not read
+    top = f"#FileFormat=GEMv0.2\n#BinType=CellBin\n#Stereo-seqChip={sn}\n"; t = s.assign(geneID=[genes[i][0] for i in s.g], geneName=[genes[i][1] for i in s.g], ExonCount=0)
+    return top + t[["geneID", "geneName", "x", "y", "n", "ExonCount", "c"]].rename(columns={"n": "MIDCount", "c": "CellID"}).to_csv(sep="\t", index=False), s
+
+
+def test_stereoseq(tmp_path):
+    import gzip
+    from ursodata.io.stereoseq import read_stereoseq
+    from ursodata.io.spatial import hd_choices
+    from ursodata.peek import find
+    text, s = _stereo(tmp_path / "A1", "SN1"); _stereo(tmp_path / "B1", "SN2", borders=False); d = tmp_path / "A1"
+    df = M.scan_folder("spatial", tmp_path); assert list(df.sample_id) == ["A1", "B1"] and M.spatial_source(d) == "stereoseq" and M.input_type("spatial", dict(path=str(d))) == "Stereo-seq" and hd_choices(d) == ["cells", "10", "25", "50", "100"]
+    assert list(M.scan_folder("spatial", d).sample_id) == ["A1"] and list(M.scan_folder("spatial", d / "outs" / "feature_expression").sample_id) == ["SN1"]
+    a = read_stereoseq(d); assert list(a.obs_names) == ["7", "8", "9"] and list(a.var_names) == ["ACTB", "CD3E", "ACTB-1"] and a.X.toarray().tolist() == [[2, 1, 0], [0, 0, 4], [0, 5, 0]] and list(a.obs.cell_area) == [10] * 3
+    assert a.obsm["spatial"][0].tolist() == [50, 50] and len(a.uns["outlines"]) == 12 and a.uns["outlines"].iloc[0][["x", "y"]].tolist() == [48, 48] and "outlines" not in read_stereoseq(tmp_path / "B1").uns
+    b = read_stereoseq(d, 25); assert b.obs_names.tolist() == ["100_100", "150_100", "200_200"] and b.X.sum() == s.n.sum() and b.X.toarray()[0].tolist() == [3, 1, 0] and b.obsm["spatial"][0].tolist() == [62.5, 62.5] and b.uns["spatial"]["SN1"]["metadata"] == {"hd_bin_um": 25, "kind": "bins"}
+    assert find(d, "stereoseq").name == "SN1.adjusted.cellbin.gef" and find(d, "stereoseq", "25") is None
+    # text files, new and old (gene names only), loose in one folder: one sample each
+    g = tmp_path / "gem"; g.mkdir(); gzip.open(g / "Y1.cellbin.gem.gz", "wt").write(text); old = pd.read_csv(io.StringIO(text), sep="\t", comment="#").drop(columns="geneID").rename(columns={"geneName": "geneID"})
+    with open(g / "Y2.cellbin.gem", "w") as h: h.write("#FileFormat=GEMv0.1\n" + old.to_csv(sep="\t", index=False))
+    df = M.scan_folder("spatial", g); assert list(df.sample_id) == ["Y1", "Y2"]; c = read_stereoseq(df.path[0]); assert (c.X.toarray() == a.X.toarray()).all() and list(c.obs.spots) == [2, 2, 1]
+    c = read_stereoseq(df.path[1]); assert list(c.var_names) == ["ACTB", "CD3E"] and c.X.toarray().tolist() == [[2, 1], [4, 0], [0, 5]]
+    with pytest.raises(FileNotFoundError, match="tissue.gef"): read_stereoseq(df.path[1], 25)
+    with pytest.raises(ValueError, match="2 Stereo-seq samples"): read_stereoseq(g)
+    # the whole run, with cells and bins, the tissue map and the .zarr
+    r = build_objects(Job(name="s", assay="spatial", source="stereoseq", reference="human", hd_bin="cells,25", outdir=str(tmp_path / "o"), formats=["h5ad", "zarr"], samples=[dict(sample_id="A1", path=str(d)), dict(sample_id="B1", path=str(tmp_path / "B1"))]), log=lambda m: None)
+    assert [p["label"] for p in r["parts"]] == ["Cells", "25 µm bins"] and all(p["n_cells"] == 6 for p in r["parts"])
+    for p, want, shape in (("cells", "cell", "outlines"), ("25um", "25 µm bin", "bins")):
+        R = Results(tmp_path / "o" / p); assert R.has_spatial and f"Every {want} of A1" in tissue.caption(R, dict(sample="A1"))
+        plots.preview_png(R, "tissue", dict(sample="A1", color="gene", gene="ACTB"), {}, dpi=60); assert tissue.VIEW["shapes"] == shape and tissue.um_per_unit({}, "stereoseq", None, {}) == 1
+
+
+def test_map_with_and_without_clusters_and_outlines(tmp_path):
+    """One sample has clusters and outlines, the other has none: both are drawn."""
+    a = tmp_path / "a"; _stereo(a, "A"); b = tmp_path / "b"; _stereo(b, "B"); job = Job(name="m", assay="spatial", source="stereoseq", outdir=str(tmp_path / "o"), formats=["h5ad"], hd_bin="cells", samples=[dict(sample_id="a", path=str(a)), dict(sample_id="b", path=str(b))])
+    build_objects(job, log=lambda *_: None); import anndata
+    f = tmp_path / "o" / "m.h5ad"; d = anndata.read_h5ad(f); n = (d.obs["sample_id"] == "b").to_numpy(); names = set(d.obs_names[n]); d.obs["cluster"] = ["1" if i % 2 else "2" for i in range(d.n_obs)]; d.obs.loc[n, "cluster"] = None
+    d.obs["cluster"] = d.obs["cluster"].astype("category"); d.uns["outlines"] = d.uns["outlines"][~d.uns["outlines"]["cell"].isin(names)]; d.write_h5ad(f); R = Results(tmp_path / "o")
+    assert tissue.settings(R, dict(sample="a"))["color"] == "cluster" and tissue.settings(R, dict(sample="b"))["color"] == "nCount_RNA"
+    for s, color, shapes in (("a", "cluster", "outlines"), ("b", "auto", "dots"), ("b", "cluster", "dots")): plots.preview_png(R, "tissue", dict(sample=s, color=color), {}); assert tissue.VIEW["n"] and tissue.VIEW["shapes"] == shapes, (s, color, tissue.VIEW["shapes"])
+    assert (R.obs["cluster"][n] == "none").all() and all(set(plots.sample_colors(R, dict(color_by=c), {})) == {"a", "b"} for c in ("cluster", "cell_area", "auto"))      # the table under the map

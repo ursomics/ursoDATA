@@ -1,10 +1,10 @@
 """Figure looks and shapes, panel layouts, report pages and the built-in demo data."""
-import os
+import json, os
 
 import pytest
 
 pytest.importorskip("anndata"); pytest.importorskip("matplotlib")
-from ursodata.report import Results, panels as P, plots
+from ursodata.report import Results, panels as P, plots, reads
 
 
 @pytest.fixture(scope="module")
@@ -161,6 +161,21 @@ def reads_run(tmp_path):
     log = "Number of input reads |\t1000\nUniquely mapped reads number |\t700\nUniquely mapped reads % |\t70.00%\nAverage mapped length |\t90.1\nNumber of splices: Annotated (sjdb) |\t50\nMismatch rate per base, % |\t0.30%\nNumber of reads mapped to multiple loci |\t100\n% of reads mapped to multiple loci |\t10.00%\nNumber of reads unmapped: too short |\t200\n"
     p = tmp_path / "quant" / "s1"; (p / "Solo.out" / "Gene").mkdir(parents=True); (p / "Log.final.out").write_text(log); (p / "Solo.out" / "Gene" / "Summary.csv").write_text("Number of Reads,1000\nReads Mapped to Gene: Unique Gene,0.5\n")
     p = tmp_path / "quant" / "s2"; p.mkdir(); (p / "Log.final.out").write_text(log); (p / "ReadsPerGene.out.tab").write_text("N_unmapped\t200\t200\t200\nN_multimapping\t100\t100\t100\nN_noFeature\t150\t400\t150\nN_ambiguous\t50\t0\t50\nG1\t500\t300\t500\n"); return Results(tmp_path)
+
+
+def test_nothing_from_an_earlier_run_in_the_same_folder(reads_run, tmp_path):
+    """FASTQ results of other samples stay on the disk, but are not shown for a new run in that folder (CosMx after FASTQ)."""
+    job = lambda **k: (tmp_path / "job.json").write_text(json.dumps(k)); summ = lambda **k: (tmp_path / "run_summary.json").write_text(json.dumps(k)); reads_ = {"fastqc", "fastqc_table", "reads", "alignment"}; get = lambda: Results(tmp_path)
+    (tmp_path / "qc" / "multiqc_report.html").write_text("x"); (tmp_path / "old.rds").write_text("x"); fq = dict(assay="singlecell", source="fastq", backend="starsolo", fastqc=True)
+    job(**fq, samples=[dict(sample_id="s1"), dict(sample_id="s2")]); summ(outputs=dict(rds=str(tmp_path / "old.rds"))); R = get(); assert reads_ <= set(plots.available(R)) and R.multiqc and R.rds; plots.save_figure(R, "fastqc_table"); assert len(plots.figures(R)) == 1
+    job(assay="spatial", source="cosmx", fastqc=True, samples=[dict(sample_id="Lung6")]); summ(outputs=dict(h5ad="new.h5ad")); R = get()
+    assert not reads_ & set(plots.available(R)) and R.multiqc is None and not R.fastqc_html() and R.rds is None and not plots.figures(R) and (tmp_path / "figures").is_dir()
+    job(**fq, samples=[dict(sample_id="s2")]); R = get(); assert set(R.fastqc()["Sample"]) == {"s2"} and list(reads.star_logs(R)) == ["s2"] and not plots.figures(R); plots.save_figure(R, "reads"); assert len(plots.figures(R)) == 1
+    job(**dict(fq, backend="kb"), samples=[dict(sample_id="s2")]); assert "alignment" not in plots.available(get())
+    job(**fq, samples=[dict(sample_id="s2"), dict(sample_id="s1")]); assert [r["kind"] for r in plots.figures(get())] == ["fastqc_table"]      # the first run again: its figure is back
+    recs = json.loads((tmp_path / "report" / "figures.json").read_text()); [r.pop("run") for r in recs]; (tmp_path / "report" / "figures.json").write_text(json.dumps(recs)); assert len(plots.figures(get())) == 2      # figures without a run
+    for r in recs: os.utime(r["files"]["png"], (1e9, 1e9))
+    assert not plots.figures(get())
 
 
 def test_fastqc_figures(reads_run):

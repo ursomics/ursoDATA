@@ -59,7 +59,7 @@ def create_app(token: str | None = None) -> Flask:
     @app.get("/api/template/<kind>")
     def template(kind):
         n = int(request.args.get("n", 4))
-        return jsonify(columns=[c["name"] for c in M.TEMPLATES[kind]], rows=M.blank(kind, n).to_dict("records"))
+        return jsonify(columns=list(M.blank(kind, 0).columns), rows=M.blank(kind, n).to_dict("records"))
 
     @app.post("/api/metadata/validate")
     def validate():
@@ -290,7 +290,9 @@ def create_app(token: str | None = None) -> Flask:
     def jobs_qc(jid):
         rec = J.JOBS.get(jid) or abort(404)
         qc = Path(rec.job.outdir) / "qc"
-        files = sorted(str(p.relative_to(qc)) for p in qc.rglob("*.html")) if qc.exists() else []
+        from ..report.results import Results
+        try: R_ = Results(rec.job.outdir); files = sorted(str(p.relative_to(qc)) for p in ([R_.multiqc] if R_.multiqc else []) + R_.fastqc_html())
+        except Exception: files = []
         return jsonify(files=files)
 
     @app.get("/api/jobs/<jid>/qc/<path:rel>")

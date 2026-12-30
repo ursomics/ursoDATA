@@ -14,13 +14,14 @@ import pandas as pd
 from .common import read_mtx, build_adata, pick
 
 DGE = ("DGE_filtered", "DGE_unfiltered")
+MTX, GENES = ("count_matrix.mtx", "DGE.mtx"), ("all_genes.csv", "genes.csv")      # the second name: older split-pipe versions
 
 
 def find_parse_dir(path, which: str = "filtered") -> Path | None:
     p = Path(path).expanduser()
     order = ["DGE_unfiltered", "DGE_filtered"] if which == "raw" else ["DGE_filtered", "DGE_unfiltered"]
     for d in [p / o for o in order] + [p]:
-        if pick(d, "count_matrix.mtx") and pick(d, "all_genes.csv"):
+        if pick(d, *MTX) and pick(d, *GENES):
             return d
     return None
 
@@ -33,9 +34,9 @@ def read_parse(path, which: str = "filtered", sample: str | None = None):
     """AnnData from a split-pipe sample folder (or its DGE_filtered folder). `sample` keeps only those cells of an all-sample folder."""
     d = find_parse_dir(path, which)
     if d is None:
-        raise FileNotFoundError(f"No Parse split-pipe output in {path} (looked for DGE_filtered/count_matrix.mtx and all_genes.csv)")
-    X = read_mtx(pick(d, "count_matrix.mtx"))
-    genes = pd.read_csv(pick(d, "all_genes.csv"), dtype=str)
+        raise FileNotFoundError(f"No Parse split-pipe output in {path} (looked for DGE_filtered with count_matrix.mtx or DGE.mtx, and all_genes.csv)")
+    X = read_mtx(pick(d, *MTX))
+    genes = pd.read_csv(pick(d, *GENES), dtype=str)
     meta_f = pick(d, "cell_metadata.csv")
     meta = pd.read_csv(meta_f, dtype={c: str for c in ("bc_wells", "bc1_well", "bc2_well", "bc3_well", "sample", "species")}) if meta_f else pd.DataFrame(index=range(X.shape[0]))
     if X.shape[0] != len(meta) and X.shape[1] == len(meta):   # some versions write genes x cells

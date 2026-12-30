@@ -49,8 +49,9 @@ def run_fastqc(files, outdir, threads=4, log=print, dry_run=False, multiqc=True)
     return out
 
 
-def run_multiqc(qc, *folders, log=print, dry_run=False):
-    """One page from every report in qc and the other folders (STAR's logs in quant). A problem here never stops the run."""
-    try: run(["multiqc", "-f", "-o", qc, qc, *folders], log=log, dry_run=dry_run)
+def run_multiqc(qc, *found, log=print, dry_run=False):
+    """One page from the reports of this run's samples (FastQC in qc, STAR's logs in quant), not of an earlier run in the same folder. A problem here never stops the run."""
+    found = [p for p in found if dry_run or Path(p).exists()]
+    try: run(["multiqc", "-f", "-o", qc, *(found or [qc])], log=log, dry_run=dry_run)
     except FileNotFoundError: log("⚠ MultiQC is not installed: no combined QC page (the FastQC reports are in the qc folder). Install fastqc in Packages to get both.")
     except RuntimeError as e: log(f"⚠ MultiQC failed ({e}); the FastQC reports are still in the qc folder.")

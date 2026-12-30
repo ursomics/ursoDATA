@@ -81,8 +81,8 @@ class SetupMixin:
         for g, vals, on in ((self.assay_g, ("bulk", "singlecell", "spatial"), "singlecell"), (self.start_g, ("fastq", "processed"), "fastq")):
             for val in vals: rb = QRadioButton(hold); rb.setProperty("val", val); g.addButton(rb); rb.setChecked(val == on)
         self._chosen = False; self.cards = {}; g = QGridLayout(); g.setSpacing(u(14)); grp = QButtonGroup(self); grp.setExclusive(False)
-        for i, (k, t, s) in enumerate((("fastq", "FASTQ files", "Raw reads, ending in .fastq.gz"), ("processed", "A results folder", "Cell Ranger, STARsolo, kb, alevin-fry"),
-                                       ("spatial", "Spatial data", "Space Ranger (Visium, Visium HD), Xenium, CosMx"), ("unsure", "I am not sure", "Choose a folder and ursoDATA checks"))):
+        for i, (k, t, s) in enumerate((("fastq", "FASTQ files", "Raw reads, ending in .fastq.gz"), ("processed", "A results folder", "Cell Ranger, STARsolo, kb, alevin-fry, Parse"),
+                                       ("spatial", "Spatial data", "Space Ranger, Xenium, Atera, CosMx, Stereo-seq"), ("unsure", "I am not sure", "Choose a folder and ursoDATA checks"))):
             c = ChoiceCard(k, t, s); c.clicked.connect(lambda _=False, k=k: self._card(k)); g.addWidget(c, i // 2, i % 2); self.cards[k] = c
         v.addLayout(g); self.drop_lbl = DropZone(); self.drop_lbl.clicked.connect(lambda: self.choose_data(True)); v.addWidget(self.drop_lbl)
         self.in_note = QLabel(""); self.in_note.setObjectName("warn"); self.in_note.setWordWrap(True); v.addWidget(self.in_note)
@@ -90,7 +90,7 @@ class SetupMixin:
         # the project name: the same one as on the Options step and at the top of the window
         self.name_data = QLineEdit("project"); self.name_data.setToolTip(H.OPTIONS["project_name"]); self.name_data.setFixedWidth(u(330)); self.r_name = FoundRow("Project name", self.name_data, value=False); self.r_name.h.insertStretch(1, 1); f.addWidget(self.r_name)
         # folder(s)
-        self.add_folder = button("Add folder", lambda: self.choose_data(True), tip="Samples in more than one folder? Add each folder here" + (" (Cmd-click picks several at once)" if MAC else " (Ctrl-click picks several at once)")); self.change_btn = button("Change", self.change_data)
+        self.add_folder = button("Add folder", lambda: self.choose_data(True), tip="Samples in more than one folder? Add each folder here" + (" (Cmd-click picks several at once)" if MAC else " (Ctrl-click picks several at once)")); self.change_btn = button("Change", self.change_data, tip="Start from another folder in place of this one. The card above does the same")
         self.r_folder = FoundRow("Folder", self.add_folder, self.change_btn); f.addWidget(self.r_folder)
         self.folder_list = QListWidget(); self.folder_list.setContextMenuPolicy(Qt.CustomContextMenu); self.folder_list.setTextElideMode(Qt.ElideMiddle); self.folder_list.customContextMenuRequested.connect(self._folder_menu)
         self.folder_list.setToolTip("Untick a folder to leave its samples out. Right-click to remove it."); self.folder_list.itemChanged.connect(self._folder_toggled); self.r_folder.box.addWidget(self.folder_list); self.r_folder.box.setContentsMargins(u(160), 0, 0, u(8))
@@ -121,10 +121,10 @@ class SetupMixin:
         v.addWidget(self.found); v.addStretch(1); return p
 
     def _card(self, k):
-        """A click on one of the four cards: set the kind of input, then ask for the folder."""
+        """A click on one of the four cards: set the kind of input, then ask for the folder. The chosen card again starts from another folder."""
         had = list(self.folders); before = self._mode(); old = (self.assay(), self.fq(), self._chosen)
         if k == "unsure": self._sync_cards(); return self._swap_data(had, old, "Folder to check")
-        if k == before and self._chosen: self._sync_cards(); return None if had else self.choose_data(True)
+        if k == before and self._chosen: self._sync_cards(); return self._swap_data(had, old)
         self._chosen = True; self._set_mode("spatial" if k == "spatial" else self.assay() if self.assay() != "spatial" else "singlecell", k == "fastq"); self._swap_data(had, old)
 
     def _mode(self): return "spatial" if self.assay() == "spatial" else "fastq" if self.fq() else "processed"
@@ -137,7 +137,9 @@ class SetupMixin:
     def _swap_data(self, had, old, title=None):
         """Ask for a folder in place of the current ones; cancelling keeps what was there."""
         ds = self.ask_folders(title)
-        if ds: self.load_template(); return self.add_folders(ds)
+        if ds:
+            if had and self.run_state != "running": self._clear_run()      # the last run belongs to the data that was replaced; its files stay
+            self.load_template(); return self.add_folders(ds)
         if had: self._set_mode(*old[:2]); self._chosen = old[2]; self.load_template() if self.folders != had else None; [self._add_quiet(d) for d in had if d not in self.folders]
         self._sync_cards()
 
@@ -160,7 +162,7 @@ class SetupMixin:
 
     def _sync_cards(self):
         m = self._mode()
-        for k, c in self.cards.items(): c.setChecked(self._chosen and k == m); c.update()
+        for k, c in self.cards.items(): c.setChecked(self._chosen and k == m); c.setToolTip("Click to open another folder in place of this one" if self.folders and c.isChecked() else ""); c.update()
         self.exp_combo.set(self.assay())
         self.drop_lbl.sub = "or click to choose " + {"fastq": "the folder with your FASTQ files", "processed": "the folder with your results", "spatial": "the output folder"}[m] if self._chosen else "or click to choose a folder"
 
@@ -194,21 +196,23 @@ class SetupMixin:
         """A click in one of the two places (Data, More options): the other one follows."""
         b.set(a.keys(), quiet=True); self._hd_want = a.keys(); self._hd_note(); self._preview_soon()
 
-    def _hd_note(self): n = len(self.hd_data.keys()); self.hd_note.setText(f"{n} sets of files, one for each" if n > 1 else "")
+    def _hd_note(self): n = len(self.hd_data.keys()); self.hd_note.setText(f"{n} sets of files, one for each" if n > 1 else "Shown: what all samples have" if getattr(self, "_hd_less", False) else "No cell segmentation in these files" if self.hd_have and "cells" not in self.hd_have else ""); self.hd_note.setToolTip("Space Ranger 4 and later finds the cells and saves them in the folder segmented_outputs. Files from older versions have bins only.")
 
     def _hd_items(self):
-        """Offers what is really in the chosen Visium HD folders: cells and every bin size."""
-        have = set()
-        if self.source.currentData() == "spaceranger" and any(r.get("path") for r in self.model.rows):
+        """Offers what is really in the chosen Visium HD or Stereo-seq folders: cells and every bin size."""
+        sets = []
+        if self.source.currentData() in ("spaceranger", "stereoseq") and any(r.get("path") for r in self.model.rows):
             from ..io.spatial import hd_choices
+            from ..io.stereoseq import default as stereo_default
             for r in self.model.rows:
-                try: have |= set(hd_choices(str(Path(r["path"]).expanduser()))) if r.get("path") else set()
+                try: sets.append(set(hd_choices(str(Path(r["path"]).expanduser()))) if r.get("path") else set())
                 except OSError: pass
+        sets = [s for s in sets if s]; every = set.union(*sets) if sets else set(); have = (set.intersection(*sets) if sets else set()) or every; self._hd_less = have != every      # one run makes the same kind for all samples
         self.hd_have = sorted((x for x in have if x != "cells"), key=int); self.hd_have = ["cells"] * ("cells" in have) + self.hd_have; items = [(hd_label(x), x) for x in self.hd_have]
         if have and items != self.hd_data.items():
-            want = [x for x in self._hd_want if x in have] or (["8"] if "8" in have else self.hd_have[-1:])
+            want = [x for x in self._hd_want if x in have] or (["8"] if "8" in have else [stereo_default(have)] if self.source.currentData() == "stereoseq" else self.hd_have[-1:])
             for w in (self.hd_bin, self.hd_data): w.set_items(items); w.set(want, quiet=True)
-        self._hd_note(); self.opt_rows and self.qform.show_row(self.opt_rows["hd"], bool(have))
+        self.r_hd.lbl.setText("Stereo-seq" if self.source.currentData() == "stereoseq" else "Visium HD"); self._hd_note(); self.opt_rows and self.qform.show_row(self.opt_rows["hd"], bool(have))
         self.r_hd.setVisible(bool(have))
 
     def render_data(self):
@@ -236,7 +240,7 @@ class SetupMixin:
                 self.sample_tree.addTopLevelItem(it)
             self._toggle_tree(n > 0 and str(self.settings.value("samples_open", "true")).lower() != "false")
             self._sample_col_fit(saved=True); QTimer.singleShot(0, self._sample_tree_fit); QTimer.singleShot(400 if n else 0, self._chem_maybe_detect)
-            alone = self.vdj_alone(); self.r_tool.setVisible(not alone); self.r_species.val.setVisible(not alone)
+            alone = self.vdj_alone(); self.r_tool.setVisible(not alone); self.r_species.val.setVisible(not alone); self.r_species.setVisible(self.needs_genome())
             self.vdj_box.setVisible(bool(self.vdj)); self.vdj_tree.clear()
             if self.vdj:
                 own = self.vdj_alone(); ticked = {self.gex_key(r) for r in self.model.rows}; samp = [] if own else [r for r in self.scanned if self.gex_key(r) in ticked]; k = sum(map(self.vdj_used, self.vdj)); nf = sum(1 for v in self.vdj if v.get("fastq")); self.vdj_box.val.set(f"{len(self.vdj)} librar{'ies' if len(self.vdj) > 1 else 'y'} found, {k} " + ("used on their own" if own and k > 1 else "used on its own" if own else "attached") + (", assembled with TRUST4" if nf else ""))
@@ -257,15 +261,13 @@ class SetupMixin:
         cb = self.species; cb.clear(); base = lambda r: re.sub(r"\s*\(.*", "", r["label"]) or r["name"]
         for r in self.refs: cb.addItem(base(r) if not r.get("combined") else " + ".join(r.get("parts") or [r["name"]]), r["name"]); cb.setItemData(cb.count() - 1, r["label"], Qt.ToolTipRole)
         if len(self.pick) > 1 and not self.combo_of(self.pick): cb.addItem(" + ".join(self.pick), "__mix__")
-        if not self.fq(): cb.addItem("None", "__skip__"); cb.setItemData(cb.count() - 1, "Use the gene names already in the files, without extra gene annotation", Qt.ToolTipRole)
-        cb.set("__skip__" if self.ref_skipped() else "__mix__" if len(self.pick) > 1 and not self.combo_of(self.pick) else self.reference())
-        miss = [n for n in self.pick if not next((r for r in self.refs if r["name"] == n), {}).get("ready")]; skip = self.ref_skipped(); mix = len(self.pick) > 1 and not self.combo_of(self.pick)
-        busy = any(t.startswith("Download ") and t[9:] in self.pick for t in self.tasks); txt = "Gene names come from your files" if skip else "Downloading the genome" if busy else (("Genome needed for counting, not downloaded yet" if self.fq() else "Not downloaded. Only needed for extra gene annotation") if miss else "The two genomes still need to be combined: see Genomes" if mix else "")
-        self.r_species.val.set(txt); self.r_species.val.setObjectName("warn" if self.fq() and (miss or mix) and not busy else "muted"); self.r_species.val.style().unpolish(self.r_species.val); self.r_species.val.style().polish(self.r_species.val); self.sp_get.setVisible(bool(miss) and not skip and not busy)
+        cb.set("__mix__" if len(self.pick) > 1 and not self.combo_of(self.pick) else self.reference())
+        miss = [n for n in self.pick if not next((r for r in self.refs if r["name"] == n), {}).get("ready")]; mix = len(self.pick) > 1 and not self.combo_of(self.pick)
+        busy = any(t.startswith("Download ") and t[9:] in self.pick for t in self.tasks); txt = "Downloading the genome" if busy else (("Genome needed for counting, not downloaded yet" if self.fq() else "Not downloaded. Only needed for extra gene annotation") if miss else "The two genomes still need to be combined: see Genomes" if mix else "")
+        self.r_species.val.set(txt); self.r_species.val.setObjectName("warn" if self.fq() and (miss or mix) and not busy else "muted"); self.r_species.val.style().unpolish(self.r_species.val); self.r_species.val.style().polish(self.r_species.val); self.sp_get.setVisible(bool(miss) and not busy); self.r_species.setVisible(self.needs_genome())
 
     def _species_picked(self, k):
-        if k == "__skip__": self.ref_skip.setChecked(True)
-        elif k != "__mix__": self.ref_skip.setChecked(False); self.set_ref(k)
+        if k != "__mix__": self.set_ref(k)
         self._species_fill()
 
     def _species_get(self):
@@ -279,9 +281,7 @@ class SetupMixin:
 
     # ------------------------------------------------------------ genomes
     def _page_genomes(self):
-        p = self.step_page("Genomes", "The genome is used to count FASTQ reads, and to add gene types and chromosomes to the genes.", "data", "samples", None, "refs"); v = p.body
-        self.ref_opt = QWidget(); ov = QVBoxLayout(self.ref_opt); ov.setContentsMargins(0, 0, 0, 0); self.ref_skip = Switch(); self.ref_skip.toggled.connect(self._ref_skip_changed)
-        ov.addWidget(OptionRow("Skip the genome", "Your files already hold gene names. A genome only adds gene types and chromosomes, and nothing is aligned.", self.ref_skip)); v.addWidget(self.ref_opt); self.ref_opt.hide()
+        p = self.step_page("Genomes", "Only FASTQ files need a genome, to align and count the reads. For finished results a downloaded genome adds gene types and chromosomes by itself.", "data", "samples", None, "refs"); v = p.body
         self.ref_card = QWidget(); b = QVBoxLayout(self.ref_card); b.setContentsMargins(0, 0, 0, 0); b.setSpacing(u(12))
         uh = QHBoxLayout(); uh.addWidget(dim("Using", wrap=False, k=1.0)); self.ref_using = h2("–"); uh.addWidget(self.ref_using); uh.addSpacing(u(14)); self.ref_hint = QLabel(""); self.ref_hint.setWordWrap(True); uh.addWidget(self.ref_hint, 1); self.mix_btn = button("Build combined genome", self.build_mix, "primary"); uh.addWidget(self.mix_btn); b.addLayout(uh)
         self.ref_tree = QTreeWidget(); self.ref_tree.setHeaderLabels(["Use", "Genome", "Release", "Status", "", "Indexes"]); self.ref_tree.setRootIsDecorated(False); self.ref_tree.header().setSectionResizeMode(1, QHeaderView.Stretch); self.ref_tree.itemChanged.connect(self._ref_toggled); b.addWidget(self.ref_tree)
@@ -341,7 +341,7 @@ class SetupMixin:
             if key: self.opt_rows[key] = r
             return s
         sw("f_h5ad", "AnnData file", "For Python, .h5ad", "formats"); sw("f_rds", "Seurat file", "For R, .rds", "formats"); sw("f_zarr", "SpatialData file", "For spatial analysis, .zarr", "zarr", False); sw("annotate_genes", "Gene annotation", "Biotype, chromosome, MT", "annotate_genes"); sw("normalize", "Normalized layers", "Ready for plots, in the Seurat file", "normalize"); sw("split_layers", "Split by sample", "For Seurat 5 integration", "split_layers")
-        sw("include_unspliced", "Spliced and unspliced", "Only from FASTQ files", "include_unspliced"); sw("fastqc", "Quality reports", "FastQC and MultiQC on your FASTQ files", "fastqc", key="fq")
+        sw("include_unspliced", "Spliced and unspliced", "Only from FASTQ files", "include_unspliced"); sw("fastqc", "Quality reports", "FastQC and MultiQC on your FASTQ files", "fastqc", key="fq"); sw("save_figures", "Save default figures", "After the run, without gene maps and panel figures", "save_figures")
         lv.addSpacing(u(16)); sf = QWidget(); fl = Form(sf); lv.addWidget(sf); self.name = QLineEdit("project"); self.name.setToolTip(O["project_name"]); fl.add("Project name", self.name)
         self.outdir = QLineEdit(str(Path.home() / "ursodata_out")); self.outdir.setParent(p); self.outdir.hide(); self.out_btn = button("", self._pick_out, tip=O["outdir"]); self.out_btn.setIcon(T.icon("folder")); ow = QWidget(); oh = QHBoxLayout(ow); oh.setContentsMargins(0, 0, 0, 0); self.out_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); oh.addWidget(self.out_btn, 1); oh.addWidget(button("Open", lambda: reveal(self.outdir.text(), folder=True))); fl.add("Save in", ow)
         self.outdir.textChanged.connect(self._show_out); self._show_out()
@@ -361,7 +361,7 @@ class SetupMixin:
         self.kb_workflow = opt("kb", "Kallisto workflow", Combo(), "kb_workflow", ["nac", "lamanno", "standard"]); self.kb_filter = tick("kbf", "Remove empty droplets", "kb_filter", True)
         self.alevin_resolution = opt("af1", "Alevin-fry resolution", Combo(), "alevin_resolution", ["cr-like", "cr-like-em", "parsimony", "trivial"]); self.alevin_cells = opt("af2", "Alevin-fry cell calling", Combo(), "alevin_cells", ["unfiltered-pl", "knee", "expect-cells", "forced-cells"]); self.alevin_cells.currentIndexChanged.connect(lambda *_: self._wl_refresh())
         self.star_bam = tick("star1", "Write a sorted BAM", "star_bam", False); sb = QSpinBox(); sb.setRange(0, 1_000_000); sb.setSpecialValueText("automatic"); self.expect_cells = opt("exp", "Expected cells", sb, "expect_cells")
-        self.matrix = opt("matrix", "Matrix to load", Combo(), "matrix", [("Filtered: cells only", "filtered"), ("Raw: all barcodes", "raw")]); self.hd_bin = opt("hd", "Visium HD: read", Chips(), "hd_bin"); self.bulk_strand = opt("strand", "Strandedness", Combo(), "bulk_strand", ["unstranded", "forward", "reverse"])
+        self.matrix = opt("matrix", "Matrix to load", Combo(), "matrix", [("Filtered: cells only", "filtered"), ("Raw: all barcodes", "raw")]); self.hd_bin = opt("hd", "Cells or bins", Chips(), "hd_bin"); self.bulk_strand = opt("strand", "Strandedness", Combo(), "bulk_strand", ["unstranded", "forward", "reverse"])
         self.gn_sym = QCheckBox("Gene symbol"); self.gn_sym.setChecked(True); fm.add("Gene names", self.gn_sym); self.gn_ens = QCheckBox("Ensembl ID"); self.gn_ens.setChecked(True); fm.add("", self.gn_ens); self.gn_ens.toggled.connect(lambda *_: self._preview_soon()); self.gn_oth = QCheckBox("Other IDs"); self.gene_attr = QLineEdit(); self.gene_attr.setPlaceholderText("e.g. entrez_id, gene_type"); g2 = QWidget(); gh = QHBoxLayout(g2); gh.setContentsMargins(0, 0, 0, 0); gh.addWidget(self.gn_oth); gh.addWidget(self.gene_attr, 1); fm.add("", g2)
         self.gene_rows = Combo(); fm.add("Row names", self.gene_rows, O["gene_names"])
         for x in (self.gn_sym, self.gn_ens, self.gn_oth): x.toggled.connect(lambda *_: self._gene_opts())
@@ -419,7 +419,7 @@ class SetupMixin:
         self.alone_lbl.setVisible(alone); self.more.setVisible(not alone); self.matrix_pv.setVisible(not alone)
         if alone:
             b = self.base_name(); skip = {"path", "fastq_dir", "fastq_prefix", "vdj_bcr", "vdj_tcr", "chemistry"}; cols = [c for c in self.model.cols if c not in skip and any(str(r.get(c) or "").strip() for r in self.model.rows)] or ["sample_id"]
-            self.pv_sub.setText("One row per cell with a receptor, and one row per clone."); self.pv_txt["cell"].setText(", ".join(cols + ["clone", "clone size", "chains", "V and J genes", "CDR3 (protein and DNA)", "antibody class"])); self.pv_txt["gene"].setText("None"); self.pv_txt["files"].setText(f"{b}.h5ad, {b}_clones.csv, {b}_cells.csv"); return self.update_nav()
+            self.pv_sub.setText("One row per cell with a receptor, and one row per clone."); self.pv_txt["cell"].setText(", ".join(cols + ["clone", "clone size", "chains", "V and J genes", "CDR3 (protein and DNA)", "antibody class"])); self.pv_txt["gene"].setText("None"); self.pv_txt["files"].setText(f"{b}.h5ad, {b}_clones.csv, {b}_cells.csv" + (", figures" if self.save_figures.isChecked() else "")); return self.update_nav()
         cc = condition_colors(rows); d = self._peek["samples"]; self.matrix_pv.set([(str(r["sample_id"]), cc[str(r.get("condition") or "").strip()]) for r in rows] or [("sample 1", T.C["faint"]), ("sample 2", T.C["faint"])], {k: x["image"] for k, x in d.items()}, self._peek["sets"])
         if d and len(d) == len(rows): im = next(iter(d.values())); more = len(self.hd_data.keys()) > 1 and self.hd_have; self.pv_sub.setText((hd_label(hd) + ": " if more and hd != "cells" else "") + f"{sum(x['cells'] for x in d.values()):,} {'cells' if hd in (None, 'cells') else 'bins'} and {im['genes']:,} genes. Preview: {im['image'].shape[0]} cells per sample, {im['image'].shape[1]} genes.")
         else: self.pv_sub.setText("One row per sample, one column per gene." if self.assay() == "bulk" else "One row per cell, one column per gene, sample by sample." + (" Counted from your FASTQ files." if self.fq() else ""))
@@ -428,7 +428,7 @@ class SetupMixin:
         if self.assay() != "bulk": cols += ["nCount_RNA", "nFeature_RNA", "percent.mt"]
         if self.has_atac(): cols += ["nCount_ATAC", "nFeature_ATAC", "percent.in_peaks", "percent.TSS"]; self.pv_sub.setText(self.pv_sub.text() + " The ATAC peaks of the same cells go into the same files.")
         g = ["gene_name"] + (["gene_ids"] if self.gn_ens.isChecked() else []) + (["gene_biotype", "chrom"] if self.annotate_genes.isChecked() else []) + ["mt", "ribo"]; self.pv_txt["cell"].setText(", ".join(cols)); self.pv_txt["gene"].setText(", ".join(g))
-        bs = self.base_names(); self.pv_txt["files"].setText(", ".join(f"{b}.{x}" for b in bs for x in self.formats()) or "None: switch on a file on the left"); self.update_nav()
+        bs = self.base_names(); self.pv_txt["files"].setText(", ".join([f"{b}.{x}" for b in bs for x in self.formats()] + (["figures"] if self.save_figures.isChecked() and self.formats() else [])) or "None: switch on a file on the left"); self.update_nav()
 
     def _peeked(self, key, d):
         if key == self._peek_key: self._peek = d; self._preview()
@@ -436,6 +436,7 @@ class SetupMixin:
     # ------------------------------------------------------------ 4: run
     def _page_run(self):
         p = self.step_page("Ready to run", "", None, None); v = p.body; self.run_page = p; self.run_map = RunMap(); self.run_map.clicked.connect(self._map_click); self.run_map.tip = self._map_tip; v.addSpacing(u(6)); v.addWidget(self.run_map)
+        self.run_big = button("Run", self._run_clicked, "big"); v.addSpacing(u(6)); v.addWidget(self.run_big); v.addSpacing(u(6))      # as wide as the page, does the same as Run at the top
         self.res = QLabel(""); self.res.setWordWrap(True); self.res.setTextFormat(Qt.RichText); self.res.setOpenExternalLinks(False); self.res.linkActivated.connect(lambda x: self.go(x[3:]) if x.startswith("go:") else self._open_link(x)); v.addWidget(self.res); self.res.hide(); self.done_box = Finished(lambda t: self.status.showMessage(t, 3000)); v.addWidget(self.done_box)
         lh = QHBoxLayout(); lh.addWidget(h2("Log")); lh.addStretch(1); lh.addWidget(button("Copy", self._copy_log, "link")); v.addSpacing(u(8)); v.addLayout(lh); self.out = QPlainTextEdit(readOnly=True); self.out.setObjectName("log"); self.out.setMaximumBlockCount(20000); self.out.setMinimumHeight(u(260)); self.out.setPlaceholderText("The log of the run appears here."); v.addWidget(self.out, 1); return p
 

@@ -21,6 +21,8 @@ def read_xenium(path) -> ad.AnnData:
     d = Path(path).expanduser()
     if d.is_file():
         d = d.parent
+    if not (d / "cell_feature_matrix.h5").exists() and not (d / "cell_feature_matrix").exists() and (d / "outs").is_dir():
+        d = d / "outs"
     h5 = d / "cell_feature_matrix.h5"
     mdir = d / "cell_feature_matrix"
     if h5.exists():

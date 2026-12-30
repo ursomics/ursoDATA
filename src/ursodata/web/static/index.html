@@ -282,7 +282,7 @@ label:has(>input[type=checkbox]),label:has(>input[type=radio]){align-items:cente
   <div class="card" id="o_proc"><h2>Input &amp; matrix</h2>
     <div class="grid">
       <label class="f">Matrix to load<select id="matrix"><option value="filtered">filtered (cells called by the pipeline)</option><option value="raw">raw (all barcodes)</option></select></label>
-      <label class="f" id="o_hd">Visium HD: read<select id="hd_bin"><option value="0">Automatic</option><option value="cells">Cells</option><option value="2">2 µm bins</option><option value="8">8 µm bins</option><option value="16">16 µm bins</option></select></label>
+      <label class="f" id="o_hd">Cells or bins (Visium HD, Stereo-seq)<select id="hd_bin"><option value="0">Automatic</option><option value="cells">Cells</option><option value="2">2 µm bins</option><option value="8">8 µm bins</option><option value="16">16 µm bins</option><option value="10">10 µm bins (Stereo-seq bin 20)</option><option value="25">25 µm bins (Stereo-seq bin 50)</option><option value="50">50 µm bins (Stereo-seq bin 100)</option><option value="100">100 µm bins (Stereo-seq bin 200)</option></select></label>
       <label class="f" id="o_strand">Bulk strandedness<select id="bulk_strand"><option>unstranded</option><option>forward</option><option>reverse</option></select></label>
     </div>
   </div>
@@ -347,7 +347,7 @@ const BACKENDS={
  bulk:[['star','STAR (GeneCounts)','Gene counts per sample'],['hisat2','HISAT2 + featureCounts','Counts table'],['salmon','Salmon','Transcript quantification summed to genes (TPM layer)'],['kallisto','Kallisto','Transcript quantification summed to genes (TPM layer)']]};
 const SOURCES={
  singlecell:[['cellranger','Cell Ranger output (filtered/raw matrix folder or .h5)'],['starsolo','STARsolo (Solo.out)'],['kallisto','Kallisto | bustools (kb count output)'],['alevin','Alevin-fry / simpleaf (af_quant)']],
- spatial:[['spaceranger','Space Ranger output (outs folder; Visium / Visium HD)'],['xenium','10x Xenium output bundle'],['cosmx','CosMx flat files (exprMat + metadata)']],
+ spatial:[['spaceranger','Space Ranger output (outs folder; Visium / Visium HD)'],['xenium','10x Xenium output bundle'],['atera','10x Atera output folder'],['cosmx','CosMx flat files (exprMat + metadata)'],['stereoseq','Stereo-seq (SAW output folder)']],
  bulk:[['counts','Counts table (genes × samples CSV/TSV)'],['star','STAR ReadsPerGene.out.tab'],['salmon','Salmon quant.sf'],['kallisto','Kallisto abundance.tsv']]};
 const val=id=>{const e=$('#'+id);return e.type==='checkbox'?e.checked:e.type==='number'?+e.value:e.value};
 const radio=n=>$(`input[name=${n}]:checked`).value;
@@ -409,7 +409,7 @@ function about(){const H=ST&&ST.help&&ST.help.about;if(!H)return;
       const mb=el.querySelector('.mo'),mr=el.querySelector('.more');mb.onclick=()=>{mr.classList.toggle('hide');mb.textContent=mr.classList.contains('hide')?'More detail':'Less detail'}}})}
 function flow(){expHelp();about();
   const a=radio('assay'),fq=radio('start')==='fastq',b=$('#backend').value,s=$('#source').value;
-  const nm={starsolo:'STARsolo',cellranger:'Cell Ranger',kallisto:'Kallisto | bustools',alevin:'Alevin-fry',spaceranger:'Space Ranger',star:'STAR',hisat2:'HISAT2 + featureCounts',salmon:'Salmon',xenium:'Xenium bundle',cosmx:'CosMx flat files',counts:'Counts table'};
+  const nm={starsolo:'STARsolo',cellranger:'Cell Ranger',kallisto:'Kallisto | bustools',alevin:'Alevin-fry',spaceranger:'Space Ranger',star:'STAR',hisat2:'HISAT2 + featureCounts',salmon:'Salmon',xenium:'Xenium bundle',atera:'Atera',cosmx:'CosMx flat files',stereoseq:'Stereo-seq',counts:'Counts table'};
   const nodes=[];
   if(fq){nodes.push(['Input','FASTQ files',1]);if($('#fastqc').checked)nodes.push(['QC','FastQC + MultiQC']);nodes.push(['Quantify',nm[b]||b])}
   else nodes.push(['Input',(nm[s]||s)+' output',1]);
@@ -426,7 +426,7 @@ function refreshMode(){
   const sp=radio('assay')==='spatial';
   const fqR=$('input[name=start][value=fastq]');
   if(sp){$('input[name=start][value=processed]').checked=true;$$('label',$('#startSeg')).forEach(l=>l.classList.toggle('on',l.querySelector('input').checked))}
-  fqR.disabled=sp;fqR.closest('label').style.opacity=sp?.45:'';fqR.closest('label').title=sp?'Spatial data must come from existing pipeline output (Space Ranger, Xenium, CosMx)':'';
+  fqR.disabled=sp;fqR.closest('label').style.opacity=sp?.45:'';fqR.closest('label').title=sp?'Spatial data must come from existing pipeline output (Space Ranger, Xenium, Atera, CosMx, Stereo-seq)':'';
   const a=radio('assay'),fq=radio('start')==='fastq';
   $('#backendWrap').classList.toggle('hide',!fq);$('#sourceWrap').classList.toggle('hide',fq);
   fill($('#backend'),BACKENDS[a]);fill($('#source'),SOURCES[a]);
@@ -438,7 +438,7 @@ document.addEventListener('change',()=>{flow();stepState()});
 function noteUpd(){const b=BACKENDS[radio('assay')].find(x=>x[0]===$('#backend').value);$('#backendNote').textContent=b?b[2]:''}
 const SRC_HINT={cellranger:'the Cell Ranger run folder, its <code>outs/</code> folder, the <code>filtered_feature_bc_matrix/</code> folder, or <code>filtered_feature_bc_matrix.h5</code>. Any of these works; the filtered matrix is used.',
  starsolo:'the STARsolo output folder that contains <code>Solo.out/</code>.',kallisto:'the <code>kb count</code> output folder (with <code>counts_filtered/</code>).',alevin:'the simpleaf / alevin-fry output folder (with <code>af_quant/</code>).',
- spaceranger:'the Space Ranger run folder or its <code>outs/</code> folder.',xenium:'the Xenium output bundle folder.',cosmx:'the CosMx flat-file folder (exprMat + metadata files).'};
+ spaceranger:'the Space Ranger run folder or its <code>outs/</code> folder.',xenium:'the Xenium output bundle folder.',atera:'the Atera output folder.',cosmx:'the CosMx flat-file folder (exprMat + metadata files).',stereoseq:'the SAW output folder, or one <code>.gef</code> or <code>.gem.gz</code> file.'};
 function srcNote(){const s=$('#source').value,h=SRC_HINT[s],n=$('#sourceNote');if(!n)return;
   n.textContent='';inputDesc()}
 $('#backend').onchange=()=>{noteUpd();optVis();flow()};$('#source').onchange=()=>{optVis();srcNote();flow()};
@@ -451,7 +451,7 @@ function optVis(){
   $('#o_cr').classList.toggle('hide',!(fq&&b==='alevin'));
   $('#o_unspl').classList.toggle('hide',a!=='singlecell');$('#unsplOpt').classList.toggle('hide',!fq);$('#unsplNote').classList.toggle('hide',fq);
   $('#o_proc').classList.toggle('hide',fq&&a!=='bulk'&&false);
-  $('#o_hd').classList.toggle('hide',!(a==='spatial'&&s==='spaceranger'));$('#o_strand').classList.toggle('hide',a!=='bulk');
+  $('#o_hd').classList.toggle('hide',!(a==='spatial'&&(s==='spaceranger'||s==='stereoseq')));$('#o_strand').classList.toggle('hide',a!=='bulk');
   $('#fastqc').closest('label').classList.toggle('hide',!fq);
   $('#sheetHint').textContent=fq?'Tip: "Fill from folder…" scans a FASTQ folder and creates one row per sample.':'Tip: "Fill from folder…" lists output sub-folders (one per sample) and fills the path column.';
 }

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
 from .config import VDJ_STEP, ZARR_STEP, Job, hd_label, hd_list
 from . import annotate as A, metadata as M, references as R
-from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx
+from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx, read_atera, read_stereoseq
 from .io import arc
 from .io.vdj import attach_vdj, clone_table, fill_missing, read_alone
 from .io.bulk import read_bulk as _rb
@@ -32,6 +32,8 @@ def layer_names(a):
 
 def _read_one(kind: str, path: str, job: Job, row: dict, log=print):
     kind = kind.lower()
+    if kind in ("cellranger", "spaceranger", "xenium", "atera", "cosmx", "stereoseq"):      # the files say it better than the menu: Xenium, Atera, CosMx and Stereo-seq folders are unmistakable
+        found = M.spatial_source(path); kind = found if found in ("xenium", "atera", "cosmx", "stereoseq") or found and job.assay == "spatial" else kind
     if kind == "parse" or (kind == "cellranger" and is_parse(path)):
         return read_parse(path, job.matrix)
     if kind in ("cellranger", "spaceranger_matrix"):
@@ -47,6 +49,10 @@ def _read_one(kind: str, path: str, job: Job, row: dict, log=print):
         return read_alevin_fry(path)
     if kind == "xenium":
         return read_xenium(path)
+    if kind == "atera":
+        return read_atera(path)
+    if kind == "stereoseq":
+        return read_stereoseq(path, row.get("hd_bin_um") or job.hd_bin, row.get("sample_id"))
     if kind == "cosmx":
         return read_cosmx(path)
     if kind == "h5ad":
@@ -97,11 +103,21 @@ def _combine(adatas: dict) -> ad.AnnData:
     return comb
 
 
+def _fill_species(adata, job, name, out):
+    """Samples without a species in the table get the one their genes belong to."""
+    no = lambda v: str(v if v is not None else "").strip().lower() in ("", "nan")
+    if not any(no(r.get("species")) for r in job.samples): return
+    for r in job.samples: r["species"] = name if no(r.get("species")) else r["species"]
+    ids = {str(r["sample_id"]): r["species"] for r in job.samples}
+    if "sample_id" in adata.obs: adata.obs["species"] = pd.Categorical([ids.get(str(s), name) for s in adata.obs["sample_id"]])
+    pd.DataFrame(job.samples).to_csv(out / "sample_metadata.csv", index=False)
+
+
 def build_objects(job: Job | dict, log=_log_default) -> dict:
     """Run the full job. Returns {'h5ad': path, 'rds': path, 'adata': AnnData, 'warnings': [...] , 'qc': dir}."""
     if isinstance(job, dict):
         job = Job.from_dict(job)
-    if job.assay == "spatial" and job.source == "spaceranger" and "," in str(job.hd_bin):
+    if job.assay == "spatial" and job.source in ("spaceranger", "stereoseq") and "," in str(job.hd_bin):
         if len(hd_list(job.hd_bin)) > 1: return _build_hd_parts(job, log)
         job.hd_bin = (hd_list(job.hd_bin) or [0])[0]
     out = Path(job.outdir); out.mkdir(parents=True, exist_ok=True)
@@ -134,7 +150,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             gtf = None
         if not gtf or not Path(gtf).exists():
             gtf = None
-            if job.annotate_genes:
+            if job.annotate_genes and job.reference != "auto":
                 warnings.append(f"The {job.reference} genome is not downloaded, so gene types and chromosomes were left out. The gene names come from your files.")
     from .pipelines import vdj as V
     vdj_fq = V.wanted(job) if job.assay == "singlecell" else []      # BCR / TCR libraries that are still reads
@@ -192,6 +208,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
             if src.get("type") in ("visium", "visium_hd"):
                 spatial_samples.append(dict(sample_id=sid, outs=str(Path(src["spatial_dir"]).parent), hd_bin=str(src["hd_bin"])))
                 if src["hd_bin"] != "0": log(f"Visium HD: {'segmented cells' if src['hd_bin'] == 'cells' else src['hd_bin'] + ' µm bins'}, {a.n_obs:,}")
+            if src.get("type") == "stereoseq": log(f"Stereo-seq: {'cells' if src['hd_bin'] == 'cells' else src['hd_bin'] + ' µm bins'}, {a.n_obs:,}, from {src['file']}")
             M.add_to_adata(a, sheet, sid)
             for chain in ("bcr", "tcr"):
                 vp = str(r.get(f"vdj_{chain}") or "").strip()
@@ -208,6 +225,12 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     fill_missing(adata)
     # --- annotation
     step("Annotating")
+    if job.reference == "auto":      # results of another program: nobody has to say which species it is
+        name = A.guess_reference(adata, sheet["species"] if "species" in sheet else ()); gtf = gtf or _gtf_of(name); job.reference = name if gtf else ""
+        if name in M.SPECIES: _fill_species(adata, job, name, out)
+        job.save(out / "job.json")
+        if gtf: log(f"The genes are from the {name} genome.")
+        elif job.annotate_genes: log("Gene types and chromosomes are left out" + (f": the {name} genome is not downloaded. It is optional." if name else "."))
     if job.annotate_genes and gtf:
         log("Annotating genes from GTF ...")
         A.annotate_genes(adata, gtf, species=None)
@@ -270,13 +293,19 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     return result
 
 
+def _gtf_of(name):
+    try: p = R.get_ref(name).get("gtf") if name else None
+    except (FileNotFoundError, KeyError): p = None
+    return p if p and Path(p).exists() else None
+
+
 def _build_hd_parts(job: Job, log) -> dict:
     """Visium HD read in several ways (cells and bin sizes): they are different cells, so each gets its own folder with its own files."""
     from .io.spatial import hd_choices
     out = Path(job.outdir); picks = hd_list(job.hd_bin); tag = lambda x: x if x == "cells" else f"{x}um"
     for r in job.samples:                          # say what is missing before anything is made
         p = str(r.get("path") or "").strip(); have = hd_choices(Path(p).expanduser()) if p else []; no = [hd_label(x) for x in picks if x not in have]
-        if no and not (job.dry_run and not have): raise ValueError(f"{r.get('sample_id')}: {' and '.join(no)} not found in {p or 'an empty path'}. " + (f"It has {', '.join(hd_label(x) for x in have)}." if have else "It is not a Visium HD folder."))
+        if no and not (job.dry_run and not have): raise ValueError(f"{r.get('sample_id')}: {' and '.join(no)} not found in {p or 'an empty path'}. " + (f"It has {', '.join(hd_label(x) for x in have)}." if have else "It is not a Visium HD or Stereo-seq folder."))
     out.mkdir(parents=True, exist_ok=True); job.save(out / "job.json"); pd.DataFrame(job.samples).to_csv(out / "sample_metadata.csv", index=False)
     if any(str(r.get("hd_bin_um") or "").strip() for r in job.samples): log("Several kinds of cells or bins are chosen, so the Bin column of the sample table is not used.")
     parts, warn, first = [], [], {}
@@ -289,7 +318,7 @@ def _build_hd_parts(job: Job, log) -> dict:
         a = r.pop("adata", None); warn += [w for w in r.get("warnings", []) if w not in warn]
         if job.dry_run: continue
         parts.append(dict(label=hd_label(x), dir=tag(x), n_cells=int(a.n_obs), **{f: r[f] for f in ("h5ad", "rds", "zarr") if f in r})); del a
-        first = first or r
+        first = first or r; job.reference = Job.load(d / "job.json").reference; job.save(out / "job.json")
         (out / "run_summary.json").write_text(json.dumps(dict(name=job.name, parts=parts, samples=[str(s["sample_id"]) for s in job.samples], warnings=warn), indent=2))      # after each part, so that a stopped run can be opened too
     return dict(dry_run=True, warnings=warn) if job.dry_run else dict(first, parts=parts, warnings=warn)
 

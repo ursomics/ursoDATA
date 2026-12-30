@@ -22,7 +22,7 @@ C = dict(bg="#1f1f1f", side="#181818", act="#181818", border="#2b2b2b", fg="#ccc
          accent="#0078d4", accent_h="#026ec1", tab="#181818", input="#313131", input_b="#3c3c3c", sel="#04395e", hover="#2a2d2e",
          btn="#313131", btn_h="#3c3c3c", err="#f85149", warn="#cca700", ok="#89d185", status="#0078d4", link="#4daafc")
 BADGE = {"FASTQ": ("#89d185", "#1d3320"), "H5": ("#e2a36b", "#3b2a1a"), "H5AD": ("#e2a36b", "#3b2a1a"), "MTX": ("#4fc1ff", "#13304a"),
-         "Visium": ("#4ec9b0", "#123a33"), "Visium HD": ("#4ec9b0", "#123a33"), "Xenium": ("#4ec9b0", "#123a33"), "CosMx": ("#4ec9b0", "#123a33"),
+         "Visium": ("#4ec9b0", "#123a33"), "Visium HD": ("#4ec9b0", "#123a33"), "Xenium": ("#4ec9b0", "#123a33"), "Atera": ("#4ec9b0", "#123a33"), "CosMx": ("#4ec9b0", "#123a33"), "Stereo-seq": ("#4ec9b0", "#123a33"),
          "BCR": ("#4fc1ff", "#13304a"), "TCR": ("#d7a2d6", "#3a2440")}
 UI = "SF Pro Text" if MAC else "Segoe UI" if WIN else "DejaVu Sans"
 MONO = "Menlo" if MAC else "Consolas" if WIN else "DejaVu Sans Mono"
@@ -35,14 +35,14 @@ BACKENDS = {
 }
 SOURCES = {
     "singlecell": [("cellranger", "Cell Ranger output"), ("starsolo", "STARsolo (Solo.out)"), ("kallisto", "Kallisto | bustools (kb count)"), ("alevin", "Alevin-fry / simpleaf (af_quant)")],
-    "spatial": [("spaceranger", "Space Ranger output (Visium / Visium HD)"), ("xenium", "10x Xenium bundle"), ("cosmx", "CosMx flat files")],
+    "spatial": [("spaceranger", "Space Ranger output (Visium / Visium HD)"), ("xenium", "10x Xenium bundle"), ("atera", "10x Atera output"), ("cosmx", "CosMx flat files"), ("stereoseq", "Stereo-seq (SAW output)")],
     "bulk": [("counts", "Counts table (genes x samples)"), ("star", "STAR ReadsPerGene.out.tab"), ("salmon", "Salmon quant.sf"), ("kallisto", "Kallisto abundance.tsv")],
 }
 SRC_HINT = {
     "cellranger": "the Cell Ranger run folder, its outs/ folder, the filtered_feature_bc_matrix/ folder, or filtered_feature_bc_matrix.h5. Any of these works; the filtered matrix is used.",
     "starsolo": "the STARsolo output folder that contains Solo.out/.", "kallisto": "the kb count output folder (with counts_filtered/).",
     "alevin": "the simpleaf / alevin-fry output folder (with af_quant/).", "spaceranger": "the Space Ranger run folder or its outs/ folder.",
-    "xenium": "the Xenium output bundle folder.", "cosmx": "the CosMx flat-file folder (exprMat + metadata files).",
+    "xenium": "the Xenium output bundle folder.", "atera": "the Atera output folder.", "cosmx": "the CosMx flat-file folder (exprMat + metadata files).", "stereoseq": "the SAW output folder, or one .gef or .gem.gz file.",
     "counts": "the folder with the counts table.", "star": "the folder with ReadsPerGene.out.tab files.", "salmon": "the folder with one quant.sf per sample.",
 }
 STEPS = [("data", "📂", "Data", "Data & outputs", "What are you starting from, and what do you want out?"),
@@ -684,7 +684,7 @@ class App(tk.Tk):
         self.o_star2 = self.row(g, "Barcode whitelist folder", lambda f: self._path(f, "whitelist_dir", "", True))
         self.o_exp = self.row(g, "Expected cells", lambda f: ttk.Spinbox(f, from_=0, to=1000000, textvariable=self.var("expect_cells", 0), width=10, font=F.f), "0 = automatic")
         self.o_matrix = self.row(g, "Matrix to load", lambda f: self._combo(f, "matrix", ["filtered", "raw"], None, "filtered"))
-        self.o_hd = self.row(g, "Visium HD: cells or bin (µm)", lambda f: self._combo(f, "hd_bin", ["0", "cells", "2", "8", "16"], None, "0"), "0 = automatic")
+        self.o_hd = self.row(g, "Cells or bin (µm)", lambda f: self._combo(f, "hd_bin", ["0", "cells", "2", "8", "16", "10", "25", "50", "100"], None, "0"), "0 = automatic")
         self.o_strand = self.row(g, "Bulk strandedness", lambda f: self._combo(f, "bulk_strand", ["unstranded", "forward", "reverse"], None, "unstranded"))
         self.o_fq = self.row(g, "FastQC + MultiQC", lambda f: self._check(f, "fastqc", True, "quality reports"))
         s = self.section(p, "🧩", "Objects & annotation")

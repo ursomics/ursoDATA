@@ -72,6 +72,8 @@ def test_parse_reader(tmp_path):
     assert a.shape == (20, 10) and a.obs_names[0] == "01_00_05" and a.obs["parse_bc1_well"].iloc[0] == "01"
     df = M.scan_folder("singlecell_processed", tmp_path)
     assert M.input_type("singlecell_processed", df.to_dict("records")[0]) == "Parse"
+    d = tmp_path / "ctrl" / "DGE_filtered"; (d / "count_matrix.mtx").rename(d / "DGE.mtx"); (d / "all_genes.csv").rename(d / "genes.csv")      # names of older split-pipe versions
+    assert read_parse(tmp_path / "ctrl").shape == (20, 10)
 
 
 def test_libtype_names():
