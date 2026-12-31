@@ -256,7 +256,7 @@ def test_run_map_clicks(win, tmp_path, monkeypatch):
     for i, page in enumerate(("data", "options", "options")): click("step", i); assert w.current == page
     click("file", 0); assert w.current == "options" and not seen
     w.run_job(False); pump(until=lambda: w.run_state == "done", limit=60); pump(.4); click("step", 1)
-    assert w.current == "run" and "Annotating" in w.out.textCursor().selectedText(); click("file", 0); assert seen and seen[0].endswith(".h5ad") and "Show" in m.tip("file", 0)
+    assert w.current == "run" and "Genes and QC" in w.out.textCursor().selectedText() and "Annotating" not in w.out.toPlainText() and [s[0] for s in m.stations] == ["Read", "Genes and QC", "Build"]; click("file", 0); assert seen and seen[0].endswith(".h5ad") and "Show" in m.tip("file", 0)
 
 
 def test_sample_list_stays_open(win):
@@ -424,7 +424,8 @@ def test_visium_hd_choice_and_map(win, tmp_path):
         mouse().btns["move"].click(); drag(pic(), (.6, .6), (.4, .5)); b = now(); assert b["zoom"] == a["zoom"] and float(b["at"].split(",")[0]) > float(a["at"].split(",")[0]) and float(b["at"].split(",")[1]) > float(a["at"].split(",")[1]), page
         QTest.mouseClick(mini(), Qt.LeftButton, Qt.NoModifier, (mini()._r.topLeft() + QPointF(9, 9)).toPoint()); pump(.5); c = now(); assert c["zoom"] == a["zoom"] and c["at"] != b["at"], page
         drag(pic(), (.5, .5), (.5, .5), Qt.RightButton); assert now()["zoom"] == "2"; drag(pic(), (.5, .5), (.5, .5), Qt.RightButton); assert now()["zoom"] == "1" and mini().isHidden(), page
-        mouse().btns["box"].click()
+        mouse().btns["box"].click(); z = lambda: win.res_zoom if page == "results" else win.fig_zoom
+        assert "Right-click" in pic().toolTip() and not z().b[-1].isEnabled(); z().b[1].click(); pump(.5); assert now()["zoom"] == "2" and z().b[-1].isEnabled(); z().b[-1].click(); pump(.5); assert now()["zoom"] == "1", page
 
 
 def test_every_barcode_list_is_named(win, tmp_path, monkeypatch):

@@ -276,7 +276,9 @@ class StudioMixin:
                 if key == "color" and k != "tissue" and key not in vals and any(g == "condition" for g, _ in gs): v = "condition"
                 if v == "auto" and t == "qc+group": v = "condition" if any(g == "condition" for g, _ in gs) else "sample_id"
                 w.set(v)
-            f.add(ARG_NAME.get(key, label), w); self._arg_w[key] = w
+            self._arg_w[key] = w
+            if t == "tzoom": w = self.fig_zoom = self._map_zoom(w, self._fig_args, self._tissue_map)
+            f.add(ARG_NAME.get(key, label), w)
             if t == "tzoom": self.fig_mini, self.fig_mouse = self._map_rows(f, self._fig_args, self._tissue_map, self._fig_uses)
             if t == "tsample": f.show_row(w, len(items) > 1); w.activated.connect(lambda *_: (self._arg_keep.update(at=""), self._arg_w["quality"].refill(self._quality_items(self._fig_args()["sample"]), "auto"), self._fig_changed()))
         if k in READS: self.b_report = button("", self._open_reads_report, "link"); f.add("", self.b_report, wide=True)
@@ -312,7 +314,7 @@ class StudioMixin:
         from ..report.results import QC_COLS
         k = self._kind; vio, sca = k == "qc_violin", k == "qc_scatter"; c = self._fig_args().get("color"); tis = k == "tissue"; num = sca and c in QC_COLS or tis and (c in QC_COLS + ["gene", "cell_area"]); s = self.fig_style; self.fig_form.show_row(self.w_shape, vio); self.col_form.show_row(self.w_cmap, num)
         if tis: a = self._fig_args(); self.args_form.show_row(self._arg_w["gene"], c == "gene"); self.args_form.show_row(self._arg_w["quality"], a["picture"] != "hide" and self.R.tissue_image(a["sample"]) is not None)
-        if tis: self._map_uses(self.preview, self.args_form, self.fig_mini, self.fig_mouse, self._fig_args, self._tissue_map)
+        if tis: self._map_uses(self.preview, self.args_form, self.fig_zoom, self.fig_mini, self.fig_mouse, self._fig_args, self._tissue_map)
         else: self.preview.set_map()
         if k in READS and (self.R.multiqc or self.R.fastqc_html()): self.b_report.setText(self._reads_report()[0])
         elif k in READS: self.b_report.hide()

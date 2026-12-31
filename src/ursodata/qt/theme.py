@@ -217,6 +217,7 @@ def sheet():
     QAbstractSpinBox {{ min-height: {h}px; padding: 0 0 0 {u(13)}px; border: none; border-radius: {r}px; background: {c['btn']}; selection-background-color: {c['accent']}; selection-color: {c['on']}; }}
     QAbstractSpinBox:focus {{ background: {c['btnh']}; }} QAbstractSpinBox:disabled {{ color: {c['faint']}; }}
     QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 0; border: none; }} QLineEdit#qt_spinbox_lineedit {{ border: none; background: transparent; padding: 0; min-height: 0; }}
+    QPushButton#zoom {{ padding-left: 0; padding-right: 0; }}
     QToolButton#step {{ border: none; background: transparent; border-radius: {u(4)}px; }} QToolButton#step:hover {{ background: {c['segsel']}; }}
     QCheckBox, QRadioButton {{ spacing: {u(9)}px; }}
     QCheckBox::indicator, QAbstractItemView::indicator {{ width: {ind}px; height: {ind}px; border: 2px solid {c['faint']}; border-radius: {u(6)}px; background: transparent; }}

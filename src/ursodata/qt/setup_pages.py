@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QButtonGroup, QChe
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QRadioButton, QScrollArea, QSizePolicy, QSpinBox,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
-from ..config import VDJ_STEP, ZARR_STEP, hd_label, hd_list
+from ..config import VDJ_STEP, ZARR_STEP, genes_step, hd_label, hd_list
 from .. import help as H, metadata as M, references as R
 from . import theme as T
 from .files import Finished
@@ -340,7 +340,7 @@ class SetupMixin:
             s = Switch(); s.setChecked(on); setattr(self, attr, s); r = OptionRow(title, sub, s, O.get(tip, tip)); lv.addWidget(r); setattr(self, attr + "_row", r); s.toggled.connect(lambda *_: self._preview_soon())
             if key: self.opt_rows[key] = r
             return s
-        sw("f_h5ad", "AnnData file", "For Python, .h5ad", "formats"); sw("f_rds", "Seurat file", "For R, .rds", "formats"); sw("f_zarr", "SpatialData file", "For spatial analysis, .zarr", "zarr", False); sw("annotate_genes", "Gene annotation", "Biotype, chromosome, MT", "annotate_genes"); sw("normalize", "Normalized layers", "Ready for plots, in the Seurat file", "normalize"); sw("split_layers", "Split by sample", "For Seurat 5 integration", "split_layers")
+        sw("f_h5ad", "AnnData file", "For Python, .h5ad", "formats"); sw("f_rds", "Seurat file", "For R, .rds", "formats"); sw("f_zarr", "SpatialData file", "For spatial analysis, .zarr", "zarr", False); sw("annotate_genes", "Gene annotation", "Gene type and chromosome", "annotate_genes"); sw("normalize", "Normalized layers", "Ready for plots, in the Seurat file", "normalize"); sw("split_layers", "Split by sample", "For Seurat 5 integration", "split_layers")
         sw("include_unspliced", "Spliced and unspliced", "Only from FASTQ files", "include_unspliced"); sw("fastqc", "Quality reports", "FastQC and MultiQC on your FASTQ files", "fastqc", key="fq"); sw("save_figures", "Save default figures", "After the run, without gene maps and panel figures", "save_figures")
         lv.addSpacing(u(16)); sf = QWidget(); fl = Form(sf); lv.addWidget(sf); self.name = QLineEdit("project"); self.name.setToolTip(O["project_name"]); fl.add("Project name", self.name)
         self.outdir = QLineEdit(str(Path.home() / "ursodata_out")); self.outdir.setParent(p); self.outdir.hide(); self.out_btn = button("", self._pick_out, tip=O["outdir"]); self.out_btn.setIcon(T.icon("folder")); ow = QWidget(); oh = QHBoxLayout(ow); oh.setContentsMargins(0, 0, 0, 0); self.out_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); oh.addWidget(self.out_btn, 1); oh.addWidget(button("Open", lambda: reveal(self.outdir.text(), folder=True))); fl.add("Save in", ow)
@@ -448,8 +448,8 @@ class SetupMixin:
         from PySide6.QtGui import QGuiApplication
         QGuiApplication.clipboard().setText(self.out.toPlainText()); self.status.showMessage("Log copied", 3000)
 
-    STATIONS = {"Quantifying FASTQ": ("Count", "bars"), "Reading samples": ("Read", "read"), VDJ_STEP: ("BCR, TCR", "receptor"), "Annotating": ("Annotate", "dna"), "Writing": ("Build", "box")}
-    TITLES = {"Quantifying FASTQ": "Counting reads", "Reading samples": "Reading samples", VDJ_STEP: "Assembling BCR and TCR", "Annotating": "Annotating genes", "Writing .h5ad": "Writing the AnnData file", "Writing .rds (Seurat)": "Writing the Seurat file", ZARR_STEP: "Writing the SpatialData file"}
+    STATIONS = {"Quantifying FASTQ": ("Count", "bars"), "Reading samples": ("Read", "read"), VDJ_STEP: ("BCR, TCR", "receptor"), "Annotating": ("Annotate", "dna"), "Genes and QC": ("Genes and QC", "dna"), "Writing": ("Build", "box")}
+    TITLES = {"Quantifying FASTQ": "Counting reads", "Reading samples": "Reading samples", VDJ_STEP: "Assembling BCR and TCR", "Annotating": "Annotating genes", "Genes and QC": "Adding genes and QC", "Writing .h5ad": "Writing the AnnData file", "Writing .rds (Seurat)": "Writing the Seurat file", ZARR_STEP: "Writing the SpatialData file"}
 
     def _map_steps(self): return [k for k in self.STATIONS if self.STATIONS[k][0] in [x[0] for x in self.run_map.stations]]
 
@@ -470,7 +470,7 @@ class SetupMixin:
     def _map_tip(self, what, i):
         if what == "sample": return "Show in the sample table"
         if what == "file": return "Show the file in " + ("Finder" if MAC else "its folder") if self._map_file(i) else "Open Options: files, name and folder"
-        k = self._map_steps()[i]; return "Show this step in the log" if self._log_step(k) else {"Annotating": "Open Options: gene annotation", "Writing": "Open Options: files and layers"}.get(k, "Open Data")
+        k = self._map_steps()[i]; return "Show this step in the log" if self._log_step(k) else {"Annotating": "Open Options: gene annotation", "Genes and QC": "Open Options: gene annotation", "Writing": "Open Options: files and layers"}.get(k, "Open Data")
 
     def _map_click(self, what, i):
         """A click on the run map: a sample opens its row, a step its part of the log (before a run: its settings), a file its folder."""
@@ -480,7 +480,7 @@ class SetupMixin:
         elif what == "file": p = self._map_file(i); reveal(p) if p else self.go("options")
         else:
             k = self._map_steps()[i]; b = self._log_step(k)
-            if not b: return self.go("options" if k in ("Annotating", "Writing") else "data")
+            if not b: return self.go("options" if k in ("Annotating", "Genes and QC", "Writing") else "data")
             c = QTextCursor(b); self.out.moveCursor(QTextCursor.End); self.out.setTextCursor(c); self.out.ensureCursorVisible(); c.select(QTextCursor.LineUnderCursor); self.out.setTextCursor(c); self.run_page.scroll.ensureWidgetVisible(self.out)
 
     def _vdj_step(self, rows):
@@ -493,7 +493,7 @@ class SetupMixin:
     def draw_run(self):
         """The map of the run, from its settings and how far it is."""
         r = self.job_rec; live = r is not None and self.run_state in ("running", "done", "failed", "stopped") and not r.job.dry_run; k, n, name, frac = self.run_prog if live else (0, 1, "", 0.0); fq = self.fq() if not live else r.job.source == "fastq"; rows = r.job.samples if live else self.model.rows if self.folders or self.sheet_filled() else []; cc = condition_colors(rows)
-        fm = self.formats() if not live else r.job.formats; order = (["Quantifying FASTQ"] if fq else []) + ["Reading samples"] + ([VDJ_STEP] if self._vdj_step(rows) else []) + ["Annotating"] + (["Writing .h5ad"] if "h5ad" in fm else []) + (["Writing .rds (Seurat)"] if "rds" in fm else []) + ([ZARR_STEP] if "zarr" in fm else []); own = bool(rows) and self.assay() == "singlecell" and all(M.vdj_only(x) for x in rows)
+        fm = self.formats() if not live else r.job.formats; order = (["Quantifying FASTQ"] if fq else []) + ["Reading samples"] + ([VDJ_STEP] if self._vdj_step(rows) else []) + [genes_step("fastq" if fq else "")] + (["Writing .h5ad"] if "h5ad" in fm else []) + (["Writing .rds (Seurat)"] if "rds" in fm else []) + ([ZARR_STEP] if "zarr" in fm else []); own = bool(rows) and self.assay() == "singlecell" and all(M.vdj_only(x) for x in rows)
         if own: order = ([VDJ_STEP] if self._vdj_step(rows) else []) + ["Reading samples", "Writing .h5ad"]; fm = ["h5ad", "clones", "cells"]
         at = order.index(name) if name in order else -1; st = self.run_state if live else ""; fin = st == "done"
         nread = 0 if at < 0 else (int(round(frac * len(rows))) if at == 0 else len(rows)); samples = [(str(x.get("sample_id") or f"sample {i + 1}"), cc[str(x.get("condition") or "").strip()], fin or i < nread) for i, x in enumerate(rows)] or [("Your samples", T.C["faint"], False)]

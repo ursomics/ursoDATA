@@ -12,7 +12,7 @@ from .files import CodeBox, FileRow
 from .studio import ARG_NAME, KIND_ORDER, KIND_SUB, READS, FigItem, kind_label, side_column
 from .theme import C, col, u
 from .toolbar import Tool
-from .widgets import GeneField, Combo, Form, MiniMap, Picture, Segmented, StepField, Tabs, button, dim, h1, h2, hline
+from .widgets import GeneField, Combo, Form, MiniMap, Picture, Segmented, StepField, Tabs, ZoomField, button, dim, h1, h2, hline
 
 VIEWS = [("Genes", "nFeature_RNA"), ("UMIs", "nCount_RNA"), ("Mitochondrial", "percent.mt"), ("Ribosomal", "percent.ribo"), ("ATAC", "nCount_ATAC")]      # what the QC violins can show
 
@@ -196,15 +196,20 @@ class ResultsMixin:
         """The place on the tissue that this picture shows."""
         if kind == "tissue": from ..report import tissue; pic.view = dict(tissue.VIEW)
 
-    def _map_uses(self, pic, form, mini, mouse, now, go):
+    def _map_uses(self, pic, form, zoom, mini, mouse, now, go):
         """The mouse on the tissue map, and the small map beside a zoomed one (Results and Plot studio)."""
         from ..report import tissue
         a = now(); on = str(a.get("zoom") or "1") != "1"; move = on and getattr(self, "_map_mouse", "box") == "move"; view = lambda: getattr(pic, "view", None) or tissue.VIEW
         for w in (mini, mouse): form.show_row(w, on)
         for k, b in mouse.btns.items(): b.setChecked(k == ("move" if move else "box"))
         pic.set_map(lambda x, y: self._tissue_closer(pic, now(), go, x, y), lambda *c: go(tissue.zoom_box(self.R, now(), *c, view())), (lambda x, y: go(tissue.move(now(), x, y, view()))) if move else None, (lambda: go(tissue.zoom_out(now()))) if on else None,
-                    lambda: view().get("at"), ("Drag to move" if move else "Draw a box or click to look closer") + (", right-click to zoom out" if on else ""))
+                    lambda: view().get("at"), ("Drag to move." if move else "Draw a box or click to zoom in.") + " Right-click to zoom out."); zoom.show_zoom(float(a.get("zoom") or 1))
         if on: mini.show_field(*tissue.overview(self.R, a))
+
+    def _map_zoom(self, combo, now, go):
+        """The zoom list with its minus and plus button."""
+        from ..report import tissue
+        return ZoomField(combo, lambda d: go(tissue.zoom_in(now(), now()["at"]) if d > 0 else tissue.zoom_out(now())))
 
     def _map_rows(self, form, now, go, uses):
         """(small map, what the mouse does) under Zoom."""
@@ -228,6 +233,7 @@ class ResultsMixin:
                 items = tissue.zoom_items(vals.get(key)) if t == "tzoom" else self._quality_items(vals["sample"]) if t == "tquality" else self._arg_items(k, t); keys = [x for _, x in items]; v = vals.get(key); w = Combo(items, lambda v, key=key: self._res_arg(key, v))
                 if v not in keys or (key in ("color", "color_by") and v == "sample_id" and key not in had): v = next((x for x in ("auto", "condition", "sample_id") if x in keys), keys[0] if keys else None)
                 w.set(v); vals[key] = v
+            if t == "tzoom": w = self.res_zoom = self._map_zoom(w, self._res_map_now, lambda a: QTimer.singleShot(0, lambda: self._res_map(a)))
             f.add(ARG_NAME.get(key, label), w)
             if t == "tquality": self.res_quality = w
             if t == "tzoom": self.res_mini, self.res_mouse = self._map_rows(f, self._res_map_now, lambda a: self._res_map(a, False), self._res_uses)
@@ -242,7 +248,7 @@ class ResultsMixin:
         """Only the settings that change this figure are shown."""
         from ..report.results import QC_COLS
         k, a = self._res_fig(); tab, fixed = self._own_colors(k, a); f = self.res_form; f.show_row(self.res_shape, k == "qc_violin"); self.res_tabs.setVisible(k == "qc_violin"); num = k == "tissue" and (a.get("color") == "gene" or a.get("color") in QC_COLS + ["cell_area"]); f.show_row(self.res_palette, not tab and not fixed and not num)
-        if k == "tissue": self.res_args.show_row(self.res_quality, a.get("picture") != "hide" and self.R.tissue_image(a["sample"]) is not None); self.res_args.show_row(self.res_gene, a.get("color") == "gene"); self._map_uses(self.res_pic, self.res_args, self.res_mini, self.res_mouse, self._res_map_now, self._res_map)
+        if k == "tissue": self.res_args.show_row(self.res_quality, a.get("picture") != "hide" and self.R.tissue_image(a["sample"]) is not None); self.res_args.show_row(self.res_gene, a.get("color") == "gene"); self._map_uses(self.res_pic, self.res_args, self.res_zoom, self.res_mini, self.res_mouse, self._res_map_now, self._res_map)
         else: self.res_pic.set_map()
         link = k in READS and bool(self.R.multiqc or self.R.fastqc_html()); f.show_row(self.res_link, link)
         if link: self.res_link.setText(self._reads_report(a)[0])

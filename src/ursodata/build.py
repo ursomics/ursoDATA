@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, os, re, shutil
 from pathlib import Path
 import numpy as np, pandas as pd, anndata as ad
-from .config import VDJ_STEP, ZARR_STEP, Job, hd_label, hd_list
+from .config import VDJ_STEP, ZARR_STEP, Job, genes_step, hd_label, hd_list
 from . import annotate as A, metadata as M, references as R
 from .io import read_parse, is_parse, read_cellranger, read_spatial, read_starsolo, read_kb, read_alevin_fry, read_bulk, read_xenium, read_cosmx, read_atera, read_stereoseq
 from .io import arc
@@ -157,7 +157,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     if not job.dry_run: V.need(job, vdj_fq, log)      # say so now, not after an hour of counting
     # progress markers ("▶ Step i/N: ...") are read by the desktop / web progress bars
     _steps = (["Quantifying FASTQ"] if job.source == "fastq" else []) + ["Reading samples"] \
-        + ([VDJ_STEP] if vdj_fq else []) + ["Annotating"] \
+        + ([VDJ_STEP] if vdj_fq else []) + [genes_step(job.source)] \
         + (["Writing .h5ad"] if "h5ad" in job.formats else []) + (["Writing .rds (Seurat)"] if "rds" in job.formats else []) + ([ZARR_STEP] if "zarr" in job.formats else [])
     _n = len(_steps)
 
@@ -224,7 +224,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
     adata = _combine(adatas); arc.put(adata, kept)
     fill_missing(adata)
     # --- annotation
-    step("Annotating")
+    step(genes_step(job.source))
     if job.reference == "auto":      # results of another program: nobody has to say which species it is
         name = A.guess_reference(adata, sheet["species"] if "species" in sheet else ()); gtf = gtf or _gtf_of(name); job.reference = name if gtf else ""
         if name in M.SPECIES: _fill_species(adata, job, name, out)
@@ -232,7 +232,7 @@ def build_objects(job: Job | dict, log=_log_default) -> dict:
         if gtf: log(f"The genes are from the {name} genome.")
         elif job.annotate_genes: log("Gene types and chromosomes are left out" + (f": the {name} genome is not downloaded. It is optional." if name else "."))
     if job.annotate_genes and gtf:
-        log("Annotating genes from GTF ...")
+        log("Annotating genes from GTF ..." if job.source == "fastq" else "Adding gene types and chromosomes ...")
         A.annotate_genes(adata, gtf, species=None)
     elif "gene_name" not in adata.var:
         adata.var["gene_name"] = adata.var_names.astype(str)

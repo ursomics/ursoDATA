@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.10
+
+- Tissue map: **−** and **+** buttons next to *Zoom*, and the hint on the map always says how to zoom out: right-click.
+- For finished results (Cell Ranger, Space Ranger and others) the run step **Annotate** is now called **Genes and QC**, because that is what it adds: gene names, genes, UMIs and % MT of every cell, and gene types and chromosomes when the genome is downloaded. Nothing is counted again. FASTQ runs still show **Annotate**.
+
 ## New in 0.2.9
 
 - **Tissue map**: draw a box with the mouse to zoom in to that part, right-click to zoom out one step. A click still goes one step closer.

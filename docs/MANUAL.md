@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.9 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.10 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -323,7 +323,7 @@ Under the switches are the **project name** (also the name of the files, unless 
 | Bulk strandedness | unstranded, forward, reverse |
 | Seurat split layers per sample | One `counts.<sample>` layer per sample, ready for integration (only with `.rds` output) |
 | Seurat normalized layers | Runs `NormalizeData` so `data.<sample>` layers exist (only with `.rds` output) |
-| Annotate genes from GTF | Symbols, IDs, biotype, flags, `percent.mt` |
+| Gene annotation | Adds the gene type (such as protein coding) and the chromosome from the genome file. `percent.mt` is calculated with it on or off. This step is called *Annotate* for FASTQ files and *Genes and QC* for finished results |
 | Gene IDs, Row names | Tick every gene ID to store in the gene metadata: *Gene symbol*, *Ensembl ID*, and *Other GTF IDs* (type attributes such as `entrez_id, gene_type`). Then pick one of them as the **Row names** in the .rds / .h5ad. Genes without that ID keep their symbol. Command line: `--gene-names ensembl,symbol,entrez_id` (the first one is the row names). |
 | Cell-type reference (.h5ad) | A labelled reference for correlation-based labels, written to `urso_celltype` |
 | Marker genes (.json) | For example `{"T cell": ["CD3E", "CD2"]}`; scores written to `urso_celltype_marker` |
@@ -371,7 +371,7 @@ Results opens by itself after a run. **Open results** in the toolbar opens the f
 | UMIs per cell, ranked | One line per sample |
 | Top expressed genes | Genes with the largest share of the counts. Many mitochondrial or ribosomal genes here are a warning sign |
 | Summary table | Cells, median UMIs, genes and % MT per sample |
-| Tissue map (spatial data) | Every spot, bin or cell at its place, on the tissue picture when there is one, with a scale bar. Color by a gene (type its name), cluster, UMIs, genes, % MT, cell area or any column. **Draw a box with the mouse to zoom in** to that part, or click a place to go one step closer. **Right-click to zoom out**; *Zoom* > *Whole tissue* goes back. When zoomed in, choose *Mouse* > *Move* to drag the map to another place, or click a place on the small map of the whole tissue (the arrow keys work there too). *Tissue* shows the picture, makes it faint or hides it. *Picture* (Visium and Visium HD) chooses its resolution: *Low* and *High* are the two pictures that Space Ranger saves, *Automatic* takes the one that fits the zoom. For full resolution choose *Microscope file...* and open the picture that was given to Space Ranger (TIFF, BTF, SVS, PNG or JPEG): it is not in the Space Ranger output. ursoDATA remembers where it is for this results folder and uses it for saved figures too |
+| Tissue map (spatial data) | Every spot, bin or cell at its place, on the tissue picture when there is one, with a scale bar. Color by a gene (type its name), cluster, UMIs, genes, % MT, cell area or any column. **Draw a box with the mouse to zoom in** to that part, or click a place to go one step closer. **Right-click to zoom out**, or use the − and + buttons next to *Zoom*; *Zoom* > *Whole* goes back. When zoomed in, choose *Mouse* > *Move* to drag the map to another place, or click a place on the small map of the whole tissue (the arrow keys work there too). *Tissue* shows the picture, makes it faint or hides it. *Picture* (Visium and Visium HD) chooses its resolution: *Low* and *High* are the two pictures that Space Ranger saves, *Automatic* takes the one that fits the zoom. For full resolution choose *Microscope file...* and open the picture that was given to Space Ranger (TIFF, BTF, SVS, PNG or JPEG): it is not in the Space Ranger output. ursoDATA remembers where it is for this results folder and uses it for saved figures too |
 | Cells with BCR or TCR | Share of the cells with each receptor |
 | Clone size | How much of a sample is made of large clones |
 | Antibody class | IgM, IgD, IgG, IgA and IgE per sample |

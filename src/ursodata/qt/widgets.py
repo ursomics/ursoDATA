@@ -539,6 +539,17 @@ class Picture(QWidget):
         if self.frame and not T.is_dark(): p.setPen(QPen(col("border"), 1)); p.setBrush(Qt.NoBrush); p.drawRect(b)
 
 
+class ZoomField(QWidget):
+    """The zoom list between a minus and a plus button."""
+    def __init__(self, combo, step):
+        super().__init__(); h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(u(4)); self.b = {}
+        for d, sign, tip in ((-1, "\u2212", "Zoom out (or right-click on the map)"), (1, "+", "Zoom in (or draw a box on the map)")):
+            b = QPushButton(sign); b.setObjectName("zoom"); b.setToolTip(tip); b.setAccessibleName(tip[:8].strip()); b.setCursor(Qt.PointingHandCursor); b.clicked.connect(lambda _=False, d=d: step(d)); self.b[d] = b
+        h.addWidget(self.b[-1]); h.addWidget(combo, 1); h.addWidget(self.b[1]); self._size(); T.BUS.changed.connect(self._size)
+    def _size(self): [b.setFixedWidth(u(30)) for b in self.b.values()]
+    def show_zoom(self, z): self.b[-1].setEnabled(z > 1); self.b[1].setEnabled(z < 32)
+
+
 class MiniMap(QWidget):
     """The whole tissue, small, with a frame around the field that is shown. A click or a drag puts the frame somewhere else."""
     def __init__(self, on_pick):

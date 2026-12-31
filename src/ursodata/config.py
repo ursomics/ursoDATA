@@ -5,6 +5,11 @@ from dataclasses import dataclass, field, asdict, fields
 from pathlib import Path
 
 VDJ_STEP = "Assembling BCR and TCR"          # a step of the run
+
+
+def genes_step(source):
+    """The step after reading: gene annotation for FASTQ runs. Results of another program already have their genes, so it is named after what it adds."""
+    return "Annotating" if source == "fastq" else "Genes and QC"
 ZARR_STEP = "Writing .zarr (SpatialData)"
 
 # chemistry -> (cb_len, umi_len, whitelist file name, kb tech, simpleaf chemistry)

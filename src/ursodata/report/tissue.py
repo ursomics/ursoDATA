@@ -8,7 +8,7 @@ from matplotlib.collections import EllipseCollection, PolyCollection
 from . import looks as L
 from .results import QC_LABEL
 
-ZOOM = [("Whole tissue", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16"), ("32x", "32")]
+ZOOM = [("Whole", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16"), ("32x", "32")]
 CLOSEST = 100   # a box drawn around a few cells goes closer than the list
 PICTURE = [("Show", "show"), ("Faint", "faint"), ("Hide", "hide")]
 QUALITY = [("Automatic", "auto"), ("Low resolution", "low"), ("High resolution", "high"), ("Microscope file", "file")]
