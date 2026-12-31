@@ -1,6 +1,6 @@
 # ursoDATA
 
-**Turn FASTQ files, or the output you got from a core facility or company, into an AnnData `.h5ad`, a Seurat v5 `.rds`. and SpatialData `.zarr`.**
+**Turn FASTQ files, or the output you got from a core facility or company, into an AnnData `.h5ad`, a Seurat v5 `.rds`. , for spatial data, a SpatialData `.zarr`.**
 
 Bulk RNA-seq, single-cell and spatial (Visium, Visium HD, Xenium, Atera, CosMx, Stereo-seq). A desktop app for Mac, Windows and Linux, a web UI, and a command line. MIT licence.
 
