@@ -33,7 +33,7 @@ class Results:
         self.name = self.summary.get("name") or self.job.get("name") or self.outdir.name
         self.h5ad = self._find_h5ad()
         self._obs = self._var = None; self._top = None; self._fq = None
-        self._sp = self._ol = self._genes = None; self._img, self._gene = {}, {}
+        self._sp = self._ol = self._genes = None; self._img, self._gene, self._full = {}, {}, {}
 
     @staticmethod
     def _parts(d):
@@ -213,6 +213,43 @@ class Results:
                     if k == "hires": self._img = {q: v for q, v in self._img.items() if q[1] != "hires"}      # one large picture at a time
                     self._img[(sample, k)] = (f[p][()], float(sf[f"tissue_{k}_scalef"])); return self._img[(sample, k)]
         return None
+
+    def _picture_files(self):
+        """Where the microscope pictures of these samples are, as chosen by the person; the other bin sizes of the same run know them too."""
+        d = {}
+        for o in ([p for p in sorted(self.outdir.parent.iterdir()) if p.is_dir() and p != self.outdir] if (self.outdir.parent / "job.json").exists() else []) + [self.outdir]:
+            try: d.update(json.loads((o / "report" / "pictures.json").read_text()))
+            except (OSError, ValueError): pass
+        return d
+
+    def full_picture(self, sample):
+        """The microscope picture that was chosen for this sample (io.bigpicture), or None."""
+        if sample not in self._full:
+            p = self._picture_files().get(sample); self._full[sample] = None
+            if p and Path(p).is_file():
+                try: self._full[sample] = self._check_picture(sample, p)
+                except Exception: pass
+        return self._full[sample]
+
+    def _check_picture(self, sample, path):
+        from ..io.bigpicture import BigPicture
+        b = BigPicture(path); im = self.tissue_image(sample)
+        if im is None: raise ValueError(f"{sample} has no tissue picture, so the place of the cells in this file is not known.")
+        w, h = im[0].shape[1] / im[1], im[0].shape[0] / im[1]
+        if abs(b.size[0] - w) > .01 * w + 2 or abs(b.size[1] - h) > .01 * h + 2: raise ValueError(f"This is not the picture that Space Ranger used for {sample}. That one has about {w:,.0f} x {h:,.0f} pixels, this one has {b.size[0]:,} x {b.size[1]:,}.")
+        from PIL import Image
+        big = self.tissue_image(sample, big=True); r = []; e = min(1500, w / 4, h / 4)          # a few places must look the same in both: two samples often have pictures of one size
+        for fx, fy in ((.5, .5), (.3, .3), (.7, .3), (.3, .7), (.7, .7)):
+            q, left, up, k = b.region(fx * w - e, fy * h - e, fx * w + e, fy * h + e, px=600); x0, y0 = int(left * big[1]), int(up * big[1]); m = big[0][y0:y0 + round(q.shape[0] / k * big[1]), x0:x0 + round(q.shape[1] / k * big[1]), :3].astype(float).mean(2)
+            if min(m.shape) < 8 or m.std() < 1e-9: continue
+            t = np.asarray(Image.fromarray(q).convert("L").resize(m.shape[::-1], Image.BOX), dtype=float)
+            if t.std() > 1e-9: r.append(np.corrcoef(t.ravel(), m.ravel())[0, 1])
+        if r and max(r) < .3: raise ValueError(f"This picture shows another tissue than {sample}. Choose the picture that was given to Space Ranger for this sample.")
+        return b
+
+    def set_picture(self, sample, path):
+        """Use this file as the microscope picture of a sample; ValueError when it does not fit."""
+        b = self._check_picture(sample, path); f = self.report_dir() / "pictures.json"; d = self._picture_files(); d[sample] = str(path); f.write_text(json.dumps(d, indent=1)); self._full[sample] = b
 
     def outlines(self, cells):
         """([corners of every cell], index into cells) for these rows of the cells table."""

@@ -76,6 +76,36 @@ def test_click_on_the_map(hd):
     assert np.allclose([float(v) for v in mid.split(",")], (xy.min(0) + xy.max(0)) / 2, atol=2) and tissue.place(0, 0) is None
     a = tissue.zoom_in({}, mid); assert a["zoom"] == "2" and tissue.zoom_in(a, mid)["zoom"] == "4"
     plots.preview_png(R, "tissue", dict(a, sample="s1"), {}, dpi=60); assert np.ptp(tissue.VIEW["x"]) == pytest.approx(np.ptp(xy[:, 0]) * 1.04 / 2, rel=.01)
+    assert tissue.zoom_out(tissue.zoom_in(a, mid))["zoom"] == "2" and tissue.zoom_out(a) == dict(a, zoom="1", at="") and tissue.zoom_out(dict(a, zoom="3.4"))["zoom"] == "2" and tissue.zoom_in(dict(zoom="3.4"), mid)["zoom"] == "4"
+
+
+def test_box_and_drag_on_the_map(hd):
+    R = hd[2]; draw = lambda a: (plots.preview_png(R, "tissue", a, {}, dpi=60), tissue.VIEW)[1]; a = dict(sample="s1", color="nCount_RNA"); v = dict(draw(a)); v0 = v; b = v["at"]; X, Y = v["x"], v["y"]; f = lambda x, y: (b[0] + x * (b[1] - b[0]), b[2] + y * (b[3] - b[2]))
+    c = tissue.zoom_box(R, a, *f(.5, .4), *f(.8, .6)); v = dict(draw(c)); x0, x1, y0, y1 = X[0] + .5 * (X[1] - X[0]), X[0] + .8 * (X[1] - X[0]), Y[1] + .4 * (Y[0] - Y[1]), Y[1] + .6 * (Y[0] - Y[1])      # y counts down
+    assert v["x"][0] <= x0 + 1 and v["x"][1] >= x1 - 1 and v["y"][1] <= y0 + 1 and v["y"][0] >= y1 - 1 and np.ptp(v["x"]) == pytest.approx(x1 - x0, rel=.03)      # the box fills the picture
+    assert c["zoom"] in [k for _, k in tissue.zoom_items(c["zoom"])] and "zoom" in plots.caption(R, "tissue", c) and tissue.zoom_box(R, a, *f(-1, -1), *f(2, 2), v0)["zoom"] == "1"
+    m = tissue.move(c, -.2, -.1); w = dict(draw(m)); assert w["x"][0] == pytest.approx(v["x"][0] + .2 * np.ptp(v["x"]), abs=1) and w["y"][0] == pytest.approx(v["y"][0] - .1 * (v["y"][1] - v["y"][0]), abs=1)
+    im, at, now = tissue.overview(R, m); assert im.ndim == 3 and max(im.shape) == 360 and at[0] <= now[0] < now[1] <= at[1] + 1 and at[2] <= now[2] < now[3] <= at[3] + 1
+
+
+def test_microscope_picture(hd, tmp_path):
+    from PIL import Image
+    from ursodata.io.bigpicture import BigPicture
+    R = Results(hd[2].outdir); w = h = 2000; P = Image.fromarray(np.random.default_rng(0).integers(0, 255, (100, 100, 3), np.uint8)).resize((w, h), Image.BICUBIC); im = np.asarray(P)
+    for n, s, k in (("hires", 200, .1), ("lowres", 60, .03)): R._img[("s1", n)] = (np.asarray(P.resize((s, s), Image.BOX)), k)          # a scan and the two smaller copies that Space Ranger makes of it
+    good = tmp_path / "scan.tif"; P.save(good, compression="tiff_lzw")
+    for n, o in (("a.tif", {}), ("b.tif", dict(compression="tiff_adobe_deflate")), ("c.png", {})):
+        P.save(tmp_path / n, **o); q = BigPicture(tmp_path / n); g = q.region(10, 20, 90, 70); assert q.size == (w, h) and np.array_equal(g[0], im[20:70, 10:90]) and g[1:] == (10, 20, 1), n
+    assert np.abs(BigPicture(good).region(0, 0, w, h)[0].astype(int) - im).max() == 0 and BigPicture(good).region(-9, -9, -1, -1) is None
+    P.crop((0, 0, w // 2, h)).save(tmp_path / "other.tif")
+    with pytest.raises(ValueError, match="not the picture"): R.set_picture("s1", tmp_path / "other.tif")
+    P.transpose(Image.Transpose.ROTATE_180).save(tmp_path / "turned.tif")
+    with pytest.raises(ValueError, match="another tissue"): R.set_picture("s1", tmp_path / "turned.tif")
+    assert R.full_picture("s1") is None and tissue.settings(R, dict(quality="file"))["quality"] == "auto"
+    a = dict(sample="s1", color="nCount_RNA", zoom="4"); lo, hi = [plots.preview_png(R, "tissue", dict(a, quality=x), {}, dpi=60) for x in ("low", "high")]; R.set_picture("s1", good); full = plots.preview_png(R, "tissue", dict(a, quality="file"), {}, dpi=60)
+    assert full not in (lo, hi) and full == plots.preview_png(R, "tissue", a, {}, dpi=60) and Results(R.outdir).full_picture("s1").size == (w, h) and R.full_picture("s2") is None
+    assert plots.default_name("tissue", dict(a, at="10.5,20.1")) != plots.default_name("tissue", dict(a, at="90.5,20.1"))
+    (R.outdir / "report" / "pictures.json").unlink()
 
 
 def test_xenium_outlines_and_clusters(tmp_path):
@@ -91,6 +121,7 @@ def test_cosmx_new_export(tmp_path):
     a = read_cosmx(d); assert not [g for g in a.var_names if g.startswith("Negative")] and a.uns["outlines"]["cell"].nunique() == a.n_obs
     out = tmp_path / "out"; build_objects(Job.from_dict(dict(name="c", outdir=str(out), samples=[dict(sample_id="c1", path=str(d))], assay="spatial", source="cosmx", reference="", formats=["h5ad"], annotate_genes=False)), **QUIET)
     R = Results(out); assert plots.preview_png(R, "tissue", {}, {}, dpi=60) and tissue.VIEW["y"][0] < tissue.VIEW["y"][1]      # CosMx counts from the bottom
+    _, at, f = tissue.overview(R, dict(zoom="2")); assert at[2] > at[3] and f[2] > f[3]
 
 
 def test_plain_visium(tmp_path):

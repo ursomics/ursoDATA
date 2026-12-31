@@ -9,9 +9,12 @@ from . import looks as L
 from .results import QC_LABEL
 
 ZOOM = [("Whole tissue", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8"), ("16x", "16"), ("32x", "32")]
+CLOSEST = 100   # a box drawn around a few cells goes closer than the list
 PICTURE = [("Show", "show"), ("Faint", "faint"), ("Hide", "hide")]
-ARGS = [("sample", "Sample", "tsample"), ("color", "Color by", "tcolor"), ("gene", "Gene", "gene"), ("zoom", "Zoom", "tzoom"), ("picture", "Tissue", "tpicture"), ("at", "", "hidden")]
-DEFAULTS = dict(sample="auto", color="auto", gene="", zoom="1", picture="show", at="")
+QUALITY = [("Automatic", "auto"), ("Low resolution", "low"), ("High resolution", "high"), ("Microscope file", "file")]
+BLOCKY = 1000     # fewer pixels than this across the map: the microscope picture is used when there is one
+ARGS = [("sample", "Sample", "tsample"), ("color", "Color by", "tcolor"), ("gene", "Gene", "gene"), ("zoom", "Zoom", "tzoom"), ("picture", "Tissue", "tpicture"), ("quality", "Picture", "tquality"), ("at", "", "hidden")]
+DEFAULTS = dict(sample="auto", color="auto", gene="", zoom="1", picture="show", quality="auto", at="")
 MOST = 60_000                                    # more shapes than this are drawn as pixels: outlines would not be seen anyway
 VIEW: dict = {}                                  # where the last map lies in its picture, so that a click can be turned into a place
 
@@ -26,7 +29,9 @@ def settings(res, a) -> dict:
     if a["sample"] not in s: a["sample"] = s[0]
     if a["color"] not in o and a["color"] != "gene": a["color"] = "cluster" if "cluster" in o and o["cluster"][(o["sample_id"].astype(str) == a["sample"]).to_numpy()].nunique() > 1 else "nCount_RNA"
     if a["color"] == "gene" and not res.gene_name(a["gene"]): a["gene"] = a["gene"] or res.good_gene()
-    if str(a["zoom"]) not in dict((v, k) for k, v in ZOOM): a["zoom"] = "1"
+    try: z = float(a["zoom"]); a["zoom"] = f"{z:.3g}" if 1 < z <= CLOSEST else "1"
+    except (TypeError, ValueError): a["zoom"] = "1"
+    if a["quality"] not in [v for _, v in QUALITY] or a["quality"] == "file" and not res.full_picture(a["sample"]): a["quality"] = "auto"
     return a
 
 
@@ -82,7 +87,7 @@ def tissue_map(res, a, st):
         if not g: raise ValueError(f"{a['gene']} is not in this dataset." if a["gene"] else "Type the name of a gene.")
         v = res.gene(g)[mine]; label = g
     else: v = o[c].to_numpy()[mine] if numeric else _names(o[c][mine]); label = QC_LABEL.get(c, {"cell_area": "Cell area (µm²)"}.get(c, c.replace("_", " ")))
-    img = res.tissue_image(a["sample"], big=float(a["zoom"]) > 1) if a["picture"] != "hide" else None
+    img = res.tissue_image(a["sample"], big=a["quality"] in ("high", "file") or a["quality"] == "auto" and float(a["zoom"]) > 1) if a["picture"] != "hide" else None
     x0, x1, y0, y1 = _box(xy, img, sf, a); inside = (xy[:, 0] >= x0) & (xy[:, 0] <= x1) & (xy[:, 1] >= y0) & (xy[:, 1] <= y1); um = um_per_unit(info, kind, xy, sf)
     if not numeric: lv = P._order(o[c]); here = set(v[inside]); col = P._colors_for(res, st, c, lv); lv = [x for x in lv if x in here] + ["none"] * ("none" in here and "none" not in lv); col.setdefault("none", ""); col.update({x: "#c8c8c8" for x in ("none", "unassigned", "nan") if x in col}); fc = np.array([matplotlib.colors.to_rgba(col[x]) for x in v]) if len(v) else np.zeros((0, 4))
     else:
@@ -93,7 +98,9 @@ def tissue_map(res, a, st):
     fig, ax = P._fig(st); ink = plt_ink(); ax.set_aspect("equal", adjustable="box" if not L.CTX.panel else "datalim")
     ax.set_xlim(x0, x1); ax.set_ylim((y0, y1) if kind == "cosmx" else (y1, y0))                 # pictures count from the top; CosMx positions from the bottom
     if img is not None:
-        pic, k = img; h, w = pic.shape[:2]; i0, i1, j0, j1 = [int(np.clip(q, 0, m)) for q, m in ((np.floor(y0 * k), h), (np.ceil(y1 * k), h), (np.floor(x0 * k), w), (np.ceil(x1 * k), w))]
+        pic, k = img; full = res.full_picture(a["sample"]) if a["quality"] == "file" or a["quality"] == "auto" and (x1 - x0) * k < BLOCKY else None; part = full.region(x0, y0, x1, y1) if full else None
+        if part: q, left, up, k = part; k0 = 1 / k; ax.imshow(q, extent=(left, left + q.shape[1] * k0, up + q.shape[0] * k0, up), interpolation="antialiased", alpha=.45 if a["picture"] == "faint" else 1, zorder=0, aspect=ax.get_aspect()); pic = pic[:0]
+        h, w = pic.shape[:2]; i0, i1, j0, j1 = [int(np.clip(q, 0, m)) for q, m in ((np.floor(y0 * k), h), (np.ceil(y1 * k), h), (np.floor(x0 * k), w), (np.ceil(x1 * k), w))]
         if i1 > i0 and j1 > j0: ax.imshow(pic[i0:i1, j0:j1], extent=(j0 / k, j1 / k, i1 / k, i0 / k), interpolation="antialiased", alpha=.45 if a["picture"] == "faint" else 1, zorder=0, aspect=ax.get_aspect())
         ax.set_xlim(x0, x1); ax.set_ylim(y1, y0)
     alpha = float(st["alpha"]) if img is not None else 1.0; fc = fc.copy(); fc[:, 3] *= alpha
@@ -145,16 +152,63 @@ def remember(fig, pad=.05):
     VIEW["at"] = ((b.x0 - t.x0 + pad) / W, (b.x1 - t.x0 + pad) / W, 1 - (b.y1 - t.y0 + pad) / H, 1 - (b.y0 - t.y0 + pad) / H); VIEW["fig"] = VIEW["ax"] = None
 
 
-def place(fx, fy):
-    """The spot on the tissue under a point of the last picture (0..1 from its left and top), as "x,y"; None beside the map."""
-    b = VIEW.get("at")
+def place(fx, fy, view=None, inside=False):
+    """The spot on the tissue under a point of the last picture (0..1 from its left and top), as "x,y"; None beside the map (or the nearest spot, with inside)."""
+    v = view or VIEW; b = v.get("at")
+    if b and inside: fx, fy = min(max(fx, b[0]), b[1]), min(max(fy, b[2]), b[3])
     if not b or not (b[0] <= fx <= b[1] and b[2] <= fy <= b[3]): return None
-    q = (fx - b[0]) / (b[1] - b[0]); r = 1 - (fy - b[2]) / (b[3] - b[2]); x, y = VIEW["x"], VIEW["y"]; return f"{x[0] + q * (x[1] - x[0]):.1f},{y[0] + r * (y[1] - y[0]):.1f}"
+    q = (fx - b[0]) / (b[1] - b[0]); r = 1 - (fy - b[2]) / (b[3] - b[2]); x, y = v["x"], v["y"]; return f"{x[0] + q * (x[1] - x[0]):.1f},{y[0] + r * (y[1] - y[0]):.1f}"
+
+
+def zoom_items(z):
+    """The zoom list, with the zoom of a box drawn with the mouse when it lies between two steps."""
+    z = str(z or "1"); return ZOOM if z in [v for _, v in ZOOM] else sorted(ZOOM + [(f"{z}x", z)], key=lambda x: float(x[1]))
 
 
 def zoom_in(a, at):
-    """The settings after a click on the map: twice as close, around that place."""
-    z = [v for _, v in ZOOM]; i = z.index(str(a.get("zoom") or "1")) if str(a.get("zoom") or "1") in z else 0; return dict(a, zoom=z[min(i + 1, len(z) - 1)], at=at)
+    """The next step closer, around this place."""
+    z = float(a.get("zoom") or 1); return dict(a, zoom=next((v for _, v in ZOOM if float(v) > z * 1.01), f"{z:.3g}"), at=at)
+
+
+def zoom_out(a):
+    """One step back, around the same place."""
+    z = float(a.get("zoom") or 1); v = [v for _, v in ZOOM if float(v) < z * .99] or ["1"]; return dict(a, zoom=v[-1], at=a.get("at", "") if v[-1] != "1" else "")
+
+
+def zoom_box(res, a, fx0, fy0, fx1, fy1, view=None):
+    """The settings that show the box drawn on the map (its corners as parts of the picture's width and height)."""
+    view = view or VIEW; p = [place(x, y, view, True) for x, y in ((fx0, fy0), (fx1, fy1))]
+    if None in p: return a
+    (x0, y0), (x1, y1) = ([float(v) for v in q.split(",")] for q in p); a = settings(res, a); at = f"{(x0 + x1) / 2:.1f},{(y0 + y1) / 2:.1f}"
+    f = _field(res, dict(a, zoom="2", at=at))[2]; z = 2 * min((f[1] - f[0]) / max(abs(x1 - x0), 1e-6), (f[3] - f[2]) / max(abs(y1 - y0), 1e-6))
+    return dict(a, zoom=f"{min(z, CLOSEST):.3g}", at=at) if z > 1.02 else dict(a, zoom="1", at="")
+
+
+def move(a, dx, dy, view=None):
+    """The settings after the map was dragged by these parts of its width and height."""
+    v = view or VIEW; x, y = v["x"], v["y"]; return dict(a, at=f"{(x[0] + x[1]) / 2 - dx * (x[1] - x[0]):.1f},{(y[0] + y[1]) / 2 + dy * (y[1] - y[0]):.1f}")
+
+
+def _field(res, a):
+    s = res.spatial(); mine = (res.obs["sample_id"].astype(str) == a["sample"]).to_numpy() & np.isfinite(s["xy"]).all(1); xy = s["xy"][mine]
+    return xy, _box(xy, None, {}, dict(a, zoom="1")), _box(xy, None, {}, a), s["kind"] == "cosmx"
+
+
+def overview(res, a, px=360):
+    """The whole tissue as a small picture, where it lies (left, right, top, bottom), and the field that is shown, for the small map beside the figure."""
+    a = settings(res, a); xy, (x0, x1, y0, y1), f, up = _field(res, a); k = px / max(x1 - x0, y1 - y0); w, h = max(1, int(np.ceil((x1 - x0) * k))), max(1, int(np.ceil((y1 - y0) * k)))
+    kept = res.__dict__.setdefault("_overview", {}); im = kept.get(a["sample"])
+    if im is None:
+        im = np.full((h, w, 3), 255, np.uint8); img = res.tissue_image(a["sample"])
+        if img is not None:
+            pic, s = img; r = np.clip(((y0 + (np.arange(h) + .5) / k) * s).astype(int), 0, pic.shape[0] - 1); c = np.clip(((x0 + (np.arange(w) + .5) / k) * s).astype(int), 0, pic.shape[1] - 1); q = pic[np.ix_(r, c)][..., :3]
+            im = np.ascontiguousarray((q * 255).clip(0, 255).astype(np.uint8) if q.dtype.kind == "f" else q.astype(np.uint8))
+        else:
+            from scipy.ndimage import gaussian_filter
+            n = gaussian_filter(np.histogram2d(xy[:, 1], xy[:, 0], bins=(max(1, h // 2), max(1, w // 2)), range=((y0, y1), (x0, x1)))[0], 3); n = n / max(1, np.percentile(n[n > 0], 90)) if (n > 0).any() else n
+            g = (246 - 120 * np.clip(n, 0, 1)).astype(np.uint8); g = g[np.ix_(np.arange(h) * g.shape[0] // h, np.arange(w) * g.shape[1] // w)]; g = g[::-1] if up else g; im = np.repeat(g[..., None], 3, 2).copy()
+        kept[a["sample"]] = im
+    return im, ((x0, x1, y1, y0) if up else (x0, x1, y0, y1)), ((f[0], f[1], f[3], f[2]) if up else f)
 
 
 def title(res, a):

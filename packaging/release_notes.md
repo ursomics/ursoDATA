@@ -15,6 +15,13 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.9
+
+- **Tissue map**: draw a box with the mouse to zoom in to that part, right-click to zoom out one step. A click still goes one step closer.
+- **Move around** when you are zoomed in: choose **Move** next to *Mouse* and drag the map, or click another place on the small map of the whole tissue.
+- **New**: *Picture* chooses the tissue picture of Visium and Visium HD: automatic, low resolution, high resolution, or your own **microscope file** at full resolution (TIFF, BTF, SVS, PNG or JPEG, the one that was given to Space Ranger). ursoDATA checks that it fits the sample.
+- Two places of a tissue saved at the same zoom are now two files.
+
 ## New in 0.2.8
 
 - On the Data page, click the chosen card again to open another folder in place of the current one. **Add folder** still adds samples to the ones you have.

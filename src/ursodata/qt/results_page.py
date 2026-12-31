@@ -12,7 +12,7 @@ from .files import CodeBox, FileRow
 from .studio import ARG_NAME, KIND_ORDER, KIND_SUB, READS, FigItem, kind_label, side_column
 from .theme import C, col, u
 from .toolbar import Tool
-from .widgets import GeneField, Combo, Form, Picture, StepField, Tabs, button, dim, h1, h2, hline
+from .widgets import GeneField, Combo, Form, MiniMap, Picture, Segmented, StepField, Tabs, button, dim, h1, h2, hline
 
 VIEWS = [("Genes", "nFeature_RNA"), ("UMIs", "nCount_RNA"), ("Mitochondrial", "percent.mt"), ("Ribosomal", "percent.ribo"), ("ATAC", "nCount_ATAC")]      # what the QC violins can show
 
@@ -154,13 +154,63 @@ class ResultsMixin:
         self.res_kind = kind; self.res_kinds[kind].setChecked(True); self._res_form(); self._res_redraw()
 
     def _res_arg(self, key, v):
+        if self.res_kind == "tissue" and key in ("sample", "quality"):
+            t = self._res_vals["tissue"]
+            if key == "sample": t.update(at="", quality="auto", sample=v)      # another tissue: its middle
+            else: t["quality"] = self._pick_quality(t["sample"], v)
+            QTimer.singleShot(0, self._res_form); return self._res_redraw()
         self._res_vals.setdefault(self.res_kind, {})[key] = v; self._res_uses(); self._res_redraw()
 
-    def _res_click(self, fx, fy):
+    def _res_map(self, a, form=True):
+        """Another field of the tissue map: closer, further or beside it."""
+        self._res_vals["tissue"] = dict(self._res_vals.get("tissue", {}), zoom=a["zoom"], at=a["at"]); self._res_form() if form else self._res_uses(); self._res_redraw()
+
+    def _res_map_now(self): return dict(dict(zoom="1", at=""), **self._res_vals.get("tissue", {}))
+
+    def _res_click(self, fx, fy): self._tissue_closer(self.res_pic, self._res_map_now(), self._res_map, fx, fy)
+
+    def _tissue_closer(self, pic, a, go, fx, fy):
         """A click on the tissue map: closer, around that place."""
         from ..report import tissue
-        at = tissue.place(fx, fy)
-        if at: self._res_vals["tissue"] = tissue.zoom_in(self._res_vals.get("tissue", {}), at); self._res_form(); self._res_redraw()
+        at = tissue.place(fx, fy, getattr(pic, "view", None))
+        if at: go(tissue.zoom_in(a, at))
+
+    def _quality_items(self, sample):
+        """Low, high, and the microscope picture once it is chosen."""
+        from ..report import tissue
+        return [x for x in tissue.QUALITY if x[1] != "file"] + ([("Microscope file", "file"), ("Choose another file...", "pick")] if self.R.full_picture(sample) else [("Microscope file...", "pick")])
+
+    def _pick_quality(self, sample, v):
+        """The choice under Picture; "pick" asks for the microscope file. Without one it is Automatic."""
+        if v != "pick": return v
+        had = "file" if self.R.full_picture(sample) else "auto"
+        f = QFileDialog.getOpenFileName(self, f"The microscope picture of {sample} that was given to Space Ranger", start_dir(), "Pictures (*.tif *.tiff *.btf *.svs *.png *.jpg *.jpeg);;All files (*)")[0]
+        if not f: return had
+        try: QGuiApplication.setOverrideCursor(Qt.WaitCursor); self.R.set_picture(sample, f); err = ""
+        except Exception as e: err = str(e)
+        finally: QGuiApplication.restoreOverrideCursor()
+        if err: QMessageBox.warning(self, "Microscope file", err); return had
+        return "file"
+
+    def _map_drawn(self, pic, kind):
+        """The place on the tissue that this picture shows."""
+        if kind == "tissue": from ..report import tissue; pic.view = dict(tissue.VIEW)
+
+    def _map_uses(self, pic, form, mini, mouse, now, go):
+        """The mouse on the tissue map, and the small map beside a zoomed one (Results and Plot studio)."""
+        from ..report import tissue
+        a = now(); on = str(a.get("zoom") or "1") != "1"; move = on and getattr(self, "_map_mouse", "box") == "move"; view = lambda: getattr(pic, "view", None) or tissue.VIEW
+        for w in (mini, mouse): form.show_row(w, on)
+        for k, b in mouse.btns.items(): b.setChecked(k == ("move" if move else "box"))
+        pic.set_map(lambda x, y: self._tissue_closer(pic, now(), go, x, y), lambda *c: go(tissue.zoom_box(self.R, now(), *c, view())), (lambda x, y: go(tissue.move(now(), x, y, view()))) if move else None, (lambda: go(tissue.zoom_out(now()))) if on else None,
+                    lambda: view().get("at"), ("Drag to move" if move else "Draw a box or click to look closer") + (", right-click to zoom out" if on else ""))
+        if on: mini.show_field(*tissue.overview(self.R, a))
+
+    def _map_rows(self, form, now, go, uses):
+        """(small map, what the mouse does) under Zoom."""
+        def pick(k): self._map_mouse = k; uses()
+        mouse = Segmented([("Zoom", "box"), ("Move", "move")], getattr(self, "_map_mouse", "box"), fill=True, tips=["Draw a box to zoom in", "Drag the map to another place"]); mouse.picked.connect(pick)
+        form.add("Mouse", mouse); return form.add("Place", MiniMap(lambda at: go(dict(now(), at=at)))), mouse
 
     def _res_form(self):
         """The settings of the figure: what it shows, how it is grouped and colored."""
@@ -169,17 +219,18 @@ class ResultsMixin:
         if k == "qc_scatter": vals["color"] = "sample_id"
         vals.update(had)
         if k == "tissue": from ..report import tissue; vals = tissue.settings(self.R, vals); vals["gene"] = vals["gene"] or self.R.good_gene()
-        self.res_pic.set_click(self._res_click if k == "tissue" else None, "Click a place to look closer")
         self.res_pick = f.add("Figure", Combo([(b.title, x) for x, b in self.res_kinds.items()], self._res_show)); self.res_pick.set(k)
         for key, label, t in plots.KINDS[k]["args"]:
             if t in ("num", "hidden") or key == "metric": continue          # cut-off lines are set in Plot studio; the violins have tabs
             if t == "gene": w = self.res_gene = GeneField(self.R.gene_names(), vals[key], lambda v, key=key: self._res_arg(key, v))
             elif t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(vals.get(key) or 20)); sb.valueChanged.connect(lambda v, key=key: self._res_arg(key, v)); w = StepField(sb); w.val = sb; vals[key] = sb.value()
             else:
-                items = self._arg_items(k, t); keys = [x for _, x in items]; v = vals.get(key); w = Combo(items, lambda v, key=key: self._res_arg(key, v))
+                items = tissue.zoom_items(vals.get(key)) if t == "tzoom" else self._quality_items(vals["sample"]) if t == "tquality" else self._arg_items(k, t); keys = [x for _, x in items]; v = vals.get(key); w = Combo(items, lambda v, key=key: self._res_arg(key, v))
                 if v not in keys or (key in ("color", "color_by") and v == "sample_id" and key not in had): v = next((x for x in ("auto", "condition", "sample_id") if x in keys), keys[0] if keys else None)
                 w.set(v); vals[key] = v
             f.add(ARG_NAME.get(key, label), w)
+            if t == "tquality": self.res_quality = w
+            if t == "tzoom": self.res_mini, self.res_mouse = self._map_rows(f, self._res_map_now, lambda a: self._res_map(a, False), self._res_uses)
             if t in ("receptor", "tsample"): f.show_row(w, len(keys) > 1)
         if k == "qc_violin":
             on = [m for _, m in VIEWS if self.res_tabs.btns[m].isEnabled()]
@@ -191,7 +242,8 @@ class ResultsMixin:
         """Only the settings that change this figure are shown."""
         from ..report.results import QC_COLS
         k, a = self._res_fig(); tab, fixed = self._own_colors(k, a); f = self.res_form; f.show_row(self.res_shape, k == "qc_violin"); self.res_tabs.setVisible(k == "qc_violin"); num = k == "tissue" and (a.get("color") == "gene" or a.get("color") in QC_COLS + ["cell_area"]); f.show_row(self.res_palette, not tab and not fixed and not num)
-        if k == "tissue": self.res_args.show_row(self.res_gene, a.get("color") == "gene")
+        if k == "tissue": self.res_args.show_row(self.res_quality, a.get("picture") != "hide" and self.R.tissue_image(a["sample"]) is not None); self.res_args.show_row(self.res_gene, a.get("color") == "gene"); self._map_uses(self.res_pic, self.res_args, self.res_mini, self.res_mouse, self._res_map_now, self._res_map)
+        else: self.res_pic.set_map()
         link = k in READS and bool(self.R.multiqc or self.R.fastqc_html()); f.show_row(self.res_link, link)
         if link: self.res_link.setText(self._reads_report(a)[0])
         for g in (f, self.res_args):
@@ -240,7 +292,7 @@ class ResultsMixin:
                 lab = 0
                 if kind == "qc_violin": f1, f2 = QFontMetrics(T.font(.97)), QFontMetrics(T.font(.85)); gs = [str(x) for x in self.R.obs[a["groupby"]].astype(str).unique()]; lab = min(u(240), max([f1.horizontalAdvance(x) for x in gs] + [f2.horizontalAdvance("median 00,000")]) + u(10))
                 png, key = P.screen_figure(self.R, kind, a, st, self.res_pic.width(), self.res_pic.height(), dict(bg=C["bg"], fg=C["text"], muted=C["muted"], grid=C["border"]), font_px=T.font(.97).pointSizeF() * self.logicalDpiY() / 72, label_px=lab, dpr=d); self.res_pic.set_png(png); self.res_key.set(key)
-            else: self.res_pic.set_png(P.preview_png(self.R, kind, a, st, target_px=int(self.res_pic.width() * d))); self.res_key.set([])
+            else: self.res_pic.set_png(P.preview_png(self.R, kind, a, st, target_px=int(self.res_pic.width() * d))); self.res_key.set([]); self._map_drawn(self.res_pic, kind)
             if self._res_ok: self._res_rows(P, a, st, QC_LABEL)
         except Exception as e: self.res_pic.set_msg(f"This figure can't be drawn: {e}")
         finally: QGuiApplication.restoreOverrideCursor()

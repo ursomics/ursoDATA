@@ -272,12 +272,13 @@ class StudioMixin:
             if t == "num": e = self.w_cut[key]; e.setText("" if d.get(key) in (None, "") else str(d[key])); self._arg_w[key] = e; continue
             if t == "int": sb = QSpinBox(); sb.setRange(5, 50); sb.setKeyboardTracking(False); sb.setValue(int(d.get(key) or 20)); sb.valueChanged.connect(self._fig_changed); w = StepField(sb); w.val = sb
             else:
-                items = self._arg_items(k, t); w = Combo(items, lambda *_: (self._fig_uses(), self._fig_changed())); v = d.get(key) or ("condition" if key == "color_by" and any(g == "condition" for g, _ in gs) else None)
+                items = tissue.zoom_items(d.get(key)) if t == "tzoom" else self._quality_items(d["sample"]) if t == "tquality" else self._arg_items(k, t); w = Combo(items, self._fig_quality if t == "tquality" else lambda *_: (self._fig_uses(), self._fig_changed())); v = d.get(key) or ("condition" if key == "color_by" and any(g == "condition" for g, _ in gs) else None)
                 if key == "color" and k != "tissue" and key not in vals and any(g == "condition" for g, _ in gs): v = "condition"
                 if v == "auto" and t == "qc+group": v = "condition" if any(g == "condition" for g, _ in gs) else "sample_id"
                 w.set(v)
             f.add(ARG_NAME.get(key, label), w); self._arg_w[key] = w
-            if t == "tsample": f.show_row(w, len(items) > 1)
+            if t == "tzoom": self.fig_mini, self.fig_mouse = self._map_rows(f, self._fig_args, self._tissue_map, self._fig_uses)
+            if t == "tsample": f.show_row(w, len(items) > 1); w.activated.connect(lambda *_: (self._arg_keep.update(at=""), self._arg_w["quality"].refill(self._quality_items(self._fig_args()["sample"]), "auto"), self._fig_changed()))
         if k in READS: self.b_report = button("", self._open_reads_report, "link"); f.add("", self.b_report, wide=True)
 
     def _reads_report(self, args=None):
@@ -287,11 +288,15 @@ class StudioMixin:
 
     def _open_reads_report(self): self._open_link(self._reads_report()[1])
 
-    def _tissue_click(self, fx, fy):
-        """A click on the tissue map in Plot studio: closer, around that place."""
+    def _tissue_map(self, a):
+        """Another field of the tissue map in Plot studio: closer, further or beside it."""
         from ..report import tissue
-        at = tissue.place(fx, fy)
-        if at: a = tissue.zoom_in(self._fig_args(), at); self._arg_keep["at"] = at; w = self._arg_w["zoom"]; w.set(a["zoom"]); self._fig_changed()
+        self._arg_keep["at"] = a["at"]; self._arg_w["zoom"].refill(tissue.zoom_items(a["zoom"]), a["zoom"]); self._fig_changed()
+
+    def _fig_quality(self, v):
+        s = self._fig_args()["sample"]; v = self._pick_quality(s, v); self._arg_w["quality"].refill(self._quality_items(s), v); self._fig_changed()
+
+    def _tissue_click(self, fx, fy): self._tissue_closer(self.preview, self._fig_args(), self._tissue_map, fx, fy)
 
     def _fig_args(self):
         out = dict(self._arg_keep) if getattr(self, "_arg_keep", None) else {}
@@ -306,8 +311,9 @@ class StudioMixin:
         """Only the settings that change this figure are shown."""
         from ..report.results import QC_COLS
         k = self._kind; vio, sca = k == "qc_violin", k == "qc_scatter"; c = self._fig_args().get("color"); tis = k == "tissue"; num = sca and c in QC_COLS or tis and (c in QC_COLS + ["gene", "cell_area"]); s = self.fig_style; self.fig_form.show_row(self.w_shape, vio); self.col_form.show_row(self.w_cmap, num)
-        if tis: self.args_form.show_row(self._arg_w["gene"], c == "gene")
-        self.preview.set_click(self._tissue_click if tis else None, "Click a place to look closer")
+        if tis: a = self._fig_args(); self.args_form.show_row(self._arg_w["gene"], c == "gene"); self.args_form.show_row(self._arg_w["quality"], a["picture"] != "hide" and self.R.tissue_image(a["sample"]) is not None)
+        if tis: self._map_uses(self.preview, self.args_form, self.fig_mini, self.fig_mouse, self._fig_args, self._tissue_map)
+        else: self.preview.set_map()
         if k in READS and (self.R.multiqc or self.R.fastqc_html()): self.b_report.setText(self._reads_report()[0])
         elif k in READS: self.b_report.hide()
         a = self._fig_args() if k in ("fastqc", "alignment") else {}; tab, fixed = self._own_colors(k, a)
@@ -328,7 +334,7 @@ class StudioMixin:
         if not self.R or not self._kind or self.current != "plots" or self.studio_mode != "single" or self._drawn.get("single"): return
         from ..report import plots
         self._drawn["single"] = True; self.fig_name.setPlaceholderText(plots.default_name(self._kind, self._fig_args())); self.fig_title.setPlaceholderText(self.fig_style["title"] or plots.auto_title(self._kind, self._fig_args()))
-        try: QGuiApplication.setOverrideCursor(Qt.WaitCursor); self.preview.set_png(plots.preview_png(self.R, self._kind, self._fig_args(), self.fig_style, target_px=int(self.preview.width() * max(1.5, self.preview.devicePixelRatioF() or 1.0))))
+        try: QGuiApplication.setOverrideCursor(Qt.WaitCursor); self.preview.set_png(plots.preview_png(self.R, self._kind, self._fig_args(), self.fig_style, target_px=int(self.preview.width() * max(1.5, self.preview.devicePixelRatioF() or 1.0)))); self._map_drawn(self.preview, self._kind)
         except Exception as e: self.preview.set_msg(f"This figure can't be drawn: {e}")
         finally: QGuiApplication.restoreOverrideCursor()
 

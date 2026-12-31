@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QFontMetricsF, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QFontMetricsF, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QButtonGroup, QCheckBox, QComboBox, QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
                                QPushButton, QScrollArea, QSizePolicy, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
@@ -158,6 +158,10 @@ class Combo(QComboBox):
         if fn: self.activated.connect(lambda *_: fn(self.currentData()))
     def set(self, key):
         i = self.findData(key); self.setCurrentIndex(i if i >= 0 else 0)
+    def refill(self, items, key):
+        self.clear()
+        for lbl, k in items: self.addItem(lbl, k)
+        self.set(key)
     def showPopup(self):
         fm = self.fontMetrics(); self.view().setMinimumWidth(max(self.width(), max([fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())] or [0]) + u(60) + (self.iconSize().width() if self.count() and not self.itemIcon(0).isNull() else 0))); super().showPopup()
 
@@ -479,15 +483,43 @@ class StatusBar(QFrame):
 class Picture(QWidget):
     """A figure on white paper with round corners, scaled to fit."""
     def __init__(self, msg="", paper=True):
-        super().__init__(); self._pm = None; self.msg = msg; self.paper = paper; self.frame = False; self.on_click = None; self._at = None; self.setMinimumSize(200, 160); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); self.on_resize = None
-    def set_png(self, data): pm = QPixmap(); pm.loadFromData(data); self._pm = pm; self.update()
-    def set_msg(self, t): self._pm = None; self.msg = t; self.update()
+        super().__init__(); self._pm = None; self.msg = msg; self.paper = paper; self.frame = False; self.on_click = None; self.on_box = self.on_drag = self.on_out = self._part_at = self._down = self._rub = None; self._by = QPointF(); self._at = None; self.setMinimumSize(200, 160); self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding); self.on_resize = None
+    def set_png(self, data): pm = QPixmap(); pm.loadFromData(data); self._pm = pm; self._by = QPointF(); self.update()
+    def set_msg(self, t): self._pm = None; self.msg = t; self._by = QPointF(); self.update()
     def set_paper(self, on): self.paper = on; self.update()
     def set_click(self, fn, tip=""): self.on_click = fn; self.setToolTip(tip if fn else ""); self.setCursor(Qt.CrossCursor if fn else Qt.ArrowCursor)
+    def set_map(self, on_click=None, on_box=None, on_drag=None, on_out=None, part=None, tip=""):
+        """The mouse on a map: a click, a box (its corners), a drag (dx, dy) and a right-click, in parts of the figure. on_drag set: dragging moves the map; else it draws a box.
+        part() = where the map lies in the figure (left, right, top, bottom)."""
+        self.set_click(on_click, tip); self.on_box, self.on_drag, self.on_out, self._part_at = on_box, on_drag, on_out, part
+        if on_drag: self.setCursor(Qt.OpenHandCursor)
+    def _part(self):
+        b, x = self._at, self._part_at() if self._part_at else None
+        return QRectF(b.x() + x[0] * b.width(), b.y() + x[2] * b.height(), (x[1] - x[0]) * b.width(), (x[3] - x[2]) * b.height()) if b is not None and x else None
+    def _frac(self, q): b = self._at; return (q.x() - b.x()) / b.width(), (q.y() - b.y()) / b.height()
+    def mousePressEvent(self, e):
+        r = self._part() if (self.on_drag or self.on_box) and self._pm is not None else None; self._rub = None
+        self._down = e.position() if e.button() == Qt.LeftButton and r is not None and r.contains(e.position()) else None
+        if self._down is not None: self._by = QPointF(); e.accept()
+        elif e.button() == Qt.RightButton and r is not None and self.on_out: e.accept()
+        else: super().mousePressEvent(e)
+    def mouseMoveEvent(self, e):
+        if self._down is None: return super().mouseMoveEvent(e)
+        d = e.position() - self._down
+        if self._by.isNull() and self._rub is None and d.manhattanLength() <= u(5): return
+        if self.on_drag: self._by = d; self.setCursor(Qt.ClosedHandCursor)
+        else: self._rub = QRectF(self._down, e.position()).normalized() & self._part()
+        self.update()
     def mouseReleaseEvent(self, e):
-        """A click on the figure, as parts of its width and height."""
-        b, q = self._at, e.position()
-        if self.on_click and self._pm is not None and b is not None and e.button() == Qt.LeftButton and b.contains(q): self.on_click((q.x() - b.x()) / b.width(), (q.y() - b.y()) / b.height())
+        b, q, down, rub = self._at, e.position(), self._down, self._rub; self._down = self._rub = None
+        if e.button() == Qt.RightButton and self.on_out and self._pm is not None and b is not None and b.contains(q): self.on_out(); return e.accept()
+        if down is not None and rub is not None:
+            self.update()
+            if min(rub.width(), rub.height()) >= u(5): self.on_box(*self._frac(rub.topLeft()), *self._frac(rub.bottomRight()))
+            return e.accept()
+        if down is not None and not self._by.isNull():          # the moved picture stays until the new one is drawn
+            r = self._part(); self.setCursor(Qt.OpenHandCursor); self.on_drag(self._by.x() / r.width(), self._by.y() / r.height()); return e.accept()
+        if self.on_click and self._pm is not None and b is not None and e.button() == Qt.LeftButton and b.contains(q): self.on_click(*self._frac(q))
         super().mouseReleaseEvent(e)
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -500,7 +532,42 @@ class Picture(QWidget):
         if self.paper: p.setPen(QPen(col("border"), 1) if not T.is_dark() else Qt.NoPen); p.setBrush(QColor("white")); p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), u(9), u(9)); pad = u(18)
         s = self._pm.size(); a = r.adjusted(pad, pad, -pad, -pad); k = min(a.width() / max(1, s.width()), a.height() / max(1, s.height())); w, h = s.width() * k, s.height() * k
         b = QRectF(a.center().x() - w / 2, a.center().y() - h / 2, w, h); self._at = b; p.drawPixmap(b, self._pm, QRectF(self._pm.rect()))
+        if not self._by.isNull() and self._part_at:
+            m = self._part(); f = self._pm.width() / b.width(); p.save(); p.setClipRect(m); p.fillRect(m, QColor("white") if self.paper else col("bg")); p.drawPixmap(m.translated(self._by), self._pm, QRectF((m.x() - b.x()) * f, (m.y() - b.y()) * f, m.width() * f, m.height() * f)); p.restore()
+        if self._rub is not None:
+            o = QPainterPath(); o.addRect(self._part()); q = QPainterPath(); q.addRect(self._rub); p.fillPath(o - q, QColor(0, 0, 0, 60)); p.setBrush(Qt.NoBrush); p.setPen(QPen(QColor("white"), 3)); p.drawRect(self._rub); p.setPen(QPen(QColor("#1c1c1e"), 1.4)); p.drawRect(self._rub)
         if self.frame and not T.is_dark(): p.setPen(QPen(col("border"), 1)); p.setBrush(Qt.NoBrush); p.drawRect(b)
+
+
+class MiniMap(QWidget):
+    """The whole tissue, small, with a frame around the field that is shown. A click or a drag puts the frame somewhere else."""
+    def __init__(self, on_pick):
+        super().__init__(); self.on_pick = on_pick; self._pm = self._f = None; self._r = QRectF(); self.setCursor(Qt.PointingHandCursor); self.setToolTip("Click or drag to look at another place"); self.setAccessibleName("Place on the tissue"); self.setFixedHeight(u(120))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed); self.setFocusPolicy(Qt.TabFocus); T.BUS.changed.connect(lambda: self.setFixedHeight(u(120)))
+    def show_field(self, im, at, field):
+        """im = height x width x 3 bytes; at and field = left, right, top, bottom in the units of the tissue."""
+        self._pm = QPixmap.fromImage(QImage(im.data, im.shape[1], im.shape[0], 3 * im.shape[1], QImage.Format_RGB888).copy()); w, h = at[1] - at[0], at[3] - at[2]; self._at = at
+        self._f = QRectF((field[0] - at[0]) / w, (field[2] - at[2]) / h, (field[1] - field[0]) / w, (field[3] - field[2]) / h); self.update()
+    def _to(self, x, y): f, r = self._f, self._r; f.moveCenter(QPointF(min(1, max(0, (x - r.x()) / r.width())), min(1, max(0, (y - r.y()) / r.height())))); self.update()
+    def _done(self): a, c = self._at, self._f.center(); self.on_pick(f"{a[0] + c.x() * (a[1] - a[0]):.1f},{a[2] + c.y() * (a[3] - a[2]):.1f}")
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self._f is not None: self._to(e.position().x(), e.position().y())
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton and self._f is not None: self._to(e.position().x(), e.position().y())
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self._f is not None: self._done()
+    def keyPressEvent(self, e):
+        """The arrow keys move the frame by half its size."""
+        d = {Qt.Key_Left: (-.5, 0), Qt.Key_Right: (.5, 0), Qt.Key_Up: (0, -.5), Qt.Key_Down: (0, .5)}.get(e.key())
+        if not d or self._f is None: return super().keyPressEvent(e)
+        c = self._f.center(); self._f.moveCenter(QPointF(min(1, max(0, c.x() + d[0] * self._f.width())), min(1, max(0, c.y() + d[1] * self._f.height())))); self.update(); self._done()
+    def paintEvent(self, e):
+        if self._pm is None: return
+        p = QPainter(self); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform); s = self._pm.size(); k = min((self.width() - 2) / s.width(), (self.height() - 2) / s.height()); w, h = s.width() * k, s.height() * k
+        r = self._r = QRectF(1, (self.height() - h) / 2, w, h); c = QPainterPath(); c.addRoundedRect(r, u(5), u(5)); p.setClipPath(c); p.drawPixmap(r, self._pm, QRectF(self._pm.rect())); f = self._f
+        b = QRectF(r.x() + f.x() * w, r.y() + f.y() * h, f.width() * w, f.height() * h); m = u(8); b = b.adjusted(-max(0, m - b.width()) / 2, -max(0, m - b.height()) / 2, max(0, m - b.width()) / 2, max(0, m - b.height()) / 2) & r
+        o = QPainterPath(); o.addRect(r); q = QPainterPath(); q.addRect(b); p.fillPath(o - q, QColor(0, 0, 0, 70)); p.setPen(QPen(QColor("white"), 3.5)); p.setBrush(Qt.NoBrush); p.drawRect(b); p.setPen(QPen(QColor("#1c1c1e"), 1.5)); p.drawRect(b)
+        p.setClipping(False); p.setPen(QPen(col("accent" if self.hasFocus() else "border"), 1)); p.drawPath(c)
 
 
 class GeneField(QLineEdit):

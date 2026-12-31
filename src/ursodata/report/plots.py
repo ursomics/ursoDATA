@@ -518,7 +518,8 @@ def _write(res, recs):
 
 
 def default_name(kind, args):
-    return slug(kind + "_" + "_".join(str(v) for k, v in sorted((args or {}).items()) if v not in ("", "auto", None) and k in ("metric", "groupby", "color", "color_by", "chain", "locus", "plot", "file", "sample", "gene", "zoom") and not (kind == "tissue" and (k == "zoom" and str(v) == "1" or k == "gene" and (args or {}).get("color") != "gene"))))
+    where = "_at_" + "-".join(x.split(".")[0] for x in str(args["at"]).split(",")) if kind == "tissue" and (args or {}).get("at") and str(args.get("zoom")) != "1" else ""      # two places of a tissue are two files
+    return slug(kind + "_" + "_".join(str(v) for k, v in sorted((args or {}).items()) if v not in ("", "auto", None) and k in ("metric", "groupby", "color", "color_by", "chain", "locus", "plot", "file", "sample", "gene", "zoom") and not (kind == "tissue" and (k == "zoom" and str(v) == "1" or k == "gene" and (args or {}).get("color") != "gene"))) + where)
 
 
 @one_at_a_time

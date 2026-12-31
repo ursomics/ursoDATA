@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.8 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.9 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -371,7 +371,7 @@ Results opens by itself after a run. **Open results** in the toolbar opens the f
 | UMIs per cell, ranked | One line per sample |
 | Top expressed genes | Genes with the largest share of the counts. Many mitochondrial or ribosomal genes here are a warning sign |
 | Summary table | Cells, median UMIs, genes and % MT per sample |
-| Tissue map (spatial data) | Every spot, bin or cell at its place, on the tissue picture when there is one, with a scale bar. Color by a gene (type its name), cluster, UMIs, genes, % MT, cell area or any column. **Click the map to look closer** at that place, up to 32x; *Zoom* > *Whole tissue* goes back. *Tissue* shows the picture, makes it faint or hides it |
+| Tissue map (spatial data) | Every spot, bin or cell at its place, on the tissue picture when there is one, with a scale bar. Color by a gene (type its name), cluster, UMIs, genes, % MT, cell area or any column. **Draw a box with the mouse to zoom in** to that part, or click a place to go one step closer. **Right-click to zoom out**; *Zoom* > *Whole tissue* goes back. When zoomed in, choose *Mouse* > *Move* to drag the map to another place, or click a place on the small map of the whole tissue (the arrow keys work there too). *Tissue* shows the picture, makes it faint or hides it. *Picture* (Visium and Visium HD) chooses its resolution: *Low* and *High* are the two pictures that Space Ranger saves, *Automatic* takes the one that fits the zoom. For full resolution choose *Microscope file...* and open the picture that was given to Space Ranger (TIFF, BTF, SVS, PNG or JPEG): it is not in the Space Ranger output. ursoDATA remembers where it is for this results folder and uses it for saved figures too |
 | Cells with BCR or TCR | Share of the cells with each receptor |
 | Clone size | How much of a sample is made of large clones |
 | Antibody class | IgM, IgD, IgG, IgA and IgE per sample |
@@ -384,6 +384,8 @@ Results opens by itself after a run. **Open results** in the toolbar opens the f
 | Alignment | From STAR: alignment scores and statistics per sample, and the reads in genes |
 
 ![The tissue map of a Visium HD mouse brain, colored by one gene (10x Genomics data, CC BY 4.0)](screenshots/desktop-20-tissue-map.png)
+
+![Zoomed in on a Visium HD colon sample, with the microscope file as the picture; the small map shows the place (10x Genomics data, CC BY 4.0)](screenshots/desktop-22-tissue-zoom.png)
 
 The six BCR and TCR figures appear when the cells have a receptor. The FastQC and alignment figures appear for runs that started from FASTQ files.
 

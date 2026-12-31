@@ -411,7 +411,20 @@ def test_visium_hd_choice_and_map(win, tmp_path):
     win.load_results(str(tmp_path / "out")); win.go("results"); pump(until=lambda: win.res_kind == "tissue" and win.res_pic._pm is not None and win.res_pic._at is not None)
     win._res_arg("color", "gene"); pump(.3); assert not win.res_gene.isHidden() and win.res_gene.text()
     b = tissue.VIEW["at"]; win._res_click((b[0] + b[1]) / 2, (b[2] + b[3]) / 2); pump(.3); assert win._res_vals["tissue"]["zoom"] == "2"
-    win.go("plots"); win._tissue_click(0, 0); pump(.3); assert "tissue" in win.res_kinds
+    win._res_vals["tissue"].update(zoom="1", at=""); win._res_form(); win._res_redraw(); pump(.5); assert win.res_mini.isHidden() and win.res_mouse.isHidden()
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtTest import QTest
+    def drag(pic, a, b, button=Qt.LeftButton):
+        r = pic._part(); p = [QPoint(round(r.x() + x * r.width()), round(r.y() + y * r.height())) for x, y in (a, b)]
+        QTest.mousePress(pic, button, Qt.NoModifier, p[0]); QTest.mouseMove(pic, (p[0] + p[1]) / 2); QTest.mouseMove(pic, p[1]); pump(.05); QTest.mouseRelease(pic, button, Qt.NoModifier, p[1]); pump(.6)
+    for page, pic, now, mini, mouse in (("results", lambda: win.res_pic, win._res_map_now, lambda: win.res_mini, lambda: win.res_mouse), ("plots", lambda: win.preview, win._fig_args, lambda: win.fig_mini, lambda: win.fig_mouse)):
+        win.go(page)
+        if page == "plots": win._fig_put("tissue")
+        pump(1); drag(pic(), (.3, .3), (.6, .6)); a = now(); assert float(a["zoom"]) > 2 and a["at"] and not mini().isHidden() and not mouse().isHidden(), page
+        mouse().btns["move"].click(); drag(pic(), (.6, .6), (.4, .5)); b = now(); assert b["zoom"] == a["zoom"] and float(b["at"].split(",")[0]) > float(a["at"].split(",")[0]) and float(b["at"].split(",")[1]) > float(a["at"].split(",")[1]), page
+        QTest.mouseClick(mini(), Qt.LeftButton, Qt.NoModifier, (mini()._r.topLeft() + QPointF(9, 9)).toPoint()); pump(.5); c = now(); assert c["zoom"] == a["zoom"] and c["at"] != b["at"], page
+        drag(pic(), (.5, .5), (.5, .5), Qt.RightButton); assert now()["zoom"] == "2"; drag(pic(), (.5, .5), (.5, .5), Qt.RightButton); assert now()["zoom"] == "1" and mini().isHidden(), page
+        mouse().btns["box"].click()
 
 
 def test_every_barcode_list_is_named(win, tmp_path, monkeypatch):
