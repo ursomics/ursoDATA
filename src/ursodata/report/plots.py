@@ -49,18 +49,19 @@ def _fig(st, w=None, h=None):
     # can't draw text that small ("failed to load glyph")
     sz = lambda k, d: max(4.0, float(st.get(k) or 0) or d)
     fg = scr["fg"] if scr else "black"; mut = scr["muted"] if scr else "black"
+    wide = float(st.get("axis_width") or 0) or (0.6 if pan else 0.8)
     plt.rcParams.update({"font.size": fs, "axes.titlesize": sz("title_size", fs * 1.15), "axes.labelsize": sz("label_size", fs),
                          "xtick.labelsize": sz("tick_size", fs * 0.9), "ytick.labelsize": sz("tick_size", fs * 0.9),
-                         "axes.titleweight": "bold" if st.get("bold_title") else "normal", "legend.fontsize": max(4.0, float(st["legend_size"])),
+                         "axes.titleweight": "bold" if st.get("bold_title") else "normal", "axes.labelweight": "bold" if st.get("bold_label") else "normal", "legend.fontsize": max(4.0, float(st["legend_size"])),
                          "font.family": [f for f in dict.fromkeys([st["font"], "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"]) if f in _fonts()] or ["DejaVu Sans"],
                          "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none",
                          "axes.spines.top": False, "axes.spines.right": False, "axes.grid": bool(st["grid"]), "grid.alpha": 1.0 if scr else 0.3,
                          "text.color": fg, "axes.labelcolor": fg, "axes.titlecolor": fg, "legend.labelcolor": fg, "xtick.color": mut, "ytick.color": mut,
                          "axes.edgecolor": scr["grid"] if scr else "black", "axes.facecolor": "none" if scr else "white",
                          "figure.facecolor": "none" if scr else "white", "grid.color": scr["grid"] if scr else "#b0b0b0",
-                         "axes.linewidth": 0.6 if pan else 0.8, "axes.axisbelow": True,
-                         **{f"{a}tick.major.{k}": v for a in "xy" for k, v in (("width", 0.6 if pan else 0.8), ("size", 2.5 if pan else 3.5), ("pad", 2 if pan else 3.5))},
-                         **{f"{a}tick.minor.{k}": v for a in "xy" for k, v in (("width", 0.4 if pan else 0.6), ("size", 1.5 if pan else 2))},
+                         "axes.linewidth": wide, "axes.axisbelow": True,
+                         **{f"{a}tick.major.{k}": v for a in "xy" for k, v in (("width", wide), ("size", 2.5 if pan else 3.5), ("pad", 2 if pan else 3.5))},
+                         **{f"{a}tick.minor.{k}": v for a in "xy" for k, v in (("width", wide * (2 / 3 if pan else .75)), ("size", 1.5 if pan else 2))},
                          "axes.titlepad": 4 if pan else 6, "axes.labelpad": 2 if pan else 4})
     if pan: return pan["fig"], pan["fig"].add_axes(pan["rect"])
     fig, ax = plt.subplots(figsize=(w or st["width"], h or st["height"]))
@@ -92,7 +93,13 @@ def _finish(ax, st, title, xlabel, ylabel, legend=False, native=None):
             rows = -(-len(ax.get_legend_handles_labels()[0]) // 4); ax.set_title(ax.get_title(), pad=plt.rcParams["axes.titlepad"] + max(4.0, float(st["legend_size"])) * (1.6 * rows + .4))      # the title goes above the key
         else: ax.legend(frameon=False, loc="best", **kw)
     elif ax.get_legend(): ax.get_legend().remove()
-    L.dress(ax, st["look"]); L.frame(ax, st["frame"])
+    _bold(ax, st); L.dress(ax, st["look"], bool(st.get("axis_width"))); L.frame(ax, st["frame"])
+
+
+def _bold(ax, st):
+    """Bold numbers and names along the axes, and bold color key. Tick labels that matplotlib adds later copy the first one."""
+    if st.get("bold_tick"): plt.setp([t for a in (ax.xaxis, ax.yaxis) for which in ("major", "minor") for t in a.get_ticklabels(which=which)], fontweight="bold")
+    if st.get("bold_legend") and ax.get_legend(): plt.setp(ax.get_legend().get_texts(), fontweight="bold")
 
 
 def _key(ax):
@@ -216,7 +223,7 @@ def _flat(res, a, st, metric, groupby, order, data):
         ax.set_yticklabels([""] * n); tr = matplotlib.transforms.blended_transform_factory(ax.transAxes, ax.transData); fs = float(st["font_size"])
         for i, (lbl, d) in enumerate(zip(order, data)):
             for txt, sz, c, va, off in ((lbl, fs, scr["fg"], "bottom", 0), (f"median {_num(np.median(d))}" if len(d) else "no cells", fs * .86, scr["muted"], "top", -1)):
-                ax.annotate(txt, (0, n - 1 - i + (mid or 0) + (.06 if not dots else 0)), xycoords=tr, xytext=(-(scr["label"]), off), textcoords="offset points", ha="left", va=va, fontsize=sz, color=c, annotation_clip=False)
+                ax.annotate(txt, (0, n - 1 - i + (mid or 0) + (.06 if not dots else 0)), xycoords=tr, xytext=(-(scr["label"]), off), textcoords="offset points", ha="left", va=va, fontsize=sz, fontweight="bold" if st["bold_tick"] and va == "bottom" else "normal", color=c, annotation_clip=False)
         ax.grid(True, axis="x"); ax.grid(axis="y", visible=False); [s.set_visible(False) for s in ax.spines.values()]; ax.tick_params(length=0)
     else:
         ax.set_yticklabels([f"{x}\n(n={len(d):,})" if st["show_n"] else x for x, d in zip(order, data)]); ax.tick_params(axis="y", length=0)
@@ -262,13 +269,13 @@ def qc_violin(res, a, st):
     return fig
 
 
-def _bar(fig, ax, sc, label):
+def _bar(fig, ax, sc, label, st):
     """Color bar next to the plot. In a panel it gets its own place, so the plot area keeps its size."""
     pan = L.CTX.panel
     if pan:
         x, y, w, h = pan["rect"]; cb = fig.colorbar(sc, cax=fig.add_axes([x + w + pan["gap"], y + h * .15, pan["bar"], h * .7]))
     else: cb = fig.colorbar(sc, ax=ax, fraction=0.05, pad=0.02)
-    cb.set_label(label); cb.outline.set_visible(False); return cb
+    cb.set_label(label); cb.outline.set_visible(False); _bold(cb.ax, st); return cb
 
 
 def qc_scatter(res, a, st):
@@ -278,7 +285,7 @@ def qc_scatter(res, a, st):
     if c in o and pd.api.types.is_numeric_dtype(o[c]):
         sc = ax.scatter(o[x], o[y], c=o[c], s=size, alpha=st["alpha"], cmap=cmap(st["cmap"]), lw=0, rasterized=True,
                         vmax=float(np.nanpercentile(o[c], 99)) if len(o) else None)
-        if not L.CTX.screen and st["legend"] != "none": _bar(fig, ax, sc, QC_LABEL.get(c, c) if look == "ursodata" else c)
+        if not L.CTX.screen and st["legend"] != "none": _bar(fig, ax, sc, QC_LABEL.get(c, c) if look == "ursodata" else c, st)
         leg = False
     else:
         order = _order(o[c]) if c in o else ["cells"]; col = _colors_for(res, st, c, order); rng = np.random.default_rng(0)

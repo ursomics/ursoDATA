@@ -328,6 +328,12 @@ def test_look_and_its_labels(win):
     win._style_pick("look", "ursodata"); assert (s["shape"], s["show_median"], s["show_n"], s["frame"]) == ("curves", True, False, "x"); win._style_reset()
 
 
+def test_bold_and_axis_thickness(win):
+    win._style_reset(); s = win.fig_style; act = lambda key: next(w for t, w in win.style_w[key] if t == "check"); act("bold_label").trigger(); assert s["bold_label"] and all(w.isChecked() for _, w in win.style_w["bold_label"])
+    win.menu_acts["axis_width"][2.0].trigger(); assert s["axis_width"] == 2 and win.menu_acts["axis_width"][2.0].isChecked() and not win.menu_acts["axis_width"][0.0].isChecked() and next(w for t, w in win.style_w["axis_width"] if t == "num").val.value() == 2
+    win._style_pick("look", "seurat"); assert s["bold_title"] and act("bold_title").isChecked(); win._style_pick("look", "scanpy"); assert not s["bold_title"]; win._style_pick("look", "ursodata"); assert not s["bold_title"] and s["axis_width"] == 2; win._style_reset(); assert not s["bold_label"] or not win.fig_style["bold_label"]
+
+
 def test_every_figure_on_results(win, tmp_path):
     """The Results page lists the same figures as Plot studio, draws each of them, and hands its settings over."""
     from test_figures import _fake_fastqc

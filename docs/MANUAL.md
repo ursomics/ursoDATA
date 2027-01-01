@@ -1,6 +1,6 @@
 # ursoDATA User Manual
 
-Version 0.2.10 · © 2026 Ursus (@ursomics) · MIT licence
+Version 0.2.11 · © 2026 Ursus (@ursomics) · MIT licence
 
 This manual walks you through ursoDATA step by step. You don't need to program to use the desktop app or the web UI. New here? Install the app (section 2), open it and press **Try the demo data** (section 4).
 
@@ -397,6 +397,8 @@ The six BCR and TCR figures appear when the cells have a receptor. The FastQC an
 
 * **Look** and **Shape** work as on Results. **Apply the change**, next to *Saved figures*, draws every saved figure again with the look, colors, fonts and lines you see now. Each figure keeps its own title and size.
 * **Axis lines**: X and Y in every look to start with. Box, X only, Y only and None are the others; **As the original** draws them as Scanpy or Seurat does (a box in most Scanpy plots).
+* **Axis thickness**: the same button in the tool row, or **Thickness (pt)** under *Title and axes*, sets how thick the axis lines and their tick marks are, in points. Automatic is 0.8 (1.1 in the Seurat look).
+* **Bold text**: the **B** button, or the switches under *Text*, make the title, the axis names, the numbers and names along the axes, or the color key bold, each on its own. The Seurat look starts with a bold title, as Seurat draws it.
 * **Color key**: right, top, best place or none. A button that does nothing for the figure in view is gray, and its tip says why.
 * **Colors**: Automatic follows the look; ursus, Okabe-Ito (colorblind-safe), Scanpy, tab10, Set2, Dark2 and Paired are the others.
 * The folded parts hold the size (one journal column is about 3.5 in wide, a page about 7 in), resolution (600 DPI to start with), file types (PNG, PDF, SVG; text in PDF and SVG stays editable), fonts, lines, points and axis texts.

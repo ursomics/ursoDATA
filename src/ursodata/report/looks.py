@@ -106,14 +106,13 @@ class Ctx(threading.local):
 CTX = Ctx()
 
 
-def dress(ax, look, legend_only=False):
-    """The frame of the axes and the weight of the title, as each package draws them."""
+def dress(ax, look, own_width=False):
+    """The frame of the axes as each package draws them. own_width: the person chose the thickness of the lines."""
     if look == "scanpy":
         for s in ax.spines.values(): s.set_visible(True)
     elif look == "seurat":
         for k in ("top", "right"): ax.spines[k].set_visible(False)
-        ax.title.set_fontweight("bold")
-        if CTX.panel is None:
+        if CTX.panel is None and not own_width:
             for k in ("left", "bottom"): ax.spines[k].set_linewidth(1.1)
             ax.tick_params(width=1.1)
 

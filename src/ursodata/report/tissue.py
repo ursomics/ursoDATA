@@ -121,8 +121,8 @@ def tissue_map(res, a, st):
     if numeric:
         if st["legend"] != "none":
             sm = matplotlib.cm.ScalarMappable(norm, cm); say = "log-normalized counts" if c == "gene" else label
-            if L.CTX.panel: P._bar(fig, ax, sm, say)
-            else: cb = fig.colorbar(sm, cax=ax.inset_axes([1.025, 0, .035, 1])); cb.set_label(say); cb.outline.set_visible(False)
+            if L.CTX.panel: P._bar(fig, ax, sm, say, st)
+            else: cb = fig.colorbar(sm, cax=ax.inset_axes([1.025, 0, .035, 1])); cb.set_label(say); cb.outline.set_visible(False); P._bold(cb.ax, st)
     else:
         for x in lv: ax.scatter([], [], color=col[x], label=x, s=8 if L.CTX.panel else 20)
     ax.set_xticks([]); ax.set_yticks([]); title = f"{label}, {a['sample']}" if len(samples(res)) > 1 else label
@@ -130,7 +130,7 @@ def tissue_map(res, a, st):
     ax.grid(False)
     if um: _scale_bar(ax, um, x0, x1, ink, max(4, float(st["font_size"]) * .85))
     leg = ax.get_legend()
-    if leg is not None and len(lv) > 16 and st["legend"] in ("auto", "right"): ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1), ncol=-(-len(lv) // 16), columnspacing=.8, handletextpad=.3)
+    if leg is not None and len(lv) > 16 and st["legend"] in ("auto", "right"): ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1), ncol=-(-len(lv) // 16), columnspacing=.8, handletextpad=.3); P._bold(ax, st)
     VIEW.clear(); VIEW.update(ax=ax, fig=fig, x=ax.get_xlim(), y=ax.get_ylim(), n=n, shapes=shapes); return fig
 
 

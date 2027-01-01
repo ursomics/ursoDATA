@@ -215,3 +215,15 @@ def test_text_fills_the_line():
     ls = doc._wrap(s, P.CW, 9.5, P.font); wide = lambda t: text_to_path.get_text_width_height_descent(t, FontProperties(family=P.font, size=9.5), False)[0] / 72
     assert " ".join(ls) == s and all(wide(x) <= P.CW + .01 for x in ls) and all(wide(x) > P.CW * .8 for x in ls[:-1]) and not any(x.endswith(("(A)", "(B)", "(C)")) for x in ls)
     assert "".join(doc._wrap("x" * 400, 2, 10, P.font)) == "x" * 400 and doc._wrap("", 2, 10, P.font) == [""]
+
+
+@pytest.mark.parametrize("look", ["ursodata", "scanpy", "seurat"])
+def test_axis_thickness_and_bold_text(R, look):
+    def see(kind, **st):
+        fig = plots.make(R, kind, {}, dict(plots.STYLE_DEFAULTS, look=look, legend="right", **st)); fig.canvas.draw(); ax = fig.axes[0]; key = ax.get_legend(); ticks = [t for t in ax.get_xticklabels() + ax.get_yticklabels() if t.get_text()]
+        names = [t for t in (ax.xaxis.label, ax.yaxis.label) if t.get_text()]; got = (ax.spines["bottom"].get_linewidth(), ax.xaxis.get_major_ticks()[0].tick1line.get_markeredgewidth(), *({t.get_fontweight() for t in g} for g in ([ax.title] if ax.get_title() else [], names, ticks, key.get_texts() if key else []))); plots.plt.close(fig); return got
+    for kind in ("qc_violin", "qc_scatter", "cells_per_sample", "umi_rank", "top_genes"):
+        a, b, *text = see(kind); assert a == b == (1.1 if look == "seurat" else .8) and all(x <= {"normal"} for x in text), kind
+        a, b, *text = see(kind, axis_width=2.5, bold_title=True, bold_label=True, bold_tick=True, bold_legend=True); assert a == b == 2.5 and all(x <= {"bold"} for x in text) and text[1] and text[2], kind
+        assert see(kind, bold_label=True)[3] == {"bold"} and see(kind, bold_label=True)[4] == {"normal"}
+    assert plots.record_style(dict(kind="umi_rank", style=dict(look="seurat", frame="xy")))["bold_title"]      # saved before the switch worked for Seurat

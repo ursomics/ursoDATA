@@ -164,6 +164,7 @@ def _style(rec, p, lay):
     if p.get("text7", True): st.update(font_size=fs, title_size=0, label_size=0, tick_size=0, legend_size=max(4.0, fs - .5))
     look = p.get("look") or lay.get("look") or ""
     if look and look != st["look"]:      # another look brings its own colors, and the shape that package draws
+        if "seurat" in (look, st["look"]): st["bold_title"] = look == "seurat"
         st.update(look=look, palette="look")
         own = look == "ursodata"; st["show_median"] = own
         if rec["kind"] == "qc_violin": st["show_n"] = own

@@ -22,7 +22,7 @@ NO_KEY = TABLES + ("reads", "top_genes", "shared_clones")
 USES = {"show_median": (("qc_violin",), "This figure has no median line"), "show_n": (("qc_violin", "cells_per_sample", "reads", "vdj_cells", "clone_size", "isotype", "cdr3_length"), "This figure has no cell counts"),
         "legend": (NO_KEY, "This figure has no color key"), "frame": (TABLES, "A table has no axis lines"), "grid": (TABLES + ("tissue",), "This figure has no grid lines")}      # the first two: figures that have it; the others: figures that don't
 READS = ("fastqc", "fastqc_table", "reads", "alignment")      # figures about the FASTQ files
-OWN = dict(shape="curves", show_median=True, show_n=True)      # what Scanpy and Seurat violins draw in their own way
+OWN = dict(shape="curves", show_median=True, show_n=True, bold_title=False)      # what Scanpy and Seurat violins draw in their own way
 ARG_NAME = {"metric": "Show", "x": "Across", "y": "Up", "n": "Genes", "per": "One bar per"}
 PER_FIGURE = ("title", "xlabel", "ylabel")      # texts of one figure: not kept for the next one
 ALIGN = [("al_left", "left", "Line up the left edges"), ("al_hcenter", "hcenter", "Line up the middles"), ("al_right", "right", "Line up the right edges"),
@@ -89,6 +89,7 @@ class StudioMixin:
         if key == "look":           # each package draws violins; ursoDATA goes back to the shape used before
             if v == "ursodata": s.update(self._own)
             elif was == "ursodata": s.update(shape="violin", show_median=False, show_n=False)
+            if v != "ursodata": s["bold_title"] = v == "seurat"      # Seurat's titles are bold
         self._keep_own()
         self._style_changed()
 
@@ -113,7 +114,7 @@ class StudioMixin:
                     elif t == "bool": w.setChecked(bool(v))
                     elif t == "num": w.val.setValue(v)
                     elif t == "combo": w.set(v)
-                    elif t == "tool": w.setChecked(bool(v))
+                    elif t in ("tool", "check"): w.setChecked(bool(v))
                     elif t == "multi": [a.setChecked(c in v) for c, a in w.acts.items()]; w.setText(", ".join(c.upper() for c in w.acts if c in v))
                     elif t == "palette":
                         if w.property("look") != s["look"] or not w.count(): self._palettes(w, s["look"])
@@ -160,9 +161,14 @@ class StudioMixin:
             m = QMenu(self); acts = self.menu_acts[key] = {}
             for k, lbl in self.STYLE[key]["choices"]: a = m.addAction(none if k == "none" else lbl, lambda k=k: (self._style_pick(key, k), self._style_sync())); a.setCheckable(True); acts[k] = a
             t = Tool(icon, tip=tip, menu=m); self.style_w.setdefault(key, []).append(("menu", t)); return t
+        m = QMenu(self)
+        for key, lbl in (("bold_title", "Title"), ("bold_label", "Axis names"), ("bold_tick", "Numbers and names on the axes"), ("bold_legend", "Color key")):
+            a = m.addAction(lbl); a.setCheckable(True); a.triggered.connect(lambda on, key=key: self._style_pick(key, on)); self.style_w.setdefault(key, []).append(("check", a))
+        bold = Tool("bold", tip="Bold text", menu=m); axes = pick("frame", "axes", "Axis lines: where and how thick", "No lines"); m = axes.menu(); m.addSeparator(); self.menu_acts["axis_width"] = acts = {}
+        for n in (0.0, .5, 1.0, 1.5, 2.0, 3.0): a = m.addAction(f"{n:g} pt thick" if n else "Automatic thickness", lambda n=n: (self._style_pick("axis_width", n), self._style_sync())); a.setCheckable(True); acts[n] = a
         self._undo_fig, self._undo_pan = UndoButtons(self.fig_hist), UndoButtons(self.pan_hist)
-        self.toolbar.add("plots_single", [self._undo_fig.pair(), [Field(font, "Font"), Field(size, "Size"), Tool("smaller", tip="Smaller text", fn=lambda: bump(-1)), Tool("bigger", tip="Bigger text", fn=lambda: bump(1)), toggle("bold_title", "bold", "Bold title")],
-                                          [toggle("show_title", "title", "Title"), pick("legend", "legend", "Color key: where it goes", "No color key"), pick("frame", "axes", "Axis lines: box, X, Y", "No lines"), toggle("grid", "grid", "Grid lines"), toggle("show_median", "median", "Median line"), toggle("show_n", "count", "Cell counts")],
+        self.toolbar.add("plots_single", [self._undo_fig.pair(), [Field(font, "Font"), Field(size, "Size"), Tool("smaller", tip="Smaller text", fn=lambda: bump(-1)), Tool("bigger", tip="Bigger text", fn=lambda: bump(1)), bold],
+                                          [toggle("show_title", "title", "Title"), pick("legend", "legend", "Color key: where it goes", "No color key"), axes, toggle("grid", "grid", "Grid lines"), toggle("show_median", "median", "Median line"), toggle("show_n", "count", "Cell counts")],
                                           None, [Tool("reset", "Reset look", "Back to the first settings", self._style_reset), Tool("copy", "Copy image", "Copy the figure", self._fig_copy)]])
         self.al_tools = [Tool(ic, tip=tip, fn=lambda k=k: self._pan_align(k)) for ic, k, tip in ALIGN]
         self.same_tools = [Tool("same_w", tip="Give every panel the width of this one", fn=lambda: self._pan_match("w")), Tool("same_h", tip="Give every panel the height of this one", fn=lambda: self._pan_match("h")), Tool("spread_h", tip="Equal gaps from left to right", fn=lambda: self._pan_spread("h")), Tool("spread_v", tip="Equal gaps from top to bottom", fn=lambda: self._pan_spread("v"))]
@@ -208,7 +214,8 @@ class StudioMixin:
         for k, t in (("size", "Size and file"), ("text", "Text"), ("lines", "Lines and labels"), ("points", "Points"), ("axes", "Title and axes")): fo = Fold(t); v.addWidget(fo); self.folds[k] = fo; q = Form(); fo.v.addLayout(q); self._fold_forms[k] = q
         F = self._fold_forms; extra = lambda form, key, lbl: self._only_without_tools(form, form.add(lbl, f(key)))
         for key, lbl in (("width", "Width (in)"), ("height", "Height (in)"), ("dpi", "Resolution (dpi)"), ("fmt", "Format"), ("transparent", "Clear background")): F["size"].add(lbl, f(key))
-        for key, lbl in (("font", "Font"), ("font_size", "Text size (pt)"), ("bold_title", "Bold title")): extra(F["text"], key, lbl)
+        for key, lbl in (("font", "Font"), ("font_size", "Text size (pt)")): extra(F["text"], key, lbl)
+        for key, lbl in (("bold_title", "Bold title"), ("bold_label", "Bold axis names"), ("bold_tick", "Bold numbers"), ("bold_legend", "Bold color key")): F["text"].add(lbl, f(key))
         for key, lbl in (("title_size", "Title size"), ("label_size", "Axis names"), ("tick_size", "Numbers"), ("legend_size", "Color key")): F["text"].add(lbl, f(key))
         for key, lbl in (("show_median", "Median line"), ("show_n", "Cell counts"), ("grid", "Grid lines"), ("legend", "Color key")): extra(F["lines"], key, lbl)
         self.w_cut = {}
@@ -216,7 +223,7 @@ class StudioMixin:
         self.cut_note = dim("Nothing to set for this figure.", k=.9); F["lines"].add("", self.cut_note, wide=True)
         for key, lbl in (("show_points", "Cells on the violins"), ("point_size", "Point size"), ("alpha", "Strength")): F["points"].add(lbl, f(key))
         extra(F["axes"], "show_title", "Title")
-        for key, lbl in (("title", "Title text"), ("show_xlabel", "Bottom name"), ("xlabel", "Text"), ("show_ylabel", "Side name"), ("ylabel", "Text"), ("frame", "Axis lines"), ("log_y", "Log scale"), ("rotate_x", "Tilt names (°)")): F["axes"].add(lbl, f(key))
+        for key, lbl in (("title", "Title text"), ("show_xlabel", "Bottom name"), ("xlabel", "Text"), ("show_ylabel", "Side name"), ("ylabel", "Text"), ("frame", "Axis lines"), ("axis_width", "Thickness (pt)"), ("log_y", "Log scale"), ("rotate_x", "Tilt names (°)")): F["axes"].add(lbl, f(key))
         v.addStretch(1); bh = QHBoxLayout(); bh.setContentsMargins(0, 0, u(12), 0); bh.setSpacing(u(8)); cp = button("Copy image", self._fig_copy); self.no_tools.append(cp); bh.addWidget(cp); bh.addWidget(button("Save figure", self._fig_save, "primary"), 1); R.addLayout(bh); self._kind = None; self._arg_w = {}; return w
 
     def _only_without_tools(self, form, w):

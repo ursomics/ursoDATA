@@ -15,6 +15,11 @@ The Mac apps are **signed and notarized by Apple**, so they open with a normal d
 
 The apps include everything for starting from existing pipeline output and writing `.h5ad`. Aligners (STAR, kb, salmon…) and R/Seurat are installed separately: the app has an **Install** button for each one.
 
+## New in 0.2.11
+
+- Plot studio: **thickness of the axis lines** and their tick marks, in points.
+- Plot studio: **bold** for the title, the axis names, the numbers and names along the axes, and the color key, each on its own (the **B** button, or the switches under *Text*). In the Seurat look the bold title can now be turned off.
+
 ## New in 0.2.10
 
 - Tissue map: **−** and **+** buttons next to *Zoom*, and the hint on the map always says how to zoom out: right-click.

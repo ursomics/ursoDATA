@@ -25,6 +25,9 @@ STYLE_FIELDS = [
     F("label_size", "Axis label size", "float", 0, "Text", min=0, max=60, step=1, help="Size of the X / Y axis titles. 0 = the base size."),
     F("tick_size", "Tick label size", "float", 0, "Text", min=0, max=60, step=1, help="Size of the numbers and sample names on the axes. 0 = automatic (a little smaller than the base size)."),
     F("bold_title", "Bold title", "bool", False, "Text"),
+    F("bold_label", "Bold axis names", "bool", False, "Text", help="The names of the X and Y axes, and of the color bar."),
+    F("bold_tick", "Bold numbers", "bool", False, "Text", help="The numbers and sample names along the axes."),
+    F("bold_legend", "Bold color key", "bool", False, "Text"),
     F("palette", "Palette", "choice", "look", "Colors", choices=[("look", "Automatic"), ("ursus", "ursus (warm)"), ("okabe", "Okabe-Ito (colorblind-safe)"),
       ("scanpy", "Scanpy default"), ("tab10", "tab10"), ("set2", "Set2"), ("dark2", "Dark2"), ("paired", "Paired")], help="Colours for groups (sample, condition, …)."),
     F("cmap", "Color map", "choice", "viridis", "Colors", choices=[("viridis", "viridis"), ("magma", "magma"), ("plasma", "plasma"),
@@ -43,6 +46,7 @@ STYLE_FIELDS = [
     F("grid", "Grid lines", "bool", False, "Axes"),
     F("frame", "Axis lines", "choice", "xy", "Axes", choices=[("xy", "X and Y"), ("box", "Box"), ("x", "X only"), ("y", "Y only"), ("none", "None"), ("look", "As the original")],
       help="The lines around the plot. As the original: a box in most Scanpy plots, X and Y in Seurat."),
+    F("axis_width", "Axis thickness (pt)", "float", 0, "Axes", min=0, max=6, step=0.25, help="Thickness of the axis lines and their tick marks, in points. 0 = automatic (0.8, or 1.1 in the Seurat look)."),
     F("legend", "Legend", "choice", "auto", "Labels", choices=[("auto", "Automatic"), ("right", "Right"), ("top", "Top"), ("best", "Inside"), ("none", "None")]),
     F("legend_size", "Legend font size", "float", 9, "Labels", min=4, max=30, step=1, help="In points."),
     F("show_n", "Show cell counts", "bool", True, "Labels", help="Numbers on the bars / under the violins."),
@@ -56,6 +60,7 @@ def upgrade(st, counts=True):
     "Right" was the automatic color key, and Scanpy and Seurat violins had no median line or cell counts.
     counts = False leaves the cell counts as they are."""
     st = dict(st or {})
+    if st.get("look") == "seurat" and "bold_label" not in st: st["bold_title"] = True      # until 0.2.10 the Seurat look had a bold title whatever the switch said
     if "frame" in st: return dict(st, frame="xy") if st["frame"] == "auto" else st      # "Automatic" of the first test version
     st["frame"] = "xy"
     if st.get("legend") == "right": st["legend"] = "auto"
